@@ -26,9 +26,11 @@ import io.opentelemetry.context.propagation.TextMapGetter;
 import io.opentelemetry.context.propagation.TextMapSetter;
 import io.undertow.io.IoCallback;
 import io.undertow.io.Sender;
+import io.undertow.server.Connectors;
 import io.undertow.server.ExchangeCompletionListener;
 import io.undertow.server.HttpHandler;
 import io.undertow.server.HttpServerExchange;
+import io.undertow.server.protocol.http.HttpContinue;
 import io.undertow.util.HeaderMap;
 import io.undertow.util.HeaderValues;
 import io.undertow.util.Headers;
@@ -222,6 +224,11 @@ public final class KoraRequestProcessingHttpHandler implements HttpHandler {
             var content = response.content();
             if (content == null) {
                 closeBody(observation, response.body());
+                // endExchange drains the request before committing a bodyless response.
+                if (!exchange.isRequestComplete() && HttpContinue.requiresContinueResponse(exchange)) {
+                    exchange.setPersistent(false);
+                    Connectors.terminateRequest(exchange);
+                }
                 exchange.endExchange();
                 return;
             }

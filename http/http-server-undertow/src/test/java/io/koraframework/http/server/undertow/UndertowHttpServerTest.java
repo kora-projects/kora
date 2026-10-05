@@ -4,6 +4,7 @@ import io.koraframework.application.graph.ValueOf;
 import io.koraframework.http.server.common.HttpServer;
 import io.koraframework.http.server.common.HttpServerConfig;
 import io.koraframework.http.server.common.HttpServerTestKit;
+import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.body.HttpBodyOutput;
 import io.koraframework.http.server.common.RawHttpClient;
 import io.koraframework.http.server.common.request.HttpServerRequestHandlerImpl;
@@ -11,10 +12,10 @@ import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.router.HttpServerRouter;
 import io.koraframework.http.server.common.telemetry.HttpServerTelemetry;
 import io.koraframework.http.server.undertow.handler.KoraRequestProcessingHttpHandler;
-import io.koraframework.http.server.undertow.handler.KoraVirtualThreadPerConnectionDispatchHttpHandler;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
@@ -136,6 +137,43 @@ class UndertowHttpServerTest extends HttpServerTestKit {
         assertThat(closeThread.get().getName()).contains("XNIO").contains("I/O");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expectContinueIsAnsweredWith100ContinueBeforeBodyIsSent(boolean chunked) throws Exception {
+        startServer(HttpServerRequestHandlerImpl.post("/upload", request -> {
+            try (var body = request.body(); var is = body.asInputStream()) {
+                return HttpServerResponse.of(200, HttpBody.plaintext(new String(is.readAllBytes(), StandardCharsets.UTF_8)));
+            }
+        }));
+
+        try (var raw = new RawHttpClient(port())) {
+            var framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: 5";
+            raw.send("POST /upload HTTP/1.1\r\nHost: localhost\r\n" + framing + "\r\nExpect: 100-continue\r\n\r\n");
+            assertThat(raw.readHead().code()).isEqualTo(100);
+
+            raw.send(chunked ? "5\r\nhello\r\n0\r\n\r\n" : "hello");
+            var response = raw.readResponse(false);
+            assertThat(response.code()).isEqualTo(200);
+            assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("hello");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expectContinueCanReceiveFinalResponseWithoutSendingBody(boolean openRequestStream) throws Exception {
+        startServer(HttpServerRequestHandlerImpl.post("/upload", request -> {
+            if (openRequestStream) {
+                request.body().asInputStream();
+            }
+            return HttpServerResponse.of(403);
+        }));
+
+        try (var raw = new RawHttpClient(port())) {
+            raw.send("POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n");
+            assertThat(raw.readHead().code()).isEqualTo(403);
+        }
+    }
+
     /**
      * Undertow specifics of {@link KoraRequestProcessingHttpHandler} on top of {@link HttpServerTestKit.ResponseBodyTest}:
      * bodies of unknown length up to 64 KiB are buffered and sent with a Content-Length, larger ones are streamed
@@ -212,7 +250,7 @@ class UndertowHttpServerTest extends HttpServerTestKit {
         return new UndertowHttpServer(
             "test",
             valueOf(new UndertowConfig() {}),
-            valueOf(new KoraVirtualThreadPerConnectionDispatchHttpHandler("uvt", new KoraRequestProcessingHttpHandler(valueOf(new UndertowConfig() {}), config.get(), httpServerRouter, telemetry, null))),
+            valueOf(new UndertowHttpServerFactoryModule("test", "httpServer").handler(valueOf(new UndertowConfig() {}), config.get(), httpServerRouter, (_, _, _) -> telemetry, null)),
             null,
             (ValueOf<HttpServerConfig>) config,
             null
