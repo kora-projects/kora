@@ -1,6 +1,9 @@
 package io.koraframework.http.server.common.form;
 
 import io.koraframework.http.server.common.request.mapper.FormUrlEncodedServerRequestMapper;
+import io.koraframework.http.server.common.response.HttpServerResponseException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -8,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class FormUrlEncodedServerRequestMapperTest {
     @Test
@@ -93,5 +97,13 @@ class FormUrlEncodedServerRequestMapperTest {
         var form = new FormUrlEncodedServerRequestMapper().apply(request);
 
         assertThat(form.get("val1").values()).containsExactly("test");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a=%zz&b=1", "a=%2", "%zz=1"})
+    void malformedPercentEscapeIsBadRequest(String body) {
+        assertThatThrownBy(() -> FormUrlEncodedServerRequestMapper.read(body))
+            .isInstanceOfSatisfying(HttpServerResponseException.class, e -> assertThat(e.code()).isEqualTo(400))
+            .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 }
