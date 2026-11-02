@@ -5,6 +5,7 @@ import com.typesafe.config.ConfigResolveOptions;
 import com.typesafe.config.impl.ConfigImpl;
 import io.koraframework.config.common.ConfigModule;
 import io.koraframework.config.common.Config;
+import io.koraframework.config.common.util.AotTrainingConfig;
 import io.koraframework.config.common.annotation.ApplicationConfig;
 import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.ContainerConfigOrigin;
@@ -78,10 +79,11 @@ public interface HoconConfigModule extends ConfigModule {
     default com.typesafe.config.Config applicationConfigHocon(@ApplicationConfig com.typesafe.config.Config config) {
         var loader = Thread.currentThread().getContextClassLoader();
         ConfigFactory.invalidateCaches();
+        // an AOT training run leaves unset references to the Kora resolver, which puts placeholders in their place
         return ConfigFactory.defaultOverrides(loader)
             .withFallback(config)
             .withFallback(ConfigImpl.defaultReferenceUnresolved(loader))
-            .resolve(ConfigResolveOptions.defaults());
+            .resolve(ConfigResolveOptions.defaults().setAllowUnresolved(AotTrainingConfig.enabled()));
     }
 
     @ApplicationConfig

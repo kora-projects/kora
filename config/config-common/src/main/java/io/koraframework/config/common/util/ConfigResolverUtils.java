@@ -134,7 +134,10 @@ public final class ConfigResolverUtils {
                     ctx.chain().add(path);
                     var value = ctx.root().get(path);
                     if (value instanceof ConfigValue.NullValue) {
-                        throw unresolvedReference(stringValue, ref);
+                        if (!AotTrainingConfig.enabled()) {
+                            throw unresolvedReference(stringValue, ref);
+                        }
+                        parts.add(AotTrainingConfig.placeholder(stringValue.origin(), ref));
                     } else {
                         ctx.chain().push(path);
                         try {

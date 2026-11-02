@@ -1,6 +1,7 @@
 package io.koraframework.config.common;
 
 import io.koraframework.config.common.exception.ConfigValueException;
+import io.koraframework.config.common.util.AotTrainingConfig;
 import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
@@ -32,6 +33,9 @@ sealed public interface ConfigValue<T> {
     }
 
     default Number asNumber() {
+        if (AotTrainingConfig.isPlaceholder(this)) {
+            return AotTrainingConfig.placeholderNumber(this);
+        }
         if (this instanceof ConfigValue.StringValue str) {
             try {
                 return new BigDecimal(str.value());
@@ -55,6 +59,9 @@ sealed public interface ConfigValue<T> {
     default ObjectValue asObject() {
         if (this instanceof ObjectValue object) {
             return object;
+        }
+        if (AotTrainingConfig.isPlaceholder(this)) {
+            return new ObjectValue(this.origin(), Map.of());
         }
         throw ConfigValueException.unexpectedValueType(this, ConfigValue.ObjectValue.class);
     }

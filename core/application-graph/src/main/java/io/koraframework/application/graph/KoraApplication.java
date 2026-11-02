@@ -1,16 +1,52 @@
 package io.koraframework.application.graph;
 
+import io.koraframework.application.graph.internal.AotTraining;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 public final class KoraApplication {
 
+    /**
+     * AOT cache training run (-XX:AOTCacheOutput): the graph keeps initializing when a component fails and the
+     * application exits right after init, the JVM writes the cache on exit.
+     */
+    private static final boolean AOT_TRAINING = AotTraining.enabled();
+
     private KoraApplication() {
         throw new IllegalStateException("KoraApplication is a utility class and cannot be instantiated");
+    }
+
+    /**
+     * A component of a training run may never have connected, its release must not hold the JVM from writing the cache.
+     */
+    private static void releaseWithDeadline(InitializedGraph graph, Logger logger) throws Exception {
+        var timeout = AotTraining.stageTimeout().toMillis();
+        var release = new CompletableFuture<@Nullable Void>();
+        Thread.ofVirtual().name("kora-release").start(() -> {
+            try {
+                graph.release();
+                release.complete(null);
+            } catch (Throwable t) {
+                release.completeExceptionally(t);
+            }
+        });
+        try {
+            release.get(timeout, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            logger.warn("AOT training: release is not finished in {}ms, the application exits without waiting for it", timeout);
+        } catch (ExecutionException e) {
+            logger.warn("AOT training: release failed", e.getCause());
+        }
     }
 
     public static void run(Supplier<ApplicationGraphDraw> supplier) {
@@ -55,7 +91,11 @@ public final class KoraApplication {
             try {
                 logger.info("Application shutdown...");
                 var releaseStart = System.nanoTime();
-                initializedGraph.release();
+                if (AOT_TRAINING) {
+                    releaseWithDeadline(initializedGraph, logger);
+                } else {
+                    initializedGraph.release();
+                }
                 var releaseTook = Duration.ofNanos(System.nanoTime() - releaseStart).toMillis();
                 logger.info("Application released in {}ms", releaseTook);
             } catch (Exception e) {
@@ -71,6 +111,11 @@ public final class KoraApplication {
         });
         thread.setName("kora-shutdown");
         Runtime.getRuntime().addShutdownHook(thread);
+
+        if (AOT_TRAINING) {
+            logger.info("AOT training run is complete, the application exits");
+            System.exit(0);
+        }
 
         if (keepAlive) {
             keepAliveLock.lock();

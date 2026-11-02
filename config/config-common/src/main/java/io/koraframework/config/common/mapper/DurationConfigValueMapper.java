@@ -1,6 +1,7 @@
 package io.koraframework.config.common.mapper;
 
 import io.koraframework.config.common.exception.ConfigValueException;
+import io.koraframework.config.common.util.AotTrainingConfig;
 import io.koraframework.config.common.util.ConfigValueMapperUtils;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.config.common.ConfigValue;
@@ -18,6 +19,9 @@ public class DurationConfigValueMapper implements ConfigValueMapper<Duration> {
         }
         if (value instanceof ConfigValue.NumberValue number) {
             return Duration.ofMillis(number.value().longValue());
+        }
+        if (AotTrainingConfig.isPlaceholder(value)) {
+            return Duration.ofSeconds(1);
         }
         if (!(value instanceof ConfigValue.StringValue str)) {
             throw ConfigValueException.unexpectedValueType(value, ConfigValue.StringValue.class);

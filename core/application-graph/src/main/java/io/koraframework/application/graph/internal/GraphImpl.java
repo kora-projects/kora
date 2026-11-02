@@ -115,7 +115,7 @@ public final class GraphImpl implements InitializedGraph {
         logger.debug("Dependency container refreshing from node {} of class {}...", fromNode.index, this.objects.get(fromNode.index).getClass());
         final long started = logger.isDebugEnabled() ? started() : 0;
         try {
-            this.initializeSubgraph(fromNode.index);
+            this.initializeSubgraph(fromNode.index, false);
             if (logger.isDebugEnabled()) {
                 logger.debug("Dependency container refreshed in {}", tookForLogging(started));
             }
@@ -136,7 +136,7 @@ public final class GraphImpl implements InitializedGraph {
         logger.debug("Dependency container initializing...");
         final long started = started();
         try {
-            this.initializeSubgraph(0);
+            this.initializeSubgraph(0, true);
             logger.debug("Dependency container initialized in {}", tookForLogging(started));
         } catch (Exception e) {
             logger.debug("Dependency container initialization failed", e);
@@ -164,11 +164,17 @@ public final class GraphImpl implements InitializedGraph {
         }
     }
 
-    private void initializeSubgraph(int startFrom) {
+    private void initializeSubgraph(int startFrom, boolean initial) {
         logger.trace("Materializing graph objects {}", startFrom);
         this.conditionResultsCache.clear();
-        var tmpGraph = new TmpGraph(this);
+        // AOT cache training run: a component that fails to initialize must not stop the others,
+        // every class that can be loaded should get into the cache
+        var tmpGraph = new TmpGraph(this, initial && AotTraining.enabled());
         var errors = tmpGraph.init(startFrom);
+        if (tmpGraph.tolerateFailures) {
+            tmpGraph.logToleratedFailures(errors);
+            errors = List.of();
+        }
         if (!errors.isEmpty()) {
             try {
                 this.releaseNodes(tmpGraph.tmpArray, tmpGraph.initialized);
@@ -286,6 +292,10 @@ public final class GraphImpl implements InitializedGraph {
             var interceptorNode = (NodeImpl<? extends GraphInterceptor<T>>) i.previous();
             @SuppressWarnings("unchecked")
             var interceptor = (GraphInterceptor<T>) objects.get(interceptorNode.index);
+            if (interceptor == null) {
+                // only an AOT training run keeps a node whose interceptor failed to be created
+                continue;
+            }
             this.logger.trace("Intercepting release node {} of class {} with node {} of class {}", node.index, object.getClass(), interceptorNode.index, interceptor.getClass());
             try {
                 var intercepted = interceptor.beforeRelease(object);
@@ -339,11 +349,17 @@ public final class GraphImpl implements InitializedGraph {
         private final BitSet initialized;
         private final boolean debugEnabled;
         private volatile boolean failed = false;
+        private final boolean tolerateFailures;
+        private final Collection<String> toleratedFailures = new ConcurrentLinkedQueue<>();
+        private final Collection<String> skippedNodes = new ConcurrentLinkedQueue<>();
+        private final Collection<CompletableFuture<@Nullable Void>> backgroundWork = new ConcurrentLinkedQueue<>();
+        private final long stageTimeoutMillis = AotTraining.stageTimeout().toMillis();
         @Nullable
         public volatile GraphImpl delegate;
 
-        private TmpGraph(GraphImpl rootGraph) {
+        private TmpGraph(GraphImpl rootGraph, boolean tolerateFailures) {
             this.rootGraph = rootGraph;
+            this.tolerateFailures = tolerateFailures;
             this.tmpArray = new AtomicReferenceArray<>(this.rootGraph.objects.length());
             for (int i = 0; i < this.rootGraph.objects.length(); i++) {
                 this.tmpArray.set(i, this.rootGraph.objects.get(i));
@@ -506,10 +522,12 @@ public final class GraphImpl implements InitializedGraph {
                         init.get();
                     }
                 } catch (ExecutionException _) {
-                    throw new DependencyInitializationFailedException();
+                    if (!this.tolerateFailures) {
+                        throw new DependencyInitializationFailedException();
+                    }
                 }
             }
-            if (this.failed) {
+            if (this.failed && !this.tolerateFailures) {
                 // the whole initialization is going to be rolled back, so nothing else should be started
                 throw new DependencyInitializationFailedException();
             }
@@ -574,10 +592,22 @@ public final class GraphImpl implements InitializedGraph {
             }
             this.rootGraph.logger.trace("Created node {} {}", node.index, newObject.getClass());
             if (newObject instanceof Lifecycle lifecycle) {
-                this.initializeNode(node, lifecycle);
+                if (this.tolerateFailures) {
+                    try {
+                        this.initializeNode(node, lifecycle);
+                    } catch (RuntimeException | Error e) {
+                        this.tolerate(node, "init", e);
+                    }
+                } else {
+                    this.initializeNode(node, lifecycle);
+                }
             }
             for (var interceptorNode : node.interceptors) {
                 var interceptor = (NodeImpl<? extends GraphInterceptor<T>>) interceptorNode;
+                if (this.tolerateFailures && this.tmpArray.get(interceptor.index) == null) {
+                    // the interceptor failed to be created, the failure is already reported for its own node
+                    continue;
+                }
                 var interceptorObject = (GraphInterceptor<T>) this.get(interceptor);
                 // todo handle somehow errors on that stage?
                 this.rootGraph.logger.trace("Intercepting init node {} of class {} with node {} of class {}", node.index, newObject.getClass(), interceptor.index, interceptorObject.getClass());
@@ -587,10 +617,17 @@ public final class GraphImpl implements InitializedGraph {
                     newObject = intercepted;
                 } catch (RuntimeException | Error e) {
                     this.rootGraph.logger.trace("Intercepting init node {} of class {} with node {} of class {} error", node.index, newObject.getClass(), interceptor.index, interceptorObject.getClass(), e);
-                    throw e;
+                    if (!this.tolerateFailures) {
+                        throw e;
+                    }
+                    this.tolerate(node, "interceptor " + interceptorObject.getClass().getName(), e);
                 } catch (Throwable e) {
                     this.rootGraph.logger.trace("Intercepting init node {} of class {} with node {} of class {} error", node.index, newObject.getClass(), interceptor.index, interceptorObject.getClass(), e);
-                    throw new IllegalStateException("Graph interceptor failed with checked exception for node %s and interceptor %s".formatted(node.type, interceptor.type), e);
+                    var error = new IllegalStateException("Graph interceptor failed with checked exception for node %s and interceptor %s".formatted(node.type, interceptor.type), e);
+                    if (!this.tolerateFailures) {
+                        throw error;
+                    }
+                    this.tolerate(node, "interceptor " + interceptorObject.getClass().getName(), error);
                 }
             }
             this.tmpArray.set(node.index, newObject);
@@ -635,6 +672,36 @@ public final class GraphImpl implements InitializedGraph {
             }
         }
 
+        /**
+         * The object stays in the graph as it is: its dependents are still created and initialized, and it is released on exit.
+         */
+        private void tolerate(NodeImpl<?> node, String stage, Throwable error) {
+            if (error instanceof VirtualMachineError vmError) {
+                throw vmError;
+            }
+            this.rootGraph.logger.warn("AOT training: {} of node {} at index {} failed, the node is kept and the initialization goes on", stage, node.type(), node.index, error);
+            this.toleratedFailures.add("%s of %s: %s".formatted(stage, node.type(), error));
+        }
+
+        private void logToleratedFailures(List<Throwable> creationErrors) {
+            if (this.toleratedFailures.isEmpty() && creationErrors.isEmpty() && this.skippedNodes.isEmpty()) {
+                this.rootGraph.logger.info("AOT training: every node of the graph is initialized");
+                return;
+            }
+            var report = new StringBuilder();
+            for (var failure : this.toleratedFailures) {
+                report.append("\n  kept after failed ").append(failure);
+            }
+            for (var error : creationErrors) {
+                report.append("\n  not created: ").append(error);
+            }
+            for (var skipped : this.skippedNodes) {
+                report.append("\n  skipped, a dependency is not created: ").append(skipped);
+            }
+            this.rootGraph.logger.warn("AOT training: {} nodes kept after a failure, {} not created, {} skipped because of them:{}",
+                this.toleratedFailures.size(), creationErrors.size(), this.skippedNodes.size(), report);
+        }
+
         private void initializeNode(NodeImpl<?> node, Lifecycle lifecycle) {
             var index = node.index;
             this.rootGraph.logger.trace("Initializing node {} of class {} cancelled", index, lifecycle.getClass());
@@ -670,7 +737,11 @@ public final class GraphImpl implements InitializedGraph {
                 Thread.ofVirtual().name("init-node-" + node.index).start(() -> {
                     var startTime = this.debugEnabled ? System.nanoTime() : 0L;
                     try {
-                        this.createNode(startFrom, node);
+                        if (this.tolerateFailures) {
+                            this.createNodeWithDeadline(startFrom, node);
+                        } else {
+                            this.createNode(startFrom, node);
+                        }
                         if (this.debugEnabled) {
                             var took = System.nanoTime() - startTime;
                             if (took > SLOW_NODE_INIT_THRESHOLD * 1_000_000) {
@@ -680,6 +751,9 @@ public final class GraphImpl implements InitializedGraph {
                         future.complete(null);
                     } catch (Throwable t) {
                         this.failed = true;
+                        if (this.tolerateFailures && !(t instanceof DependencyInitializationFailedException)) {
+                            this.rootGraph.logger.warn("AOT training: node {} at index {} failed to be created, its dependents are skipped", node.type(), node.index, t);
+                        }
                         if (this.debugEnabled) {
                             var took = System.nanoTime() - startTime;
                             if (took > SLOW_NODE_INIT_THRESHOLD * 1_000_000) {
@@ -699,12 +773,88 @@ public final class GraphImpl implements InitializedGraph {
                     throw new IllegalStateException("Graph initialization thread was interrupted", e);
                 } catch (ExecutionException e) {
                     if (e.getCause() instanceof DependencyInitializationFailedException || e.getCause().getCause() instanceof DependencyInitializationFailedException) {
+                        if (this.tolerateFailures) {
+                            this.skippedNodes.add(nodes.get(i).type().toString());
+                        }
                         continue;
                     }
                     errors.add(Objects.requireNonNull(e.getCause()));
                 }
             }
+            if (this.tolerateFailures) {
+                this.awaitBackgroundWork();
+            }
             return errors;
+        }
+
+        /**
+         * A training run waits for the own work of a node, counted from the moment its dependencies are ready, no longer
+         * than {@link AotTraining#stageTimeout()}: a client waiting for its connect timeout must not hold the whole run.
+         * A node that is already created by then is handed to its dependents, its init and interceptors go on in the background.
+         */
+        private void createNodeWithDeadline(int startFrom, NodeImpl<?> node) throws Exception {
+            for (var dependency : node.createDependencies) {
+                this.awaitQuietly(dependency);
+            }
+            for (var interceptor : node.interceptors) {
+                this.awaitQuietly(interceptor);
+            }
+            var work = new CompletableFuture<@Nullable Void>();
+            this.backgroundWork.add(work);
+            Thread.ofVirtual().name("init-node-" + node.index + "-work").start(() -> {
+                try {
+                    this.createNode(startFrom, node);
+                    work.complete(null);
+                } catch (Throwable t) {
+                    work.completeExceptionally(t);
+                }
+            });
+            try {
+                work.get(this.stageTimeoutMillis, TimeUnit.MILLISECONDS);
+            } catch (ExecutionException e) {
+                switch (e.getCause()) {
+                    case Exception ex -> throw ex;
+                    case Error err -> throw err;
+                    default -> throw e;
+                }
+            } catch (TimeoutException e) {
+                if (this.tmpArray.get(node.index) == null) {
+                    throw new IllegalStateException("AOT training: node %s at index %s is not created in %sms".formatted(node.type(), node.index, this.stageTimeoutMillis));
+                }
+                this.rootGraph.logger.warn("AOT training: node {} at index {} is not initialized in {}ms, its dependents go on and its init continues in the background",
+                    node.type(), node.index, this.stageTimeoutMillis);
+                this.toleratedFailures.add("init of %s: not finished in %sms".formatted(node.type(), this.stageTimeoutMillis));
+            }
+        }
+
+        private void awaitQuietly(Node<?> node) {
+            var init = this.inits.get(toImpl(this.rootGraph.draw, node).index);
+            if (init == null) {
+                return;
+            }
+            try {
+                init.get();
+            } catch (ExecutionException _) {
+                // createNode reports a failed dependency
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /**
+         * Work left in the background still loads classes worth caching, it gets one more timeout before the run exits.
+         */
+        private void awaitBackgroundWork() {
+            try {
+                CompletableFuture.allOf(this.backgroundWork.toArray(CompletableFuture[]::new)).get(this.stageTimeoutMillis, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException _) {
+                var running = this.backgroundWork.stream().filter(w -> !w.isDone()).count();
+                this.rootGraph.logger.warn("AOT training: {} nodes are still initializing in the background, the run exits without them", running);
+            } catch (ExecutionException _) {
+                // every failure is already reported for its node
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

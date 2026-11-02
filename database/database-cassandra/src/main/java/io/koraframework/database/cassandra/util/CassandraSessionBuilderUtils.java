@@ -3,14 +3,18 @@ package io.koraframework.database.cassandra.util;
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.CqlSessionBuilder;
 import com.datastax.oss.driver.api.core.config.ProgrammaticDriverConfigLoaderBuilder;
+import com.datastax.oss.driver.internal.core.config.typesafe.DefaultDriverConfigLoader;
 import com.datastax.oss.driver.internal.core.config.typesafe.DefaultProgrammaticDriverConfigLoaderBuilder;
 import com.datastax.oss.driver.internal.metrics.micrometer.MicrometerMetricsFactory;
+import com.typesafe.config.Config;
+import com.typesafe.config.ConfigFactory;
 import io.koraframework.common.Configurer;
 import io.koraframework.database.cassandra.CassandraConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.function.Supplier;
 
 import static com.datastax.oss.driver.api.core.config.DefaultDriverOption.*;
 
@@ -18,9 +22,22 @@ public final class CassandraSessionBuilderUtils {
 
     private CassandraSessionBuilderUtils() { }
 
+    /**
+     * The driver settings come from the Kora config, the driver reads only its own section of application.conf and
+     * its reference.conf: resolving the whole file would fail on any reference of the application that is not set.
+     */
+    private static final Supplier<Config> DRIVER_CONFIG_SUPPLIER = () -> {
+        ConfigFactory.invalidateCaches();
+        return ConfigFactory.defaultOverrides()
+            .withFallback(ConfigFactory.defaultApplication())
+            .withFallback(ConfigFactory.defaultReference())
+            .withOnlyPath(DefaultDriverConfigLoader.DEFAULT_ROOT_PATH)
+            .resolve();
+    };
+
     public static CqlSession build(CassandraConfig config, @Nullable Configurer<ProgrammaticDriverConfigLoaderBuilder> loaderConfigurer, @Nullable Configurer<CqlSessionBuilder> sessionBuilderConfigurer, @Nullable MeterRegistry meterRegistry) {
         var builder = CqlSession.builder();
-        var loaderBuilder = (ProgrammaticDriverConfigLoaderBuilder) new DefaultProgrammaticDriverConfigLoaderBuilder();
+        var loaderBuilder = (ProgrammaticDriverConfigLoaderBuilder) new DefaultProgrammaticDriverConfigLoaderBuilder(DRIVER_CONFIG_SUPPLIER, DefaultDriverConfigLoader.DEFAULT_ROOT_PATH);
         loaderBuilder.withStringList(CONTACT_POINTS, config.basic().contactPoints());
         builder.withKeyspace(config.basic().sessionKeyspace());
         if (config.auth() != null) {

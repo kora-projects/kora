@@ -1,6 +1,7 @@
 package io.koraframework.config.common.mapper;
 
 import io.koraframework.config.common.exception.ConfigValueException;
+import io.koraframework.config.common.util.AotTrainingConfig;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.config.common.ConfigValue;
 
@@ -9,9 +10,11 @@ import java.util.HashMap;
 public class EnumConfigValueMapper<T extends Enum<T>> implements ConfigValueMapper<T> {
 
     private final HashMap<String, T> map;
+    private final T first;
 
     public EnumConfigValueMapper(Class<T> type) {
         this.map = new HashMap<>();
+        this.first = type.getEnumConstants()[0];
         for (T enumConstant : type.getEnumConstants()) {
             this.map.put(enumConstant.toString(), enumConstant);
         }
@@ -24,6 +27,9 @@ public class EnumConfigValueMapper<T extends Enum<T>> implements ConfigValueMapp
             return null;
         }
 
+        if (AotTrainingConfig.isPlaceholder(value)) {
+            return this.first;
+        }
         if (value instanceof ConfigValue.StringValue stringValue) {
             var str = stringValue.value();
             var enumValue = this.map.get(str);
