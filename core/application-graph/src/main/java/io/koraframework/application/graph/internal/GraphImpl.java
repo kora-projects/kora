@@ -10,7 +10,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.stream.Collectors;
 
 public final class GraphImpl implements InitializedGraph {
@@ -106,6 +108,8 @@ public final class GraphImpl implements InitializedGraph {
     @Override
     public void refresh(Node<?> fromNodeRaw) {
         var fromNode = toImpl(draw, fromNodeRaw);
+        var root = new BitSet(this.objects.length());
+        root.set(fromNode.index);
         this.initLock.lock();
 
         logger.debug("Dependency container refreshing from node {} of class {}...", fromNode.index, this.objects.get(fromNode.index).getClass());
@@ -125,6 +129,8 @@ public final class GraphImpl implements InitializedGraph {
 
     @Override
     public void init() {
+        var root = new BitSet(this.objects.length());
+        root.set(0, this.objects.length());
         this.initLock.lock();
 
         logger.debug("Dependency container initializing...");
@@ -217,38 +223,55 @@ public final class GraphImpl implements InitializedGraph {
         if (root.isEmpty()) {
             return;
         }
-        var release = new ArrayList<CompletableFuture<@Nullable Void>>(objects.length());
-        var dependents = new ArrayList<List<CompletableFuture<@Nullable Void>>>(objects.length());
-        for (int i = 0; i < objects.length(); i++) {
-            release.add(root.get(i) ? new CompletableFuture<>() : EMPTY_FUTURE);
-            dependents.add(new ArrayList<>());
+        var release = new CompletableFuture<?>[objects.length()];
+        var locks = new ArrayList<ReadWriteLock>(objects.length());
+        for (int i = 0; i < this.draw.getNodes().size(); i++) {
+            var lock = new ReentrantReadWriteLock();
+            locks.add(lock);
         }
-        for (int i = root.nextSetBit(0); i >= 0; i = root.nextSetBit(i + 1)) {
-            var node = toImpl(draw, this.draw.getNodes().get(i));
-            for (var dependencyNode : node.createDependencies) {
-                dependents.get(toImpl(draw, dependencyNode).index).add(release.get(i));
+        var barrier = new CyclicBarrier(root.cardinality());
+        for (int i = objects.length() - 1; i >= 0; i--) {
+            if (!root.get(i)) {
+                release[i] = EMPTY_FUTURE;
+                continue;
             }
-            for (var interceptorNode : node.interceptors) {
-                dependents.get(toImpl(draw, interceptorNode).index).add(release.get(i));
-            }
-        }
-        // a node is released after all of its dependents, whether they were released successfully or not
-        for (int i = root.nextSetBit(0); i >= 0; i = root.nextSetBit(i + 1)) {
-            var index = i;
             var node = toImpl(draw, this.draw.getNodes().get(i));
-            var future = release.get(i);
-            CompletableFuture.allOf(dependents.get(i).toArray(new CompletableFuture<?>[0])).whenComplete((_, _) ->
-                Thread.ofVirtual().name("release-" + index).start(() -> {
-                    try {
-                        this.release(objects, node);
-                        future.complete(null);
-                    } catch (Throwable t) {
-                        future.completeExceptionally(t);
+            var future = new CompletableFuture<@Nullable Void>();
+            var lock = locks.get(i);
+            Thread.ofVirtual().name("release-" + i).start(() -> {
+                for (var dependencyNode : node.createDependencies) {
+                    locks.get(toImpl(draw, dependencyNode).index).readLock().lock();
+                }
+                for (var interceptorNode : node.interceptors) {
+                    locks.get(toImpl(draw, interceptorNode).index).readLock().lock();
+                }
+                try {
+                    barrier.await();
+                } catch (InterruptedException | BrokenBarrierException e) {
+                    future.completeExceptionally(e); // todo do we need to ignore it maybe?
+                    return;
+                }
+
+                lock.writeLock().lock();
+                try {
+                    this.release(objects, node);
+                    future.complete(null);
+                } catch (Throwable t) {
+                    future.completeExceptionally(t);
+                } finally {
+                    lock.writeLock().unlock();
+                    for (var dependencyNode : node.createDependencies) {
+                        locks.get(toImpl(draw, dependencyNode).index).readLock().unlock();
                     }
-                })
-            );
+                    for (var interceptorNode : node.interceptors) {
+                        locks.get(toImpl(draw, interceptorNode).index).readLock().unlock();
+                    }
+                }
+            });
+            release[i] = future;
         }
-        CompletableFuture.allOf(release.toArray(new CompletableFuture<?>[0])).join();
+        // todo await
+        CompletableFuture.allOf(release).join();
     }
 
     private <T> void release(AtomicReferenceArray<@Nullable Object> objects, NodeImpl<T> node) throws Throwable {
@@ -633,44 +656,15 @@ public final class GraphImpl implements InitializedGraph {
             }
         }
 
-        /**
-         * Dependencies always have lower indexes, so a single pass is enough to find the start node and everything that transitively depends on it.
-         */
-        private BitSet findNodesToInit(int startFrom) {
-            var nodes = this.rootGraph.draw.getNodes();
-            var result = new BitSet(nodes.size());
-            result.set(startFrom);
-            for (int i = startFrom + 1; i < nodes.size(); i++) {
-                var node = (NodeImpl<?>) nodes.get(i);
-                if (this.rootGraph.objects.get(i) == null || this.isAnyIn(result, node.createDependencies) || this.isAnyIn(result, node.interceptors)) {
-                    result.set(i);
-                }
-            }
-            return result;
-        }
-
-        private boolean isAnyIn(BitSet set, List<? extends Node<?>> nodes) {
-            for (var node : nodes) {
-                if (set.get(toImpl(this.rootGraph.draw, node).index)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         private List<Throwable> init(int startFrom) {
             var nodes = this.rootGraph.draw.getNodes();
-            if (nodes.isEmpty()) {
-                return List.of();
-            }
-            var nodesToInit = this.findNodesToInit(startFrom);
-            for (int i = nodesToInit.nextSetBit(0); i >= 0; i = nodesToInit.nextSetBit(i + 1)) {
+            for (int i = startFrom; i < nodes.size(); i++) {
                 // TestKoraAppGraph may access nodes in a weird order so let's predefine futures here
                 var node = (NodeImpl<?>) nodes.get(i);
                 var future = new CompletableFuture<@Nullable Void>();
                 this.inits.set(node.index, future);
             }
-            for (int i = nodesToInit.nextSetBit(0); i >= 0; i = nodesToInit.nextSetBit(i + 1)) {
+            for (int i = startFrom; i < nodes.size(); i++) {
                 var node = (NodeImpl<?>) nodes.get(i);
                 var future = this.inits.get(node.index);
                 Thread.ofVirtual().name("init-node-" + node.index).start(() -> {
@@ -697,7 +691,7 @@ public final class GraphImpl implements InitializedGraph {
                 });
             }
             var errors = new ArrayList<Throwable>();
-            for (int i = nodesToInit.nextSetBit(0); i >= 0; i = nodesToInit.nextSetBit(i + 1)) {
+            for (var i = startFrom; i < TmpGraph.this.inits.length(); i++) {
                 var init = TmpGraph.this.inits.get(i);
                 try {
                     init.get();

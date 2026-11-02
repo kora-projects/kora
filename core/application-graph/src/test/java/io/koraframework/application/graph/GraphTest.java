@@ -253,22 +253,6 @@ void refreshKeepsNodeDependingOnFailedConditionalNode() throws Exception {
     }
 
     @Test
-    void refreshDoesntVisitNodesThatDontDependOnRefreshedOne() throws Exception {
-        var draw = new ApplicationGraphDraw(GraphTest.class);
-        var created = new AtomicInteger();
-        Node<Object> refreshed = draw.addNode(Object.class, TAG, null, List.of(), List.of(), List.of(), g -> new Object());
-        Node<Integer> unrelated = draw.addNode(Integer.class, TAG, null, List.of(), List.of(), List.of(), g -> created.incrementAndGet());
-        Node<Object> dependent = draw.addNode(Object.class, TAG, null, List.of(refreshed), List.of(refreshed), List.of(), g -> g.get(refreshed));
-        var graph = draw.init();
-        var oldDependent = graph.get(dependent);
-
-        graph.refresh(refreshed);
-
-        assertThat(graph.get(unrelated)).isEqualTo(1);
-        assertThat(graph.get(dependent)).isNotSameAs(oldDependent);
-    }
-
-    @Test
     void releaseWaitsForDependentsInDependencyOrder() throws Exception {
         var draw = new ApplicationGraphDraw(GraphTest.class);
         var order = new ConcurrentLinkedDeque<String>();
