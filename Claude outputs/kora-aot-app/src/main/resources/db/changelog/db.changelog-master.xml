@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="1" author="aot">
+        <createTable tableName="liquibase_entities">
+            <column name="id" type="text">
+                <constraints primaryKey="true"/>
+            </column>
+            <column name="value" type="text"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="2" author="aot">
+        <sql>
+            create table kora_scheduling_db_scheduler_jobs
+            (
+                task_name            text                     not null,
+                task_instance        text                     not null,
+                task_data            bytea,
+                execution_time       timestamp with time zone not null,
+                picked               boolean                  not null,
+                picked_by            text,
+                last_success         timestamp with time zone,
+                last_failure         timestamp with time zone,
+                consecutive_failures int,
+                last_heartbeat       timestamp with time zone,
+                version              bigint                   not null,
+                priority             smallint,
+                constraint kora_scheduling_db_scheduler_jobs_pk primary key (task_name, task_instance)
+            );
+            create index kora_scheduling_db_scheduler_jobs_execution_time_idx on kora_scheduling_db_scheduler_jobs (execution_time);
+        </sql>
+    </changeSet>
+</databaseChangeLog>

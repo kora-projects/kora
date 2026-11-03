@@ -1,0 +1,78 @@
+plugins {
+    id "java"
+    id "com.google.protobuf" version "0.10.0"
+}
+
+repositories {
+    // Kora published from the checkout with KORA_VERSION=2.0.0-AOT ./gradlew publishToMavenLocal
+    mavenLocal {
+        content { includeGroupByRegex "io\\.koraframework.*" }
+    }
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+configurations {
+    koraBom
+    annotationProcessor.extendsFrom(koraBom)
+    compileOnly.extendsFrom(koraBom)
+    implementation.extendsFrom(koraBom)
+}
+
+dependencies {
+    koraBom platform("io.koraframework:kora-bom:2.0.0-AOT")
+
+    annotationProcessor "io.koraframework:annotation-processors"
+
+    implementation "io.koraframework:config-hocon"
+    implementation "io.koraframework:logging-logback"
+    implementation "io.koraframework:json-common"
+    implementation "io.koraframework:http-server-undertow"
+    implementation "io.koraframework:http-client-apache"
+    implementation "io.koraframework:micrometer-module"
+    implementation "io.koraframework:opentelemetry-tracing-exporter-grpc"
+    implementation "io.koraframework:database-jdbc-postgres"
+    implementation "io.koraframework:database-flyway"
+    implementation "io.koraframework:database-liquibase"
+    implementation "io.koraframework:database-cassandra"
+    implementation "io.koraframework:kafka"
+    implementation "io.koraframework:jms"
+    implementation "io.koraframework:cache-redis-lettuce"
+    implementation "io.koraframework:resilient-kora"
+    implementation "io.koraframework:resilient-kora-distributed-redis-lettuce"
+    implementation "io.koraframework:s3-client-aws"
+    implementation "io.koraframework.experimental:s3-client-kora"
+    implementation "io.koraframework:scheduling-jdk"
+    implementation "io.koraframework:scheduling-db-scheduler"
+    implementation "io.koraframework:scheduling-quartz"
+    implementation "io.koraframework:grpc-server"
+    implementation "io.koraframework:grpc-client"
+    implementation "io.koraframework.experimental:camunda-engine-bpmn"
+    implementation "io.koraframework.experimental:camunda-rest-undertow"
+    implementation "io.koraframework.experimental:camunda-zeebe-worker"
+    implementation "org.flywaydb:flyway-database-postgresql:13.9.0"
+    implementation "org.apache.activemq:activemq-client:5.18.7"
+    implementation "io.grpc:grpc-protobuf:1.84.0"
+    implementation "javax.annotation:javax.annotation-api:1.3.2"
+}
+
+protobuf {
+    protoc { artifact = "com.google.protobuf:protoc:4.36.2" }
+    plugins {
+        grpc { artifact = "io.grpc:protoc-gen-grpc-java:1.84.0" }
+    }
+    generateProtoTasks {
+        all()*.plugins { grpc {} }
+    }
+}
+
+tasks.register("copyLibs", Sync) {
+    from configurations.runtimeClasspath
+    from tasks.jar
+    into layout.buildDirectory.dir("libs-all")
+}
