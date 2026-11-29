@@ -931,7 +931,7 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
                 HttpResponseStatus status = full.status();
                 int code = status.code();
                 if (code >= 200 && code != 204 && code != 304) {
-                    int readable = full instanceof BytesFullHttpResponse b ? b.length() : full.content().readableBytes();
+                    int readable = full.content().readableBytes();
                     if (readable <= 2048) {
                         byte flags = pollMethod();
                         ByteBuf combined = ctx.alloc().ioBuffer(192 + readable);
@@ -944,15 +944,11 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
                             flat.encodeTo(combined);
                             combined.writeBytes(CRLF);
                             if (readable > 0) {
-                                if (full instanceof BytesFullHttpResponse b) {
-                                    combined.writeBytes(b.array(), b.offset(), readable);
+                                ByteBuf content = full.content();
+                                if (content.hasArray()) {
+                                    combined.writeBytes(content.array(), content.arrayOffset() + content.readerIndex(), readable);
                                 } else {
-                                    ByteBuf content = full.content();
-                                    if (content.hasArray()) {
-                                        combined.writeBytes(content.array(), content.arrayOffset() + content.readerIndex(), readable);
-                                    } else {
-                                        combined.writeBytes(content, content.readerIndex(), readable);
-                                    }
+                                    combined.writeBytes(content, content.readerIndex(), readable);
                                 }
                             }
                         } catch (Throwable t) {

@@ -15,10 +15,10 @@ public final class ReleasableHeapByteBuf extends AbstractByteBuf {
 
     private final ByteBufAllocator alloc;
     private final byte[] array;
-    private final @Nullable Runnable releaser;
+    private final @Nullable Releaser releaser;
     private volatile int refCnt = 1;
 
-    public ReleasableHeapByteBuf(ByteBufAllocator alloc, byte[] array, int offset, int length, @Nullable Runnable releaser) {
+    public ReleasableHeapByteBuf(ByteBufAllocator alloc, byte[] array, int offset, int length, @Nullable Releaser releaser) {
         super(array.length);
         this.alloc = alloc;
         this.array = array;
@@ -80,7 +80,7 @@ public final class ReleasableHeapByteBuf extends AbstractByteBuf {
         int oldRef = REF_CNT_UPDATER.getAndAdd(this, -decrement);
         if (oldRef == decrement) {
             if (releaser != null) {
-                releaser.run();
+                releaser.release(array);
             }
             return true;
         }
@@ -336,5 +336,9 @@ public final class ReleasableHeapByteBuf extends AbstractByteBuf {
     @Override
     public ByteBuf unwrap() {
         return null;
+    }
+
+    public interface Releaser {
+        void release(byte[] array);
     }
 }

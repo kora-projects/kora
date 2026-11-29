@@ -23,11 +23,11 @@ public final class JsonPools {
     public static final int BUFFER_SIZE = 32 * 1024;
     public static final int LARGE_BUFFER_SIZE = 128 * 1024;
 
-    private static final int MAX_POOL_SIZE = 512;
+    private static final int MAX_POOL_SIZE = 128;
     private static final int MAX_LARGE_POOL_SIZE = 256;
     private static final int MASK = MAX_POOL_SIZE - 1;
     private static final int LARGE_MASK = MAX_LARGE_POOL_SIZE - 1;
-    private static final int PROBE_LIMIT = 32;
+    private static final int PROBE_LIMIT = 16;
 
     private static final AtomicReferenceArray<byte[]> GLOBAL_BUF_POOL = new AtomicReferenceArray<>(MAX_POOL_SIZE);
     private static final AtomicReferenceArray<byte[]> LARGE_BUF_POOL = new AtomicReferenceArray<>(MAX_LARGE_POOL_SIZE);

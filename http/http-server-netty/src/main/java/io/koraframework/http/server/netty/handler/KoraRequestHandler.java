@@ -198,16 +198,16 @@ public final class KoraRequestHandler implements RequestHandler {
                 return Unpooled.EMPTY_BUFFER.nioBuffer();
             }
             final byte[] bytes;
-            final Runnable releaser;
+            final JsonPoolReleaser releaser;
             if (exactSize <= 1024) {
                 bytes = new byte[exactSize];
                 releaser = null;
             } else if (exactSize <= BUFFER_SIZE) {
                 bytes = borrowBuffer();
-                releaser = () -> returnBuffer(bytes);
+                releaser = JSON_POOL_RELEASER;
             } else if (exactSize <= LARGE_BUFFER_SIZE) {
                 bytes = borrowLargeBuffer();
-                releaser = () -> returnBuffer(bytes);
+                releaser = JSON_POOL_RELEASER;
             } else {
                 bytes = new byte[exactSize];
                 releaser = null;
@@ -240,6 +240,15 @@ public final class KoraRequestHandler implements RequestHandler {
         }
     }
 
+    private static final JsonPoolReleaser JSON_POOL_RELEASER = new JsonPoolReleaser();
+
+    private static final class JsonPoolReleaser implements ReleasableHeapByteBuf.Releaser {
+        @Override
+        public void release(byte[] array) {
+            returnBuffer(array);
+        }
+    }
+
     private void dispatch(RequestDispatchTask task) {
         var nettyReq = task.request;
         var ctx = task.ctx;
@@ -254,8 +263,7 @@ public final class KoraRequestHandler implements RequestHandler {
         var rootCtx = contextPropagationEnabled
             ? PROPAGATOR.extract(Context.root(), nettyReq.headers(), NettyHttpHeaderMapExchange.INSTANCE)
             : Context.root();
-        var span = observation.span();
-        var activeCtx = span.getSpanContext().isValid() ? rootCtx.with(span) : rootCtx;
+        var activeCtx = rootCtx.with(observation.span());
 
         var finalContext = KoraContext.of(
             NETTY_KEY, new NettyContext(nettyReq, ctx),
@@ -818,7 +826,7 @@ public final class KoraRequestHandler implements RequestHandler {
                 returnBuffer(buf);
                 outboundAccess.write(nettyResp, (KoraAvailableBody) null);
             } else {
-                var nettyBuf = new ReleasableHeapByteBuf(streamAlloc, buf, 0, count, () -> returnBuffer(buf));
+                var nettyBuf = new ReleasableHeapByteBuf(streamAlloc, buf, 0, count, JSON_POOL_RELEASER);
                 var fullResp = new DefaultFullHttpResponse(
                     nettyResp.protocolVersion(),
                     nettyResp.status(),

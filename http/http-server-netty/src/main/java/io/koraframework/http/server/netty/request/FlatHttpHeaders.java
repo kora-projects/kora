@@ -176,22 +176,22 @@ public final class FlatHttpHeaders extends HttpHeaders {
 
     @Override
     public HttpHeaders setShort(CharSequence name, short value) {
-        return set(name, value);
+        return set(name, Short.toString(value));
     }
 
     @Override
     public HttpHeaders addInt(CharSequence name, int value) {
-        return add(name, value);
+        return add(name, Integer.toString(value));
     }
 
     @Override
     public HttpHeaders addShort(CharSequence name, short value) {
-        return add(name, value);
+        return add(name, Short.toString(value));
     }
 
     @Override
     public HttpHeaders setInt(CharSequence name, int value) {
-        return set(name, value);
+        return set(name, Integer.toString(value));
     }
 
     @Override
