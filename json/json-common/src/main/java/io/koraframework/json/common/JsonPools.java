@@ -12,7 +12,7 @@ public final class JsonPools {
         JSONReader.Feature.DisableReferenceDetect,
         JSONReader.Feature.DisableSingleQuote,
         JSONReader.Feature.DisableStringArrayUnwrapping
-    ).setBufferSize(64 * 1024);
+    );
     public static final JSONWriter.Context DEFAULT_WRITER_CONTEXT = new JSONWriter.Context(JSONWriter.Feature.OptimizedForAscii);
 
     static {

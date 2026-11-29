@@ -79,6 +79,11 @@ public final class KoraRequestHandler implements RequestHandler {
 
     @Override
     public void accept(ChannelHandlerContext ctx, HttpRequest request, @Nullable AutoCloseable body, KoraOutboundAccess outboundAccess) {
+        if (outboundAccess.isCancelledOrInactive()) {
+            closeQuietly(body);
+            return;
+        }
+
         var version = request.protocolVersion();
 
         if (rejectUnsupportedHttpVersions && version.majorVersion() != 1) {

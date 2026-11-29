@@ -35,6 +35,7 @@ public final class KoraOutboundAccess implements Runnable {
     private volatile FullHttpResponse pendingFullResponse;
     @Nullable
     private volatile Thread workerThread;
+    private volatile boolean cancelled;
 
     public KoraOutboundAccess(HttpRequest request, ChannelHandlerContext ctx, PipeliningServerHandler parent) {
         this.request = request;
@@ -54,6 +55,7 @@ public final class KoraOutboundAccess implements Runnable {
     }
 
     public void onChannelInactive() {
+        cancelled = true;
         var t = workerThread;
         if (t != null && finalWritePending()) {
             t.interrupt();
@@ -213,6 +215,7 @@ public final class KoraOutboundAccess implements Runnable {
     }
 
     public void abort() {
+        cancelled = true;
         var eventLoop = ctx.channel().eventLoop();
         if (!eventLoop.inEventLoop()) {
             eventLoop.execute(new AbortTask());
@@ -230,6 +233,10 @@ public final class KoraOutboundAccess implements Runnable {
         public void run() {
             abort();
         }
+    }
+
+    public boolean isCancelledOrInactive() {
+        return cancelled || parent.removed || !ctx.channel().isActive();
     }
 
     public void runInResponseOrder(Runnable action, Runnable discard) {
