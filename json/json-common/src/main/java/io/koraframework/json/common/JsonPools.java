@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.*;
 import org.jspecify.annotations.*;
 
 import java.io.*;
+import java.lang.ref.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
@@ -30,16 +31,16 @@ public final class JsonPools {
     private static final int PROBE_LIMIT = 16;
 
     private static final AtomicReferenceArray<byte[]> GLOBAL_BUF_POOL = new AtomicReferenceArray<>(MAX_POOL_SIZE);
-    private static final AtomicReferenceArray<byte[]> LARGE_BUF_POOL = new AtomicReferenceArray<>(MAX_LARGE_POOL_SIZE);
+    private static final AtomicReferenceArray<SoftReference<byte[]>> LARGE_BUF_POOL = new AtomicReferenceArray<>(MAX_LARGE_POOL_SIZE);
 
     private JsonPools() {}
 
     public static byte[] borrowBuffer() {
-        return borrowFrom(GLOBAL_BUF_POOL, MASK, BUFFER_SIZE);
+        return borrowStrong(GLOBAL_BUF_POOL, MASK, BUFFER_SIZE);
     }
 
     public static byte[] borrowLargeBuffer() {
-        return borrowFrom(LARGE_BUF_POOL, LARGE_MASK, LARGE_BUFFER_SIZE);
+        return borrowSoft(LARGE_BUF_POOL, LARGE_MASK, LARGE_BUFFER_SIZE);
     }
 
     public static void returnBuffer(byte @Nullable [] buf) {
@@ -47,13 +48,13 @@ public final class JsonPools {
             return;
         }
         if (buf.length == BUFFER_SIZE) {
-            returnTo(GLOBAL_BUF_POOL, MASK, buf);
+            returnStrong(GLOBAL_BUF_POOL, MASK, buf);
         } else if (buf.length == LARGE_BUFFER_SIZE) {
-            returnTo(LARGE_BUF_POOL, LARGE_MASK, buf);
+            returnSoft(LARGE_BUF_POOL, LARGE_MASK, buf);
         }
     }
 
-    private static byte[] borrowFrom(AtomicReferenceArray<byte[]> pool, int mask, int size) {
+    private static byte[] borrowStrong(AtomicReferenceArray<byte[]> pool, int mask, int size) {
         int start = ThreadLocalRandom.current().nextInt();
         for (int i = 0; i < PROBE_LIMIT; i++) {
             int idx = (start + i) & mask;
@@ -65,12 +66,43 @@ public final class JsonPools {
         return new byte[size];
     }
 
-    private static void returnTo(AtomicReferenceArray<byte[]> pool, int mask, byte[] buf) {
+    private static void returnStrong(AtomicReferenceArray<byte[]> pool, int mask, byte[] buf) {
         int start = ThreadLocalRandom.current().nextInt();
         for (int i = 0; i < PROBE_LIMIT; i++) {
             int idx = (start + i) & mask;
             if (pool.compareAndSet(idx, null, buf)) {
                 return;
+            }
+        }
+    }
+
+    private static byte[] borrowSoft(AtomicReferenceArray<SoftReference<byte[]>> pool, int mask, int size) {
+        int start = ThreadLocalRandom.current().nextInt();
+        for (int i = 0; i < PROBE_LIMIT; i++) {
+            int idx = (start + i) & mask;
+            SoftReference<byte[]> ref = pool.getAndSet(idx, null);
+            if (ref != null) {
+                byte[] pooled = ref.get();
+                if (pooled != null) {
+                    return pooled;
+                }
+            }
+        }
+        return new byte[size];
+    }
+
+    private static void returnSoft(AtomicReferenceArray<SoftReference<byte[]>> pool, int mask, byte[] buf) {
+        int start = ThreadLocalRandom.current().nextInt();
+        SoftReference<byte[]> ref = null;
+        for (int i = 0; i < PROBE_LIMIT; i++) {
+            int idx = (start + i) & mask;
+            if (pool.get(idx) == null) {
+                if (ref == null) {
+                    ref = new SoftReference<>(buf);
+                }
+                if (pool.compareAndSet(idx, null, ref)) {
+                    return;
+                }
             }
         }
     }
