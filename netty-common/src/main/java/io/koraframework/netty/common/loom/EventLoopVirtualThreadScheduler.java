@@ -17,12 +17,6 @@ public sealed interface EventLoopVirtualThreadScheduler
         if (!thread.isVirtual()) {
             return null;
         }
-        if (LoomBranchSupport.isSupported()) {
-            if (LoomBranchSupport.currentScheduler() instanceof EventLoopVirtualThreadScheduler elvts) {
-                return elvts;
-            }
-            return null;
-        }
         if (PrivateLoomSupport.isSupported()) {
             if (PrivateLoomSupport.getScheduler(thread) instanceof EventLoopVirtualThreadScheduler elvts) {
                 return elvts;

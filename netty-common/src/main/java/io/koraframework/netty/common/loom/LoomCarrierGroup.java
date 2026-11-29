@@ -58,7 +58,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         }
     }
 
-    final class Runner implements Runnable, EventLoopVirtualThreadScheduler, ThreadFactory, Executor, LoomBranchSupport.VirtualThreadSchedulerProxy {
+    final class Runner implements Runnable, EventLoopVirtualThreadScheduler, ThreadFactory, Executor {
 
         private static final VarHandle ACTIVE_THREADS_LOCAL;
 
@@ -177,14 +177,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
             if (PrivateLoomSupport.isCarrierThreadSupported()) {
                 return PrivateLoomSupport.getCarrierThread(thread) == carrier;
             }
-            Object scheduler;
-            if (LoomBranchSupport.isSupported()) {
-                assert thread == Thread.currentThread();
-                scheduler = LoomBranchSupport.currentScheduler();
-            } else {
-                scheduler = PrivateLoomSupport.getScheduler(thread);
-            }
-            return ownsScheduler(scheduler);
+            return ownsScheduler(PrivateLoomSupport.getScheduler(thread));
         }
 
         private boolean ownsScheduler(Object scheduler) {
@@ -214,15 +207,12 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         private final class VirtualThreadBuilderConfigurer implements Consumer<Thread.Builder.OfVirtual> {
             @Override
             public void accept(Thread.Builder.OfVirtual b) {
-                boolean branchSupported = LoomBranchSupport.isSupported();
-                if (!branchSupported && !PrivateLoomSupport.isSupported()) {
+                if (!PrivateLoomSupport.isSupported()) {
                     return;
                 }
                 if (warmupTasks > 0) {
                     warmupTasks--;
-                    if (!branchSupported) {
-                        PrivateLoomSupport.setScheduler(b, PrivateLoomSupport.getDefaultScheduler());
-                    }
+                    PrivateLoomSupport.setScheduler(b, PrivateLoomSupport.getDefaultScheduler());
                     return;
                 }
 
@@ -242,11 +232,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
                         }
                     }
                 }
-                if (branchSupported) {
-                    LoomBranchSupport.setScheduler(b, dst.stickyScheduler);
-                } else {
-                    PrivateLoomSupport.setScheduler(b, dst.stickyScheduler);
-                }
+                PrivateLoomSupport.setScheduler(b, dst.stickyScheduler);
             }
         }
 
@@ -308,11 +294,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         private final class IoThreadBuilderConfigurer implements Consumer<Thread.Builder.OfVirtual> {
             @Override
             public void accept(Thread.Builder.OfVirtual b) {
-                if (LoomBranchSupport.isSupported()) {
-                    LoomBranchSupport.setScheduler(b, ioScheduler);
-                } else if (PrivateLoomSupport.isSupported()) {
-                    PrivateLoomSupport.setScheduler(b, ioScheduler);
-                }
+                PrivateLoomSupport.setScheduler(b, ioScheduler);
             }
         }
 
@@ -331,11 +313,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         }
 
         private static void runOnDefaultScheduler(Runnable command) {
-            if (LoomBranchSupport.isSupported()) {
-                LoomBranchSupport.runOnDefaultScheduler(command);
-            } else {
-                PrivateLoomSupport.getDefaultScheduler().execute(command);
-            }
+            PrivateLoomSupport.getDefaultScheduler().execute(command);
         }
 
         private void runIo() {
@@ -472,12 +450,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         }
 
         @Override
-        public void execute(Runnable task) {
-            execute(null, task);
-        }
-
-        @Override
-        public void execute(Thread thread, Runnable command) {
+        public void execute(Runnable command) {
             if (delegate.isShuttingDown()) {
                 runOnDefaultScheduler(command);
                 return;
@@ -598,7 +571,7 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         }
     }
 
-    record IoScheduler(Runner runner) implements Executor, EventLoopVirtualThreadScheduler, LoomBranchSupport.VirtualThreadSchedulerProxy {
+    record IoScheduler(Runner runner) implements Executor, EventLoopVirtualThreadScheduler {
         @Override
         public AttributeMap attributeMap() {
             return runner.attributeMap();
@@ -610,26 +583,12 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
         }
 
         @Override
-        public void execute(Thread thread, Runnable task) {
-            runner.executeIo(thread, task);
-        }
-
-        @Override
         public void execute(Runnable command) {
             runner.executeIo(command);
         }
     }
 
-    record StickyScheduler(Runner io) implements Executor, EventLoopVirtualThreadScheduler, LoomBranchSupport.VirtualThreadSchedulerProxy {
-        private static final LoomBranchSupport.VirtualThreadSchedulerProxy DEFAULT_BRANCH_PROXY =
-            new DefaultBranchSchedulerProxy();
-
-        private static final class DefaultBranchSchedulerProxy implements LoomBranchSupport.VirtualThreadSchedulerProxy {
-            @Override
-            public void execute(Thread thread, Runnable runnable) {
-                LoomBranchSupport.runOnDefaultScheduler(runnable);
-            }
-        }
+    record StickyScheduler(Runner io) implements Executor, EventLoopVirtualThreadScheduler {
 
         @Override
         public void execute(Runnable command) {
@@ -657,25 +616,6 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
                 }
             }
             io.execute(command);
-        }
-
-        @Override
-        public void execute(Thread thread, Runnable task) {
-            Thread currentThread = Thread.currentThread();
-            LoomBranchSupport.VirtualThreadSchedulerProxy dst;
-            if (currentThread.isVirtual()) {
-                dst = LoomBranchSupport.currentScheduler();
-                if (dst instanceof IoScheduler s) {
-                    dst = s.runner;
-                } else if (dst instanceof StickyScheduler s) {
-                    dst = s.io;
-                } else if (!(dst instanceof EventLoopVirtualThreadScheduler)) {
-                    dst = DEFAULT_BRANCH_PROXY;
-                }
-            } else {
-                dst = io;
-            }
-            dst.execute(thread, task);
         }
 
         @Override

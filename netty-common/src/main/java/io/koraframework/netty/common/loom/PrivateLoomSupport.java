@@ -102,7 +102,7 @@ public final class PrivateLoomSupport {
     }
 
     public static boolean isCarrierThreadSupportedCheck() {
-        if (!SUPPORTED && !LoomBranchSupport.isSupported()) {
+        if (!SUPPORTED) {
             throw new IllegalStateException("Failed to access loom internals. Please make sure to add the `--add-opens=java.base/java.lang=ALL-UNNAMED` JVM argument. (" + FAILURE + ")");
         }
         return true;
