@@ -162,6 +162,14 @@ public final class NettyUnroutedHttpRequest implements UnroutedHttpRequest, Http
         }
         if (rawBody == null) {
             consumed = true;
+            if (nettyRequest instanceof KoraHttpRequest koraReq) {
+                byte[] inline = koraReq.inlineBodyBytes();
+                if (inline != null) {
+                    var nioBuf = inline.length == 0 ? EMPTY_BYTE_BUFFER : ByteBuffer.wrap(inline);
+                    cachedFullContent = nioBuf;
+                    return nioBuf;
+                }
+            }
             cachedFullContent = EMPTY_BYTE_BUFFER;
             return EMPTY_BYTE_BUFFER;
         }
@@ -197,6 +205,12 @@ public final class NettyUnroutedHttpRequest implements UnroutedHttpRequest, Http
     public ReadResult readAllBytes(byte[] initialBuffer) throws IOException {
         if (rawBody == null) {
             consumed = true;
+            if (nettyRequest instanceof KoraHttpRequest koraReq) {
+                byte[] inline = koraReq.inlineBodyBytes();
+                if (inline != null && inline.length > 0) {
+                    return new ReadResult(inline, inline.length);
+                }
+            }
             return new ReadResult(initialBuffer, 0);
         }
         if (rawBody instanceof KoraAvailableBody available && !consumed) {
@@ -226,7 +240,11 @@ public final class NettyUnroutedHttpRequest implements UnroutedHttpRequest, Http
         consumed = true;
         var body = rawBody;
         if (body == null) {
-            is = InputStream.nullInputStream();
+            if (nettyRequest instanceof KoraHttpRequest koraReq && koraReq.inlineBodyBytes() != null) {
+                is = new ByteArrayInputStream(koraReq.inlineBodyBytes());
+            } else {
+                is = InputStream.nullInputStream();
+            }
         } else if (body instanceof KoraAvailableBody available) {
             is = available.toInputStream();
         } else if (body instanceof KoraStreamingNettyBody streaming) {

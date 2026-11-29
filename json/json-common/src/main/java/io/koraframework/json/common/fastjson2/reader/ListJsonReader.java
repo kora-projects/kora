@@ -27,8 +27,13 @@ public class ListJsonReader<T> implements JsonReader<List<T>> {
         if (reader.nextIfArrayEnd()) {
             return List.of(first);
         }
+        var second = this.reader.read(reader);
+        if (reader.nextIfArrayEnd()) {
+            return List.of(first, second);
+        }
         var result = new ArrayList<T>();
         result.add(first);
+        result.add(second);
         while (!reader.nextIfArrayEnd()) {
             result.add(this.reader.read(reader));
         }

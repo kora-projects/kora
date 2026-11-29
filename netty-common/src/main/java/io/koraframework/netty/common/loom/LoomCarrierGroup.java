@@ -417,19 +417,6 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
             return ranAny;
         }
 
-        private void executeIo(Thread thread, Runnable command) {
-            if (thread == ioThread && !drained) {
-                Thread t = Thread.currentThread();
-                ioContinuation = command;
-                ioContinuationScheduled = true;
-                if (t != carrier && !isOnRunner(t)) {
-                    LockSupport.unpark(carrier);
-                }
-            } else {
-                runOnDefaultScheduler(command);
-            }
-        }
-
         private void executeIo(Runnable command) {
             if (!drained) {
                 Runnable ioContinuation = this.ioContinuation;

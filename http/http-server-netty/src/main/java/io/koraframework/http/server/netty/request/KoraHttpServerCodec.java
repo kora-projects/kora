@@ -8,6 +8,7 @@ import io.netty.util.concurrent.*;
 import io.netty.util.internal.*;
 import org.jspecify.annotations.*;
 
+import java.lang.foreign.*;
 import java.lang.invoke.*;
 import java.nio.*;
 import java.util.*;
@@ -121,6 +122,41 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
         }
 
         return METHOD_FLAG_OTHER;
+    }
+
+    private static final class InlineBytesKoraHttpRequest extends DefaultHttpRequest implements KoraHttpRequest {
+        private final long contentLength;
+        private final String koraMethod;
+        private final byte[] inlineBody;
+
+        InlineBytesKoraHttpRequest(
+            HttpVersion version,
+            HttpMethod method,
+            String koraMethod,
+            String uri,
+            HttpHeaders headers,
+            long contentLength,
+            byte[] inlineBody) {
+            super(version, method, uri, headers);
+            this.contentLength = contentLength;
+            this.koraMethod = koraMethod;
+            this.inlineBody = inlineBody;
+        }
+
+        @Override
+        public String koraMethod() {
+            return koraMethod;
+        }
+
+        @Override
+        public long knownContentLength() {
+            return contentLength;
+        }
+
+        @Override
+        public byte[] inlineBodyBytes() {
+            return inlineBody;
+        }
     }
 
     private static final class FastKoraHttpRequest extends DefaultHttpRequest implements KoraHttpRequest {
@@ -310,7 +346,7 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
             } else {
                 int toCopy = Math.min(readable, FAST_HEADER_INITIAL_COPY);
                 arr = HEADER_SCRATCH.get();
-                buffer.getBytes(startReaderIdx, arr, 0, toCopy);
+                copyBytes(buffer, startReaderIdx, arr, 0, toCopy);
                 base = 0;
                 limit = toCopy;
             }
@@ -332,7 +368,7 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
             int lineEnd = findLineEnd(arr, idx, limit);
             if (lineEnd == -1 && !buffer.hasArray() && limit < readable && limit < FAST_HEADER_SCRATCH_SIZE) {
                 int toCopy = Math.min(readable, FAST_HEADER_SCRATCH_SIZE);
-                buffer.getBytes(startReaderIdx + limit, arr, limit, toCopy - limit);
+                copyBytes(buffer, startReaderIdx + limit, arr, limit, toCopy - limit);
                 limit = toCopy;
                 lineEnd = findLineEnd(arr, idx, limit);
             }
@@ -376,7 +412,7 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
                 int hEnd = findLineEnd(arr, pos, limit);
                 if (hEnd == -1 && !buffer.hasArray() && limit < readable && limit < FAST_HEADER_SCRATCH_SIZE) {
                     int toCopy = Math.min(readable, FAST_HEADER_SCRATCH_SIZE);
-                    buffer.getBytes(startReaderIdx + limit, arr, limit, toCopy - limit);
+                    copyBytes(buffer, startReaderIdx + limit, arr, limit, toCopy - limit);
                     limit = toCopy;
                     hEnd = findLineEnd(arr, pos, limit);
                 }
@@ -456,24 +492,22 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
             String uri = resolveUri(arr, uriStart, uriLen);
             int headerConsumed = pos - base;
 
-            var req = new FastKoraHttpRequest(
-                HttpVersion.HTTP_1_1,
-                matchedMethod.netty,
-                matchedMethod.kora,
-                uri,
-                headers,
-                contentLength
-            );
-            out.add(req);
-
             if (contentLength <= 0) {
+                var req = new FastKoraHttpRequest(
+                    HttpVersion.HTTP_1_1,
+                    matchedMethod.netty,
+                    matchedMethod.kora,
+                    uri,
+                    headers,
+                    contentLength
+                );
+                out.add(req);
                 buffer.readerIndex(startReaderIdx + headerConsumed);
                 out.add(LastHttpContent.EMPTY_LAST_CONTENT);
             } else {
                 int available = readable - headerConsumed;
                 if (available >= contentLength) {
                     int len = (int) contentLength;
-                    ByteBuf bodyBuf;
                     if (len <= 512) {
                         int inScratchBody = limit - pos;
                         byte[] copy;
@@ -481,26 +515,80 @@ public final class KoraHttpServerCodec extends CombinedChannelDuplexHandler<Http
                             copy = Arrays.copyOfRange(arr, pos, pos + len);
                         } else {
                             copy = new byte[len];
-                            buffer.getBytes(startReaderIdx + headerConsumed, copy, 0, len);
+                            copyBytes(buffer, startReaderIdx + headerConsumed, copy, 0, len);
                         }
-                        bodyBuf = Unpooled.wrappedBuffer(copy);
+                        var req = new InlineBytesKoraHttpRequest(
+                            HttpVersion.HTTP_1_1,
+                            matchedMethod.netty,
+                            matchedMethod.kora,
+                            uri,
+                            headers,
+                            contentLength,
+                            copy
+                        );
+                        out.add(req);
                         buffer.readerIndex(startReaderIdx + headerConsumed + len);
                     } else {
+                        var req = new FastKoraHttpRequest(
+                            HttpVersion.HTTP_1_1,
+                            matchedMethod.netty,
+                            matchedMethod.kora,
+                            uri,
+                            headers,
+                            contentLength
+                        );
+                        out.add(req);
                         buffer.readerIndex(startReaderIdx + headerConsumed);
-                        bodyBuf = buffer.readRetainedSlice(len);
+                        ByteBuf bodyBuf = buffer.readRetainedSlice(len);
+                        out.add(new DefaultLastHttpContent(bodyBuf, EmptyHttpHeaders.INSTANCE));
                     }
-                    out.add(new DefaultLastHttpContent(bodyBuf, EmptyHttpHeaders.INSTANCE));
                 } else if (available > 0) {
+                    var req = new FastKoraHttpRequest(
+                        HttpVersion.HTTP_1_1,
+                        matchedMethod.netty,
+                        matchedMethod.kora,
+                        uri,
+                        headers,
+                        contentLength
+                    );
+                    out.add(req);
                     buffer.readerIndex(startReaderIdx + headerConsumed);
                     ByteBuf slice = buffer.readRetainedSlice(available);
                     remainingFixedBody = contentLength - available;
                     out.add(new DefaultHttpContent(slice));
                 } else {
+                    var req = new FastKoraHttpRequest(
+                        HttpVersion.HTTP_1_1,
+                        matchedMethod.netty,
+                        matchedMethod.kora,
+                        uri,
+                        headers,
+                        contentLength
+                    );
+                    out.add(req);
                     buffer.readerIndex(startReaderIdx + headerConsumed);
                     remainingFixedBody = contentLength;
                 }
             }
             return true;
+        }
+
+        private static void copyBytes(ByteBuf buffer, int srcIdx, byte[] dst, int dstIdx, int length) {
+            if (length == 0) {
+                return;
+            }
+            if (buffer.hasMemoryAddress()) {
+                MemorySegment.copy(
+                    MemorySegment.ofAddress(buffer.memoryAddress() + srcIdx).reinterpret(length),
+                    ValueLayout.JAVA_BYTE,
+                    0L,
+                    dst,
+                    dstIdx,
+                    length
+                );
+            } else {
+                buffer.getBytes(srcIdx, dst, dstIdx, length);
+            }
         }
 
         private static int findByte(byte[] arr, int from, int to, byte target) {

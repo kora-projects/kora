@@ -2,6 +2,7 @@ package io.koraframework.http.server.netty.handler;
 
 import io.koraframework.http.server.netty.body.*;
 import io.koraframework.http.server.netty.request.*;
+import io.netty.buffer.*;
 import io.netty.channel.*;
 import io.netty.channel.embedded.*;
 import io.netty.handler.codec.compression.*;
@@ -30,7 +31,8 @@ public final class KoraMessageInboundHandler extends InboundHandler {
         var outboundAccess = new KoraOutboundAccess(request, ctx, parent);
         parent.outboundQueue.add(outboundAccess);
 
-        boolean full = request.getClass() != DefaultHttpRequest.class && request instanceof FullHttpRequest;
+        byte[] inlineBytes = request instanceof KoraHttpRequest koraReq ? koraReq.inlineBodyBytes() : null;
+        boolean full = inlineBytes != null || (request.getClass() != DefaultHttpRequest.class && request instanceof FullHttpRequest);
         boolean hasBody = !full && parent.hasBody(request);
 
         EmbeddedChannel decompressionChannel = null;
@@ -52,9 +54,13 @@ public final class KoraMessageInboundHandler extends InboundHandler {
         }
 
         if (full && decompressionChannel == null) {
-            var fullRequest = (FullHttpRequest) request;
-            var body = new KoraAvailableBody(parent.bufferFactory().adapt(fullRequest.content().retain()));
-            parent.accept(request, body, outboundAccess);
+            if (inlineBytes != null) {
+                parent.accept(request, null, outboundAccess);
+            } else {
+                var fullRequest = (FullHttpRequest) request;
+                var body = new KoraAvailableBody(parent.bufferFactory().adapt(fullRequest.content().retain()));
+                parent.accept(request, body, outboundAccess);
+            }
         } else if (!full && !hasBody) {
             parent.setInboundHandler(request.decoderResult().isFailure() ? parent.droppingInboundHandler : parent.noBodyInboundHandler);
             parent.accept(request, null, outboundAccess);
@@ -67,12 +73,15 @@ public final class KoraMessageInboundHandler extends InboundHandler {
                 parent.setInboundHandler(new KoraDecompressingInboundHandler(parent, decompressionChannel, bufferingHandler));
             }
             if (full) {
-                var fullRequest = (FullHttpRequest) request;
-                parent.inboundHandler().read(new DefaultLastHttpContent(fullRequest.content().retain(), fullRequest.trailingHeaders()));
+                if (inlineBytes != null) {
+                    parent.inboundHandler().read(new DefaultLastHttpContent(Unpooled.wrappedBuffer(inlineBytes), EmptyHttpHeaders.INSTANCE));
+                } else {
+                    var fullRequest = (FullHttpRequest) request;
+                    parent.inboundHandler().read(new DefaultLastHttpContent(fullRequest.content().retain(), fullRequest.trailingHeaders()));
+                }
             }
         }
     }
-
 
     private static EmbeddedChannel newDecompressionChannel(ChannelHandlerContext ctx, ChannelHandler decompressor) {
         var ch = ctx.channel();
