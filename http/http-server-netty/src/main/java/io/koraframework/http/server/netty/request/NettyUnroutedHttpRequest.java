@@ -11,6 +11,7 @@ import io.netty.util.*;
 import org.jspecify.annotations.*;
 
 import java.io.*;
+import java.lang.foreign.*;
 import java.nio.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -188,7 +189,7 @@ public final class NettyUnroutedHttpRequest implements UnroutedHttpRequest, Http
                 retainedByteBuf = buf;
             } else if (!allowDirect && len <= directToHeapThreshold) {
                 var bytes = new byte[len];
-                buf.getBytes(buf.readerIndex(), bytes);
+                copyBytes(buf, buf.readerIndex(), bytes, 0, len);
                 buf.release();
                 nioBuf = ByteBuffer.wrap(bytes);
             } else {
@@ -222,7 +223,7 @@ public final class NettyUnroutedHttpRequest implements UnroutedHttpRequest, Http
             var target = len <= initialBuffer.length ? initialBuffer : new byte[len];
             var buf = available.toByteBuf();
             try {
-                buf.getBytes(buf.readerIndex(), target, 0, len);
+                copyBytes(buf, buf.readerIndex(), target, 0, len);
                 return new ReadResult(target, len);
             } finally {
                 buf.release();
@@ -254,6 +255,24 @@ public final class NettyUnroutedHttpRequest implements UnroutedHttpRequest, Http
         }
         inputStream = is;
         return is;
+    }
+
+    private static void copyBytes(ByteBuf buf, int srcIdx, byte[] dst, int dstIdx, int length) {
+        if (length == 0) {
+            return;
+        }
+        if (buf.hasMemoryAddress()) {
+            MemorySegment.copy(
+                MemorySegment.ofAddress(buf.memoryAddress() + srcIdx).reinterpret(length),
+                ValueLayout.JAVA_BYTE,
+                0L,
+                dst,
+                dstIdx,
+                length
+            );
+        } else {
+            buf.getBytes(srcIdx, dst, dstIdx, length);
+        }
     }
 
     @Override
