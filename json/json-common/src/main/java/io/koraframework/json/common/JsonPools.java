@@ -25,8 +25,8 @@ public final class JsonPools {
     public static final int LARGE_BUFFER_SIZE = 128 * 1024;
 
     private static final int CPUS = Math.max(1, Runtime.getRuntime().availableProcessors());
-    private static final int MAX_POOL_SIZE = Math.max(128, Integer.highestOneBit(CPUS * 32));
-    private static final int MAX_LARGE_POOL_SIZE = Math.max(64, Integer.highestOneBit(CPUS * 16));
+    private static final int MAX_POOL_SIZE = Math.max(256, Integer.highestOneBit(CPUS * 32));
+    private static final int MAX_LARGE_POOL_SIZE = Math.max(128, Integer.highestOneBit(CPUS * 16));
     private static final int MASK = MAX_POOL_SIZE - 1;
     private static final int LARGE_MASK = MAX_LARGE_POOL_SIZE - 1;
     private static final int PROBE_LIMIT = 16;
