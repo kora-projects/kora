@@ -128,11 +128,7 @@ public final class KoraStreamingNettyBody implements Flow.Publisher<KoraReadBuff
         if (cancelled.get()) {
             return true;
         }
-        var sub = currentSubscription;
-        if (sub == null) {
-            return queueSize.get() < MAX_BUFFERED_CHUNKS;
-        }
-        return queueSize.get() < MAX_BUFFERED_CHUNKS && sub.requested.get() > queueSize.get();
+        return queueSize.get() < MAX_BUFFERED_CHUNKS;
     }
 
     private final class VolatileSubscription implements Flow.Subscription {

@@ -77,15 +77,14 @@ public final class KoraStreamingInboundHandler extends InboundHandler {
     }
 
     public void onConsumerDemandChanged() {
-        if (targetBody.isCompleted()) {
-            return;
-        }
         var eventLoop = parent.requiredCtx().channel().eventLoop();
         if (!eventLoop.inEventLoop()) {
             eventLoop.execute(new OnConsumerDemandChangedTask());
             return;
         }
-        parent.refreshNeedMore();
+        if (!targetBody.isCompleted()) {
+            parent.refreshNeedMore();
+        }
     }
 
     private final class OnConsumerStartTask implements Runnable {

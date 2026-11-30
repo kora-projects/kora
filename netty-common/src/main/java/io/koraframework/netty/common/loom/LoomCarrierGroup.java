@@ -450,13 +450,11 @@ public final class LoomCarrierGroup extends MultiThreadIoEventLoopGroup {
                     long time = System.nanoTime();
                     runContinuations(command, time + timeSliceLatencyNanos);
                 } else {
-                    long schedTime = localLoomQueue.isEmpty() ? 0L : System.nanoTime();
-                    localLoomQueue.addFirst(schedTime, command);
+                    localLoomQueue.addFirst(System.nanoTime(), command);
                 }
             } else if (curThread == ioThread || isOnRunner(curThread)) {
                 ACTIVE_THREADS_LOCAL.setRelease(this, activeThreadsLocal + 1);
-                long schedTime = localLoomQueue.isEmpty() ? 0L : System.nanoTime();
-                localLoomQueue.addFirst(schedTime, command);
+                localLoomQueue.addFirst(System.nanoTime(), command);
             } else {
                 activeThreadsExternal.incrementAndGet();
                 if (!enqueueExternal(command)) {
