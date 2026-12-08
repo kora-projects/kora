@@ -21,7 +21,7 @@ public final class FormUrlEncodedServerRequestMapper implements HttpServerReques
     @Override
     public FormUrlEncoded apply(HttpServerRequest request) throws IOException {
         var contentType = request.headers().getFirst("content-type");
-        if (contentType == null || !contentType.equalsIgnoreCase("application/x-www-form-urlencoded")) {
+        if (contentType == null || !isFormUrlEncoded(contentType)) {
             var rs = HttpServerResponseException.of(415, "Expected content type: 'application/x-www-form-urlencoded'");
             try {
                 request.body().close();
@@ -46,7 +46,12 @@ public final class FormUrlEncodedServerRequestMapper implements HttpServerReques
         }
     }
 
-    /**
+    private static boolean isFormUrlEncoded(String contentType) {
+        var paramsStart = contentType.indexOf(';');
+        var mediaType = paramsStart < 0 ? contentType : contentType.substring(0, paramsStart);
+        return mediaType.trim().equalsIgnoreCase("application/x-www-form-urlencoded");
+
+      /**
      * <b>Русский</b>: Читает поле, значения которого соединены разделителем: тело делится по разделителю до декодирования, поэтому разделитель внутри значения не теряется
      * <hr>
      * <b>English</b>: Reads a field whose values are joined by the delimiter: the body is split by the delimiter before decoding, so a delimiter inside a value is kept
@@ -95,7 +100,7 @@ public final class FormUrlEncodedServerRequestMapper implements HttpServerReques
             if (s.isBlank()) {
                 continue;
             }
-            var pair = s.split("=");
+            var pair = s.split("=", 2);
             var name = URLDecoder.decode(pair[0].trim(), StandardCharsets.UTF_8);
             var part = parts.computeIfAbsent(name, n -> new FormUrlEncoded.FormPart(n, new ArrayList<>()));
             if (pair.length > 1) {
