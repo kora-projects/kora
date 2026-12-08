@@ -51,7 +51,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 throw ProcessingErrorException("Either period() or config() annotation parameter must be provided", function)
             }
             componentFunction
-                .addCode("val initialDelay = %T.of(%L, %L);\n", Duration::class, period, unit)
+                .addCode("val initialDelay = %T.of(%L, %L);\n", Duration::class, initialDelay, unit)
                 .addCode("val period = %T.of(%L, %L);\n", Duration::class, period, unit)
                 .addCode("val telemetry = telemetryFactory.get(null, %T::class.java, %S);\n", typeClassName, function.simpleName.getShortName())
         } else {
@@ -95,7 +95,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
             }
             componentFunction
                 .addCode("val telemetry = telemetryFactory.get(null, %T::class.java, %S);\n", typeClassName, function.simpleName.getShortName())
-                .addCode("val initialDelay = %T.of(%L, %L);\n", Duration::class, delay, unit)
+                .addCode("val initialDelay = %T.of(%L, %L);\n", Duration::class, initialDelay, unit)
                 .addCode("val delay = %T.of(%L, %L);\n", Duration::class, delay, unit)
         } else {
             val configType = configType(

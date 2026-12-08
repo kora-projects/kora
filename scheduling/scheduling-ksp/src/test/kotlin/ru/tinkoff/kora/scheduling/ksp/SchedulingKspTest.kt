@@ -8,9 +8,38 @@ import org.quartz.DisallowConcurrentExecution
 import ru.tinkoff.kora.ksp.common.AbstractSymbolProcessorTest
 import ru.tinkoff.kora.ksp.common.symbolProcess
 import ru.tinkoff.kora.scheduling.ksp.controller.*
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.reflect.KClass
 
 internal class SchedulingKspTest : AbstractSymbolProcessorTest() {
+    @Test
+    fun testJdkInitialDelayWithoutConfig() {
+        val result = compile0(listOf(SchedulingKspProvider()), """
+            import java.time.temporal.ChronoUnit
+            import ru.tinkoff.kora.scheduling.jdk.annotation.ScheduleAtFixedRate
+            import ru.tinkoff.kora.scheduling.jdk.annotation.ScheduleWithFixedDelay
+
+            class TestClass {
+                @ScheduleAtFixedRate(initialDelay = 20, period = 180, unit = ChronoUnit.SECONDS)
+                fun fixedRate() {}
+
+                @ScheduleWithFixedDelay(initialDelay = 30, delay = 240, unit = ChronoUnit.SECONDS)
+                fun fixedDelay() {}
+            }
+        """.trimIndent())
+        result.assertSuccess()
+
+        val packagePath = testPackage().replace('.', '/')
+        val source = Files.readString(Path.of("build/in-test-generated-ksp/sources", packagePath, "\$TestClass_SchedulingModule.kt"))
+        Assertions.assertThat(source).contains(
+            "val initialDelay = Duration.of(20,",
+            "val period = Duration.of(180,",
+            "val initialDelay = Duration.of(30,",
+            "val delay = Duration.of(240,"
+        )
+    }
+
     @Test
     internal fun testScheduledJdkAtFixedDelayTest() {
         process(ScheduledJdkAtFixedDelayTest::class)
