@@ -67,7 +67,10 @@ public interface ApiSecurity {
             var {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}_token = request.headers().getFirst("Authorization");{{/isBasicBearer}}{{#isOAuth}}
             var {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}_token = request.headers().getFirst("Authorization");{{/isOAuth}}
             var {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}} = this.{{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}.extract(request, {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}_token){{^isOAuth}};{{/isOAuth}}{{#isOAuth}}{{#vendorExtensions.hasScopes}}
-              .<Principal>thenCompose((principal) -> { {{#scopes}}
+              .<Principal>thenCompose((principal) -> {
+                 if (principal == null) {
+                    return CompletableFuture.completedFuture(null);
+                 }{{#scopes}}
                  if (!principal.scopes().contains("{{scope}}")) {
                     return CompletableFuture.failedFuture(HttpServerResponseException.of(403, "Forbidden"));
                  }{{/scopes}}
@@ -94,7 +97,10 @@ public interface ApiSecurity {
                 var {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}_token = request.headers().getFirst("Authorization");{{/isBasicBearer}}{{#isOAuth}}
                 var {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}_token = request.headers().getFirst("Authorization");{{/isOAuth}}
                 var {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}} = this.{{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}.extract(request, {{#lambda.camelcase}}{{name}}{{/lambda.camelcase}}_token){{^isOAuth}};{{/isOAuth}}{{#isOAuth}}{{#vendorExtensions.hasScopes}}
-                  .<Principal>thenCompose((principal) -> { {{#scopes}}
+                  .<Principal>thenCompose((principal) -> {
+                     if (principal == null) {
+                        return CompletableFuture.completedFuture(null);
+                     }{{#scopes}}
                      if (!principal.scopes().contains("{{scope}}")) {
                         return CompletableFuture.failedFuture(HttpServerResponseException.of(403, "Forbidden"));
                      }{{/scopes}}
