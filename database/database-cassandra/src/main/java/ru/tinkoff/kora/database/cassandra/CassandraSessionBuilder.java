@@ -320,11 +320,18 @@ public class CassandraSessionBuilder {
             builder.withBoolean(LOAD_BALANCING_POLICY_SLOW_AVOIDANCE, basic.loadBalancingPolicy().slowReplicaAvoidance());
 
         if (advanced != null) {
-            if (advanced.loadBalancingPolicy() != null) {
-                if (advanced.loadBalancingPolicy().dcFailover() != null && advanced.loadBalancingPolicy().dcFailover().maxNodesPerRemoveDc() != null)
-                    builder.withInt(LOAD_BALANCING_DC_FAILOVER_MAX_NODES_PER_REMOTE_DC, advanced.loadBalancingPolicy().dcFailover().maxNodesPerRemoveDc());
-                if (advanced.loadBalancingPolicy().dcFailover() != null && advanced.loadBalancingPolicy().dcFailover().allowForLocalConsistencyLevels() != null)
-                    builder.withBoolean(LOAD_BALANCING_DC_FAILOVER_ALLOW_FOR_LOCAL_CONSISTENCY_LEVELS, advanced.loadBalancingPolicy().dcFailover().allowForLocalConsistencyLevels());
+            if (advanced.loadBalancingPolicy() != null && advanced.loadBalancingPolicy().dcFailover() != null) {
+                var dcFailover = advanced.loadBalancingPolicy().dcFailover();
+                var maxNodesPerRemoteDc = dcFailover.maxNodesPerRemoteDc();
+                if (maxNodesPerRemoteDc == null) {
+                    maxNodesPerRemoteDc = dcFailover.maxNodesPerRemoveDc();
+                }
+                if (maxNodesPerRemoteDc != null) {
+                    builder.withInt(LOAD_BALANCING_DC_FAILOVER_MAX_NODES_PER_REMOTE_DC, maxNodesPerRemoteDc);
+                }
+                if (dcFailover.allowForLocalConsistencyLevels() != null) {
+                    builder.withBoolean(LOAD_BALANCING_DC_FAILOVER_ALLOW_FOR_LOCAL_CONSISTENCY_LEVELS, dcFailover.allowForLocalConsistencyLevels());
+                }
             }
 
             if (advanced.request() != null && advanced.request().trace() != null) {
