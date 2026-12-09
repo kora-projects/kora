@@ -17,6 +17,24 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 class ProbeHandlerTest {
 
     @Test
+    void readinessFailureWithNullMessageRespondsNotReady() throws Exception {
+        ReadinessProbe failing = () -> new ReadinessProbeFailure(null);
+        PromiseOf<ReadinessProbe> probe = () -> Optional.of(failing);
+        var handler = new ReadinessHandler($SystemHttpServerConfig_ConfigValueMapper.DEFAULTS, All.of(probe));
+
+        assertThat(handler.handle(null).code()).isEqualTo(503);
+    }
+
+    @Test
+    void livenessFailureWithNullMessageRespondsNotReady() throws Exception {
+        LivenessProbe failing = () -> new LivenessProbeFailure(null);
+        PromiseOf<LivenessProbe> probe = () -> Optional.of(failing);
+        var handler = new LivenessHandler($SystemHttpServerConfig_ConfigValueMapper.DEFAULTS, All.of(probe));
+
+        assertThat(handler.handle(null).code()).isEqualTo(503);
+    }
+
+    @Test
     void readinessRespondsWithTimeoutWhenProbeHangs() throws Exception {
         var interrupted = new CountDownLatch(1);
         ReadinessProbe hanging = () -> {
