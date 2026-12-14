@@ -120,6 +120,9 @@ public class DefaultKafkaConsumerPollObservation implements KafkaConsumerPollObs
                 spanBuilder.setAttribute(MessagingIncubatingAttributes.MESSAGING_KAFKA_MESSAGE_KEY, key.toString());
             }
         } catch (Exception ignore) {}
+        for (var e : context.config().tracing().attributes().entrySet()) {
+            spanBuilder.setAttribute(e.getKey(), e.getValue());
+        }
         return spanBuilder;
     }
 
