@@ -32,6 +32,8 @@ public final class Opentelemetry123KafkaConsumerMetrics implements KafkaConsumer
     private final ConcurrentHashMap<RecordsDurationKey, DistributionSummary> metricsBatch = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<TopicLagKey, LagGauge> lagMetrics = new ConcurrentHashMap<>();
 
+    private final ConcurrentHashMap<TopicLagKey, OffsetGauge> offsetMetrics = new ConcurrentHashMap<>();
+
     private final MeterRegistry meterRegistry;
     private final Properties driverProperties;
     private final TelemetryConfig.MetricsConfig config;
@@ -102,12 +104,18 @@ public final class Opentelemetry123KafkaConsumerMetrics implements KafkaConsumer
     @Override
     public void reportLag(String consumerName, TopicPartition partition, long lag) {
         var key = new TopicLagKey(consumerName, partition.topic(), partition.partition());
-        lagMetrics.computeIfAbsent(key, k -> new LagGauge(k, clientId, driverProperties, tagsProvider, meterRegistry)).offsetLag = lag;
+        lagMetrics.computeIfAbsent(key, k -> new LagGauge(k, clientId, driverProperties, tagsProvider, meterRegistry)).sample = new LagSample(lag, System.nanoTime());
     }
 
     @Override
     public void init() {
 
+    }
+
+    @Override
+    public void reportNextOffset(String consumerName, TopicPartition partition, long nextOffset) {
+        var key = new TopicLagKey(consumerName, partition.topic(), partition.partition());
+        offsetMetrics.computeIfAbsent(key, k -> new OffsetGauge(k, nextOffset)).nextOffset = nextOffset;
     }
 
     @Override
@@ -130,20 +138,43 @@ public final class Opentelemetry123KafkaConsumerMetrics implements KafkaConsumer
         this.lagMetrics.clear();
         for (var lagMetric : lagMetrics) {
             lagMetric.gauge.close();
+            lagMetric.ageGauge.close();
+        }
+        offsetMetrics.values().forEach(metric -> metric.gauge.close());
+        offsetMetrics.clear();
+    }
+
+    private final class OffsetGauge {
+        private final Gauge gauge;
+        private volatile long nextOffset;
+
+        private OffsetGauge(TopicLagKey key, long nextOffset) {
+            this.nextOffset = nextOffset;
+            this.gauge = Gauge.builder("messaging.kafka.consumer.next_offset", this, state -> state.nextOffset)
+                .tags(tagsProvider.getTopicLagTags(clientId, driverProperties, key))
+                .register(meterRegistry);
         }
     }
+
+    private record LagSample(long lag, long measuredAt) {}
 
     private static class LagGauge {
 
         private final Gauge gauge;
-        private volatile long offsetLag;
+        private final Gauge ageGauge;
+        private volatile LagSample sample = new LagSample(0, System.nanoTime());
 
         private LagGauge(TopicLagKey key,
                          @Nullable String clientId,
                          Properties driverProperties,
                          MicrometerKafkaConsumerTagsProvider consumerTagsProvider,
                          MeterRegistry meterRegistry) {
-            gauge = Gauge.builder("messaging.kafka.consumer.lag", () -> offsetLag)
+            gauge = Gauge.builder("messaging.kafka.consumer.lag", () -> sample.lag())
+                .tags(consumerTagsProvider.getTopicLagTags(clientId, driverProperties, key))
+                .register(meterRegistry);
+            ageGauge = Gauge.builder("messaging.kafka.consumer.lag.age", this,
+                    state -> (System.nanoTime() - state.sample.measuredAt()) / 1_000_000_000.0)
+                .baseUnit("seconds")
                 .tags(consumerTagsProvider.getTopicLagTags(clientId, driverProperties, key))
                 .register(meterRegistry);
         }

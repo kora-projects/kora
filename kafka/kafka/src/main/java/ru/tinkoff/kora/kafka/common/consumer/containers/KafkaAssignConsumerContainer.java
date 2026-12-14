@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class KafkaAssignConsumerContainer<K, V> implements Lifecycle {
 
     private final static Logger logger = LoggerFactory.getLogger(KafkaAssignConsumerContainer.class);
+    private static final long IDLE_LAG_REFRESH_INTERVAL_NANOS = Duration.ofSeconds(30).toNanos();
     private static final Duration POSITION_CHANGE_TIMEOUT = Duration.ofSeconds(1);
 
     private final AtomicBoolean isActive = new AtomicBoolean(true);
@@ -169,6 +170,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements Lifecycle {
                             synchronized (this.offsets) {
                                 this.offsets.set(partition.partition(), position - 1);
                             }
+                            this.telemetry.reportNextOffset(partition, position);
                         }
                     }
 
@@ -250,8 +252,17 @@ public final class KafkaAssignConsumerContainer<K, V> implements Lifecycle {
                             }
                         }
                     }
+                    for (var partition : records.partitions()) {
+                        var partitionRecords = records.records(partition);
+                        this.telemetry.reportNextOffset(partition, partitionRecords.get(partitionRecords.size() - 1).offset() + 1);
+                    }
                     if (!records.isEmpty()) {
-                        this.refreshLag(consumer, partitions);
+                        this.refreshLag(consumer, partitions, false);
+                        worker.lastLagRefresh = System.nanoTime();
+                    } else if (this.isRunning() && (worker.lastLagRefresh == null
+                        || System.nanoTime() - worker.lastLagRefresh >= IDLE_LAG_REFRESH_INTERVAL_NANOS)) {
+                        this.refreshLag(consumer, partitions, true);
+                        worker.lastLagRefresh = System.nanoTime();
                     }
 
                     worker.backoff = config.backoffTimeout().toMillis();
@@ -279,6 +290,8 @@ public final class KafkaAssignConsumerContainer<K, V> implements Lifecycle {
     // Accessed only by the owning worker; retained across consumer recreation.
     private static final class WorkerState {
         private long backoff;
+        @Nullable
+        private Long lastLagRefresh;
         private final Map<TopicPartition, PartitionRetry> retries = new HashMap<>();
         private final Map<TopicPartition, Integer> epochs = new HashMap<>();
 
@@ -362,6 +375,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements Lifecycle {
             }
         }
         if (!changes.isEmpty()) {
+            changes.forEach((partition, change) -> this.telemetry.reportNextOffset(partition, change.current()));
             this.reportPositionChanges(consumer, changes);
         }
     }
@@ -415,9 +429,11 @@ public final class KafkaAssignConsumerContainer<K, V> implements Lifecycle {
 
     private record PositionChange(long previous, long current) {}
 
-    private void refreshLag(Consumer<K, V> consumer, List<TopicPartition> partitions) {
+    private void refreshLag(Consumer<K, V> consumer, List<TopicPartition> partitions, boolean useShortTimeout) {
         try {
-            var endOffsets = consumer.endOffsets(partitions);
+            var endOffsets = useShortTimeout
+                ? consumer.endOffsets(partitions, Duration.ofSeconds(1))
+                : consumer.endOffsets(partitions);
             var lag = new HashMap<TopicPartition, Long>();
             synchronized (this.offsets) {
                 for (var entry : endOffsets.entrySet()) {
