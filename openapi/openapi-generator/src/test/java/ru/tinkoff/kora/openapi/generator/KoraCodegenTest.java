@@ -226,6 +226,24 @@ class KoraCodegenTest {
     }
 
     @Test
+    void annotatesSealedJavaModelsWhenValidationIsEnabled() throws Exception {
+        var mode = KoraCodegen.Mode.JAVA_SERVER.getMode();
+        var spec = "/example/petstoreV3_validation.yaml";
+        for (var enabled : List.of(true, false)) {
+            var name = enabled ? "sealed_validation" : "sealed_plain";
+            var dir = "build/out/" + name;
+            generate(name, mode, spec, dir, new SwaggerParams.Options());
+            try (var files = Files.walk(Path.of(dir))) {
+                var model = files.filter(path -> path.getFileName().toString().equals("ActionArgument.java"))
+                    .findFirst().orElseThrow();
+                var source = Files.readString(model);
+                assertTrue(source.contains("public sealed interface ActionArgument"));
+                assertEquals(enabled, source.contains("@ru.tinkoff.kora.validation.common.annotation.Valid"));
+            }
+        }
+    }
+
+    @Test
     void allCodegenParamsAreCliOptions() {
         // openapi-generator-gradle-plugin passes to generator only those configOptions that are declared in cliOptions()
         var readOptions = new HashSet<String>();

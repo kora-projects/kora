@@ -956,6 +956,7 @@ public class KoraCodegen extends DefaultCodegen {
                 var uniqueMappedModels = model.discriminator.getMappedModels().stream().map(CodegenDiscriminator.MappedModel::getModelName).collect(Collectors.toSet());
                 model.vendorExtensions.put("x-unique-mapped-models", uniqueMappedModels);
                 model.discriminator.getVendorExtensions().put("x-unique-mapped-models", uniqueMappedModels);
+                model.discriminator.getVendorExtensions().put("x-enable-validation", params.enableValidation);
             }
 
             if (params.codegenMode.isJava()) {
