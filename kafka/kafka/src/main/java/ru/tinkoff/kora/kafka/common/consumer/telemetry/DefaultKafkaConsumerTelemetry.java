@@ -55,6 +55,13 @@ public class DefaultKafkaConsumerTelemetry<K, V> implements KafkaConsumerTelemet
     }
 
     @Override
+    public void reportNextOffset(TopicPartition partition, long nextOffset) {
+        if (this.metrics != null) {
+            this.metrics.reportNextOffset(consumerName, partition, nextOffset);
+        }
+    }
+
+    @Override
     public KafkaConsumerTelemetryContext<K, V> get(Consumer<K, V> consumer) {
         var metrics = this.metrics == null ? null : this.metrics.get(consumer);
 

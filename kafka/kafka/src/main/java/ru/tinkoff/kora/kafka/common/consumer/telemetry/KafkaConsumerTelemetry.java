@@ -32,4 +32,6 @@ public interface KafkaConsumerTelemetry<K, V> {
     KafkaConsumerRecordsTelemetryContext<K, V> get(ConsumerRecords<K, V> records);
 
     void reportLag(TopicPartition partition, long lag);
+
+    default void reportNextOffset(TopicPartition partition, long nextOffset) {}
 }
