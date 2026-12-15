@@ -19,6 +19,8 @@ import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
 import org.mockito.Mockito.reset
 import org.mockito.kotlin.whenever
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import kotlin.reflect.full.hasAnnotation
 import kotlin.reflect.full.primaryConstructor
 
@@ -673,5 +675,54 @@ class BlockingApiTest : AbstractHttpClientTest() {
         whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(HttpResponseEntity.of(200, HttpHeaders.of(), HttpBody.octetStream("file-content".toByteArray())))
         Assertions.assertThat(client.invoke<HttpResponseEntity<HttpBodyInput>>("download")!!.code()).isEqualTo(200)
         Mockito.verify(response, Mockito.never()).close()
+    }
+
+    @Test
+    fun testBlockingCloseableReturnIsNotClosed() {
+        val mapper = Mockito.mock(HttpClientResponseMapper::class.java)
+        compile(
+            listOf(mapper), """
+            import java.io.InputStream
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              fun download(): InputStream
+            }
+            """.trimIndent()
+        )
+
+        val response = Mockito.mock(HttpClientResponse::class.java)
+        whenever(response.code()).thenReturn(200)
+        whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+        whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(ByteArrayInputStream("file-content".toByteArray()))
+        Assertions.assertThat(client.invoke<InputStream>("download")!!.readAllBytes()).isEqualTo("file-content".toByteArray())
+        Mockito.verify(response, Mockito.never()).close()
+
+        reset(mapper, response)
+        whenever(response.code()).thenReturn(200)
+        whenever(mapper.apply(ArgumentMatchers.any())).thenThrow(IllegalStateException("decode failed"))
+        Assertions.assertThatThrownBy { client.invoke<InputStream>("download") }.isInstanceOf(HttpClientDecoderException::class.java)
+        Mockito.verify(response).close()
+    }
+
+    @Test
+    fun testBlockingNotCloseableReturnClosesResponse() {
+        val mapper = HttpClientResponseMapper<String> { "result" }
+        compile(
+            listOf(mapper), """
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent()
+        )
+
+        val response = Mockito.mock(HttpClientResponse::class.java)
+        whenever(response.code()).thenReturn(200)
+        whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+        Assertions.assertThat(client.invoke<String>("request")).isEqualTo("result")
+        Mockito.verify(response).close()
     }
 }

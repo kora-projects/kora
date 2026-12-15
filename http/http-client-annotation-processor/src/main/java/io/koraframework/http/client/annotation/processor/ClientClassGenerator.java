@@ -12,6 +12,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import java.io.Closeable;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -363,8 +364,7 @@ public class ClientClassGenerator {
         if (CommonUtils.isMono(returnType) || CommonUtils.isCompletionStage(returnType)) {
             this.processingEnv.getMessager().printWarning("Method has async signature, this might not work correctly", method);
         }
-        if (isBodyInputResponse(returnType)) {
-            // the returned body is backed by the response, so the caller owns it and the response is closed only on failure
+        if (isCloseableResponse(returnType)) {
             b.beginControlFlow("try");
             b.addStatement("var _response = _client.execute(_request)");
             b.beginControlFlow("try");
@@ -814,11 +814,12 @@ public class ClientClassGenerator {
         return typeArg.getKind() == TypeKind.TYPEVAR || types.isAssignable(resultType, typeArg);
     }
 
-    private static boolean isBodyInputResponse(TypeMirror resultType) {
+    private boolean isCloseableResponse(TypeMirror resultType) {
         if (resultType instanceof DeclaredType dt && dt.asElement().toString().equals("io.koraframework.http.common.HttpResponseEntity")) {
             resultType = dt.getTypeArguments().getFirst();
         }
-        return resultType instanceof DeclaredType dt && dt.asElement().toString().equals("io.koraframework.http.common.body.HttpBodyInput");
+        var closeable = elements.getTypeElement(Closeable.class.getCanonicalName()).asType();
+        return resultType.getKind() == TypeKind.DECLARED && types.isAssignable(resultType, closeable);
     }
 
     private boolean isEitherResponse(TypeMirror resultType) {

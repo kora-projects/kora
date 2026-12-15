@@ -1,5 +1,6 @@
 package io.koraframework.http.client.symbol.processor
 
+import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isOpen
 import com.google.devtools.ksp.processing.Resolver
@@ -51,6 +52,7 @@ import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
+import java.io.Closeable
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -581,8 +583,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
-        // the returned body is backed by the response, so the caller owns it and the response is closed only on failure
-        val ownsResponse = methodData.returnType.isBodyInputResponse()
+        val ownsResponse = methodData.returnType.isCloseableResponse()
         b.add("try {").indent().add("\n")
         if (ownsResponse) {
             b.addStatement("val _response = _client.execute(_request)")
@@ -672,6 +673,16 @@ class ClientClassGenerator(private val resolver: Resolver) {
         b.add("  throw %T(_e)\n", httpClientUnknownException)
         b.add("}\n")
         return m.addCode(b.build()).build()
+    }
+
+    private fun KSType.isCloseableResponse(): Boolean {
+        val bodyType = if (this.declaration.qualifiedName?.asString() == "io.koraframework.http.common.HttpResponseEntity") {
+            this.arguments.firstOrNull()?.type?.resolve() ?: return false
+        } else {
+            this
+        }
+        val closeable = resolver.getClassDeclarationByName(Closeable::class.qualifiedName!!)!!.asStarProjectedType()
+        return closeable.isAssignableFrom(bodyType.makeNotNullable())
     }
 
     private fun CodeBlock.Builder.decodeTry(applyStatement: String, vararg args: Any) {
@@ -1038,15 +1049,6 @@ class ClientClassGenerator(private val resolver: Resolver) {
 }
 
 data class KSParameter(val typeParam: KSTypeParameter, val typeArg: KSTypeArgument)
-
-private fun KSType.isBodyInputResponse(): Boolean {
-    val bodyType = if (this.declaration.qualifiedName?.asString() == "io.koraframework.http.common.HttpResponseEntity") {
-        this.arguments.firstOrNull()?.type?.resolve() ?: return false
-    } else {
-        this
-    }
-    return bodyType.declaration.qualifiedName?.asString() == "io.koraframework.http.common.body.HttpBodyInput"
-}
 
 private fun KSType.isEitherResponse(): Boolean {
     val responseType = if (this.isCompletionStage()) {

@@ -18,7 +18,9 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
 
@@ -634,5 +636,49 @@ public class BlockingApiTest extends AbstractHttpClientTest {
         when(mapper.apply(any())).thenReturn(HttpResponseEntity.of(200, HttpHeaders.of(), HttpBody.octetStream("file-content".getBytes())));
         assertThat(client.<HttpResponseEntity<HttpBodyInput>>invoke("download").code()).isEqualTo(200);
         verify(response, never()).close();
+    }
+
+    @Test
+    public void testBlockingCloseableReturnIsNotClosed() throws IOException {
+        var mapper = mock(HttpClientResponseMapper.class);
+        var client = compileClient(List.of(mapper), """
+            import java.io.InputStream;
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              InputStream download();
+            }
+            """);
+
+        var response = mock(HttpClientResponse.class);
+        when(response.code()).thenReturn(200);
+        when(httpClient.execute(any())).thenReturn(response);
+        when(mapper.apply(any())).thenReturn(new ByteArrayInputStream("file-content".getBytes()));
+        assertThat(client.<InputStream>invoke("download").readAllBytes()).isEqualTo("file-content".getBytes());
+        verify(response, never()).close();
+
+        reset(mapper, response);
+        when(response.code()).thenReturn(200);
+        when(mapper.apply(any())).thenThrow(new IllegalStateException("decode failed"));
+        assertThatThrownBy(() -> client.invoke("download")).isInstanceOf(HttpClientDecoderException.class);
+        verify(response).close();
+    }
+
+    @Test
+    public void testBlockingNotCloseableReturnClosesResponse() throws IOException {
+        HttpClientResponseMapper<String> mapper = rs -> "result";
+        var client = compileClient(List.of(mapper), """
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/test")
+              String request();
+            }
+            """);
+
+        var response = mock(HttpClientResponse.class);
+        when(response.code()).thenReturn(200);
+        when(httpClient.execute(any())).thenReturn(response);
+        assertThat(client.<String>invoke("request")).isEqualTo("result");
+        verify(response).close();
     }
 }
