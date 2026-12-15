@@ -185,4 +185,15 @@ public class CassandraUdtTest extends AbstractExtensionTest {
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testUdtWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new CassandraUdtAnnotationProcessor()), """
+            @io.koraframework.database.cassandra.annotation.UDT
+            public record TestRecord(String f1, int f2) {}
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$TestRecord_CassandraRowColumnMapper")).doesNotContain("@SuppressWarnings");
+        assertThat(compileResult.generatedSource("$TestRecord_CassandraParameterColumnMapper")).doesNotContain("@SuppressWarnings");
+    }
 }

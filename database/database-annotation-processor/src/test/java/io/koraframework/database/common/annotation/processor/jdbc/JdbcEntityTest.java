@@ -60,4 +60,16 @@ public class JdbcEntityTest extends AbstractJdbcEntityTest {
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testEntityWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new JdbcEntityAnnotationProcessor()), """
+            @io.koraframework.database.jdbc.annotation.EntityJdbc
+            public record TestRecord(Integer f1, Integer f2){}
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$TestRecord_JdbcRowMapper")).doesNotContain("@SuppressWarnings");
+        assertThat(compileResult.generatedSource("$TestRecord_JdbcResultSetMapper")).doesNotContain("@SuppressWarnings");
+        assertThat(compileResult.generatedSource("$TestRecord_ListJdbcResultSetMapper")).doesNotContain("@SuppressWarnings");
+    }
 }

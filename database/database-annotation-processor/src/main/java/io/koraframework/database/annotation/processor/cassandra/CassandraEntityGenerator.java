@@ -3,7 +3,7 @@ package io.koraframework.database.annotation.processor.cassandra;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
-import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.database.annotation.processor.DbEntityReadHelper;
 import io.koraframework.database.annotation.processor.cassandra.extension.CassandraTypesExtension;
@@ -58,11 +58,13 @@ public class CassandraEntityGenerator {
         var type = TypeSpec.classBuilder(mapperName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(CassandraTypesExtension.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(
                 CassandraTypes.ROW_MAPPER, TypeName.get(entity.typeMirror())
             ))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(this.elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = MethodSpec.methodBuilder("apply")
@@ -93,11 +95,13 @@ public class CassandraEntityGenerator {
         var type = TypeSpec.classBuilder(mapperName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(CassandraTypesExtension.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(
                 CassandraTypes.RESULT_SET_MAPPER, rowTypeName
             ));
+        if (DeprecationUtils.usesDeprecated(this.elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC);
         var apply = MethodSpec.methodBuilder("apply")
@@ -134,11 +138,13 @@ public class CassandraEntityGenerator {
         var type = TypeSpec.classBuilder(mapperName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(CassandraTypesExtension.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(
                 CassandraTypes.RESULT_SET_MAPPER, listType
             ));
+        if (DeprecationUtils.usesDeprecated(this.elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC);
         var apply = MethodSpec.methodBuilder("apply")
