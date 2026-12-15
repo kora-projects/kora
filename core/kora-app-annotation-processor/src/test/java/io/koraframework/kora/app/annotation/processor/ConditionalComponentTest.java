@@ -398,5 +398,8 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
             """);
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
+        assertThat(compileResult.generatedSource("ExampleApplicationGraph"))
+            .contains("@SuppressWarnings(\"unchecked\")")
+            .doesNotContain("deprecation");
     }
 }

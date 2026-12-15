@@ -451,4 +451,29 @@ public class DependencyTest extends AbstractKoraAppTest {
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testGraphWithoutDeprecatedDoesNotSuppressWarnings() {
+        compileWithLint(List.of(new KoraAppProcessor()), """
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                default Service service(Consumer consumer) { return new ServiceImpl(); }
+                default Consumer consumer(Service service) { return new Consumer(); }
+            }
+            """, """
+            public interface Service {
+                String name();
+            }
+            """, """
+            public final class ServiceImpl implements Service {
+                public String name() { return "n"; }
+            }
+            """, """
+            public final class Consumer {}
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("ExampleApplicationGraph")).doesNotContain("@SuppressWarnings");
+        assertThat(compileResult.generatedSource("$Service_PromisedProxy")).doesNotContain("@SuppressWarnings");
+    }
 }
