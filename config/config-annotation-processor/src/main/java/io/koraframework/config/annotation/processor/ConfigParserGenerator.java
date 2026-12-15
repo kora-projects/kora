@@ -38,9 +38,11 @@ public class ConfigParserGenerator {
         var typeBuilder = TypeSpec.classBuilder(typeName)
             .addOriginatingElement(element)
             .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(ConfigClassNames.configValueMapper, TypeName.get(targetType)))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, element)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var fields = Objects.requireNonNull(f.left());
         var defaultsType = buildDefaultsType(targetType, element, fields);
         var packageName = elements.getPackageOf(element).getQualifiedName().toString();
@@ -157,9 +159,11 @@ public class ConfigParserGenerator {
         var typeBuilder = TypeSpec.classBuilder(typeName)
             .addOriginatingElement(element)
             .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(ConfigClassNames.configValueMapper, TypeName.get(targetType)))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, element)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var fields = Objects.requireNonNull(f.left());
         var implClassName = ClassName.get(element);
         var constructor = buildConstructor(typeBuilder, targetType, fields);
@@ -190,9 +194,11 @@ public class ConfigParserGenerator {
         var typeBuilder = TypeSpec.classBuilder(typeName)
             .addOriginatingElement(element)
             .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(ConfigClassNames.configValueMapper, TypeName.get(targetType)))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, element)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var fields = Objects.requireNonNull(f.left());
 
         var implClassName = ClassName.get(element);

@@ -96,4 +96,17 @@ public class ConfigSourceAnnotationTest extends AbstractConfigTest {
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testConfigWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new ConfigParserAnnotationProcessor(), new ConfigSourceAnnotationProcessor()), """
+            @ConfigSource("app")
+            public interface AppConfig {
+                String name();
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$AppConfig_ConfigValueMapper")).doesNotContain("SuppressWarnings");
+        assertThat(compileResult.generatedSource("AppConfigModule")).doesNotContain("SuppressWarnings");
+    }
 }
