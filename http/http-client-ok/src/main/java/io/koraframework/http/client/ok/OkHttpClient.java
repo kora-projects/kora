@@ -55,8 +55,6 @@ public class OkHttpClient implements HttpClient {
         }
     }
 
-    // "timeout" comes from okio AsyncTimeout (callTimeout), SocketTimeoutException from socket readTimeout;
-    // connectTimeout expiry stays a connection error
     private static boolean isTimeout(java.io.InterruptedIOException t) {
         if ("timeout".equals(t.getMessage())) {
             return true;
