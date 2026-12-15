@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 import io.koraframework.json.annotation.processor.KnownType;
@@ -17,15 +18,18 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.BitSet;
 import java.util.UUID;
 
 public class JsonReaderGenerator {
     private final Types types;
+    private final Elements elements;
 
     public JsonReaderGenerator(ProcessingEnvironment processingEnvironment) {
         this.types = processingEnvironment.getTypeUtils();
+        this.elements = processingEnvironment.getElementUtils();
     }
 
     @Nullable
@@ -47,10 +51,12 @@ public class JsonReaderGenerator {
     private TypeSpec generateForClass(JsonClassReaderMeta meta) {
         var typeBuilder = TypeSpec.classBuilder(JsonUtils.jsonReaderName(meta.typeElement()))
             .addAnnotation(AnnotationUtils.generated(JsonReaderGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonReader, TypeName.get(meta.typeMirror())))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(meta.typeElement());
+        if (DeprecationUtils.usesDeprecated(this.elements, meta.typeElement())) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         for (TypeParameterElement typeParameter : meta.typeElement().getTypeParameters()) {
             typeBuilder.addTypeVariable(TypeVariableName.get(typeParameter));

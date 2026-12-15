@@ -50,10 +50,10 @@ public class JsonProcessor {
         this.readerGenerator = new JsonReaderGenerator(this.processingEnv);
         this.sealedReaderGenerator = new SealedInterfaceReaderGenerator(this.processingEnv);
         this.sealedWriterGenerator = new SealedInterfaceWriterGenerator(this.processingEnv);
-        this.enumReaderGenerator = new EnumReaderGenerator();
-        this.enumWriterGenerator = new EnumWriterGenerator();
-        this.delegatingReaderGenerator = new DelegatingReaderGenerator();
-        this.delegatingWriterGenerator = new DelegatingWriterGenerator();
+        this.enumReaderGenerator = new EnumReaderGenerator(this.processingEnv.getElementUtils());
+        this.enumWriterGenerator = new EnumWriterGenerator(this.processingEnv.getElementUtils());
+        this.delegatingReaderGenerator = new DelegatingReaderGenerator(this.processingEnv.getElementUtils());
+        this.delegatingWriterGenerator = new DelegatingWriterGenerator(this.processingEnv.getElementUtils());
     }
 
     public void generateReader(TypeElement jsonElement) {

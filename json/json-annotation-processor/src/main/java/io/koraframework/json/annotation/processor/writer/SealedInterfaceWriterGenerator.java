@@ -4,6 +4,7 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 
@@ -29,10 +30,12 @@ public class SealedInterfaceWriterGenerator {
     public TypeSpec generateSealedWriter(TypeElement jsonElement, List<? extends Element> jsonElements) {
         var typeBuilder = TypeSpec.classBuilder(JsonUtils.jsonWriterName(jsonElement))
             .addAnnotation(AnnotationUtils.generated(SealedInterfaceWriterGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonWriter, TypeName.get(jsonElement.asType())))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(jsonElement);
+        if (DeprecationUtils.usesDeprecated(this.elements, jsonElement) || jsonElements.stream().anyMatch(e -> DeprecationUtils.isDeprecated(this.elements, e))) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         this.addWriters(typeBuilder, jsonElements);
 
 

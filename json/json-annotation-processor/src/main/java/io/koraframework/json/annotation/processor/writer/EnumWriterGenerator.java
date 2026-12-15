@@ -2,8 +2,8 @@ package io.koraframework.json.annotation.processor.writer;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
-import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 
@@ -11,17 +11,25 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 
 public class EnumWriterGenerator {
+    private final Elements elements;
+
+    public EnumWriterGenerator(Elements elements) {
+        this.elements = elements;
+    }
 
     public TypeSpec generateEnumWriter(TypeElement typeElement) {
         var typeName = ClassName.get(typeElement);
         var typeBuilder = TypeSpec.classBuilder(JsonUtils.jsonWriterName(typeElement))
             .addAnnotation(AnnotationUtils.generated(JsonWriterGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonWriter, typeName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(typeElement);
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var enumValue = this.detectValueType(typeElement);
         var delegateType = ParameterizedTypeName.get(JsonTypes.enumJsonWriter, typeName, enumValue.type.box());
 

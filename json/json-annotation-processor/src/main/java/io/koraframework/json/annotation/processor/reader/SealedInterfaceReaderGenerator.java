@@ -4,6 +4,7 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.SealedTypeUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
@@ -31,7 +32,6 @@ public class SealedInterfaceReaderGenerator {
         var typeName = JsonUtils.jsonReaderName(jsonElement);
         var typeBuilder = TypeSpec.classBuilder(typeName)
             .addAnnotation(AnnotationUtils.generated(SealedInterfaceReaderGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonReader, ClassName.get(jsonElement)))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(jsonElement);
@@ -40,6 +40,9 @@ public class SealedInterfaceReaderGenerator {
             typeBuilder.addTypeVariable(TypeVariableName.get(typeParameter));
         }
         var permittedSubclasses = SealedTypeUtils.collectFinalPermittedSubtypes(this.types, this.elements, jsonElement);
+        if (DeprecationUtils.usesDeprecated(this.elements, jsonElement) || permittedSubclasses.stream().anyMatch(e -> DeprecationUtils.isDeprecated(this.elements, e))) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         this.addReaders(typeBuilder, permittedSubclasses);
 
