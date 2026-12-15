@@ -1,11 +1,11 @@
 package io.koraframework.http.server.annotation.processor;
 
-import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.TypeSpec;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 
 import javax.annotation.processing.RoundEnvironment;
@@ -84,9 +84,11 @@ public class ControllerModuleGenerator {
         var classBuilder = TypeSpec.interfaceBuilder(controller.getSimpleName().toString() + "Module")
             .addOriginatingElement(controller)
             .addAnnotation(AnnotationUtils.generated(ControllerModuleGenerator.class))
-            .addAnnotation(AnnotationSpec.builder(SuppressWarnings.class).addMember("value", "$S", "deprecation").build())
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(CommonClassNames.module);
+        if (DeprecationUtils.usesDeprecated(this.elements, controller)) {
+            classBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         var error = false;
         var classes = collectInterfaces(this.types, controller);

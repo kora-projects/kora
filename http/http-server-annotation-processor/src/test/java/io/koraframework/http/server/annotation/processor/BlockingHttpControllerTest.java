@@ -3,6 +3,10 @@ package io.koraframework.http.server.annotation.processor;
 import io.koraframework.http.server.common.response.mapper.HttpServerResponseEntityMapper;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
 public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
     @Test
     public void testReturnBlockingResponse() throws Exception {
@@ -242,5 +246,52 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
         org.assertj.core.api.Assertions.assertThat(compileResult.diagnostic())
             .noneMatch(d -> d.getCode() != null && d.getCode().contains("deprecat"));
         assertThat(module.getHandler("get_v1"), "GET", "/v1").hasStatus(200);
+    }
+
+    @Test
+    public void testDeprecatedMapperHandledWithoutDeprecationWarnings() throws IOException {
+        this.compile("""
+            @SuppressWarnings("deprecation")
+            @HttpController
+            public class Controller {
+                @HttpRoute(method = "POST", path = "/v1")
+                public HttpServerResponse v1(@Mapping(Mapper.class) String body) {
+                    return HttpServerResponse.of(200);
+                }
+            }
+            """, """
+            @Deprecated
+            public class Mapper implements io.koraframework.http.server.common.request.HttpServerRequestMapper<String> {
+                @Override
+                public String apply(io.koraframework.http.server.common.request.HttpServerRequest request) {
+                    return "x";
+                }
+            }
+            """);
+
+        org.assertj.core.api.Assertions.assertThat(compileResult.diagnostic())
+            .noneMatch(d -> d.getCode() != null && d.getCode().contains("deprecat"));
+        org.assertj.core.api.Assertions.assertThat(generatedModuleSource()).contains("@SuppressWarnings(\"deprecation\")");
+    }
+
+    @Test
+    public void testControllerWithoutDeprecatedDoesNotSuppressDeprecation() throws IOException {
+        this.compile("""
+            @HttpController
+            public class Controller {
+                @HttpRoute(method = "GET", path = "/v1")
+                public HttpServerResponse v1() {
+                    return HttpServerResponse.of(200);
+                }
+            }
+            """);
+
+        org.assertj.core.api.Assertions.assertThat(generatedModuleSource()).doesNotContain("deprecation");
+    }
+
+    private String generatedModuleSource() throws IOException {
+        return Files.readString(Paths.get(".", "build", "in-test-generated", "sources")
+            .resolve(testPackage().replace('.', '/'))
+            .resolve("ControllerModule.java"));
     }
 }

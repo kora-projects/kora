@@ -38,6 +38,8 @@ import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.CommonAopUtils.extendsKeepAopAll
 import io.koraframework.ksp.common.CommonAopUtils.overridingKeepAop
 import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.DeprecationUtils
+import io.koraframework.ksp.common.DeprecationUtils.usesDeprecated
 import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isCompletionStage
 import io.koraframework.ksp.common.CommonClassNames.isMap
@@ -67,7 +69,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
         val methods = this.parseMethods(declaration)
         val builder = declaration.extendsKeepAopAll(typeName, resolver)
             .generated(ClientClassGenerator::class)
-            .addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "DEPRECATION").build())
+        if (declaration.usesDeprecated()) {
+            builder.addAnnotation(DeprecationUtils.suppressDeprecation)
+        }
 
         declaration.findAnnotation(CommonClassNames.root)
             ?.let { builder.addAnnotation(it.toAnnotationSpec()) }

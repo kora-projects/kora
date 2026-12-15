@@ -7,6 +7,9 @@ import io.koraframework.http.client.common.request.HttpClientRequestMapper;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.logging.common.annotation.Log;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
 
@@ -86,5 +89,53 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
 
         assertThat(compileResult.diagnostic())
             .noneMatch(d -> d.getCode() != null && d.getCode().contains("deprecat"));
+    }
+
+    @Test
+    public void testDeprecatedReturnTypeImplementedWithoutDeprecationWarnings() throws IOException {
+        compile(List.of(new HttpClientAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
+            @HttpClient
+            public interface TestClient {
+              @SuppressWarnings("deprecation")
+              @Mapping(TestMapper.class)
+              @HttpRoute(method = "GET", path = "/v1")
+              LegacyDto v1();
+            }
+            """, """
+            @Deprecated
+            public record LegacyDto(String value) {}
+            """, """
+            @SuppressWarnings("deprecation")
+            public final class TestMapper implements io.koraframework.http.client.common.response.HttpClientResponseMapper<LegacyDto> {
+              public LegacyDto apply(HttpClientResponse rs) {
+                  return new LegacyDto("x");
+              }
+            }
+            """);
+        compileResult.assertSuccess();
+
+        assertThat(compileResult.diagnostic())
+            .noneMatch(d -> d.getCode() != null && d.getCode().contains("deprecat"));
+        assertThat(generatedClientSource()).contains("@SuppressWarnings(\"deprecation\")");
+    }
+
+    @Test
+    public void testClientWithoutDeprecatedDoesNotSuppressDeprecation() throws IOException {
+        compile(List.of(new HttpClientAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/v1")
+              void v1();
+            }
+            """);
+        compileResult.assertSuccess();
+
+        assertThat(generatedClientSource()).doesNotContain("deprecation");
+    }
+
+    private String generatedClientSource() throws IOException {
+        return Files.readString(Paths.get(".", "build", "in-test-generated", "sources")
+            .resolve(testPackage().replace('.', '/'))
+            .resolve("$TestClient_ClientImpl.java"));
     }
 }

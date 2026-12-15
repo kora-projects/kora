@@ -5,7 +5,6 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -14,6 +13,8 @@ import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.BaseSymbolProcessor
+import io.koraframework.ksp.common.DeprecationUtils
+import io.koraframework.ksp.common.DeprecationUtils.usesDeprecated
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
@@ -48,9 +49,11 @@ class HttpControllerProcessor(
         val moduleName = "${declaration.toClassName().simpleName}Module"
         val moduleBuilder = TypeSpec.interfaceBuilder(moduleName)
             .generated(HttpControllerProcessor::class)
-            .addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "DEPRECATION").build())
             .addAnnotation(CommonClassNames.module)
             .addOriginatingKSFile(declaration)
+        if (declaration.usesDeprecated()) {
+            moduleBuilder.addAnnotation(DeprecationUtils.suppressDeprecation)
+        }
 
         val fileSpec = FileSpec.builder(
             packageName = packageName,

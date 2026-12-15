@@ -51,9 +51,6 @@ public class BaseJavaOpenapiTest extends BaseOpenapiTest {
         }
     }
 
-    /**
-     * Compiles the generated sources the way a user build with {@code -Xlint:deprecation -Werror} does.
-     */
     protected void compileWithDeprecationLint(String name, String mode, String spec) throws Exception {
         var files = super.generate(name, mode, spec, new BaseOpenapiTest.SwaggerParams.Options());
         var targetFiles = files.stream()
