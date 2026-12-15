@@ -40,7 +40,11 @@ public final class DeprecationUtils {
         return false;
     }
 
-    private static boolean isDeprecated(Elements elements, Element element) {
+    public static boolean usesDeprecated(Elements elements, TypeMirror type) {
+        return typeUsesDeprecated(elements, type, new HashSet<>());
+    }
+
+    public static boolean isDeprecated(Elements elements, Element element) {
         for (var e = element; e != null && e.getKind() != ElementKind.PACKAGE && e.getKind() != ElementKind.MODULE; e = e.getEnclosingElement()) {
             if (elements.isDeprecated(e)) {
                 return true;
