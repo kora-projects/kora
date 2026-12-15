@@ -119,9 +119,11 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
         var module = TypeSpec.interfaceBuilder("$" + type.getSimpleName() + "_SchedulingModule")
             .addOriginatingElement(type)
             .addAnnotation(AnnotationUtils.generated(SchedulingAnnotationProcessor.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addAnnotation(CommonClassNames.module)
             .addModifiers(Modifier.PUBLIC);
+        if (DeprecationUtils.usesDeprecated(this.elements, type)) {
+            module.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         for (var method : methods) {
             var m = (ExecutableElement) method;
             var trigger = this.parseSchedulerType(method);

@@ -340,4 +340,16 @@ class SchedulingAnnotationProcessorTest extends AbstractAnnotationProcessorTest 
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    void testScheduledMethodWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new SchedulingAnnotationProcessor()), """
+            public final class Jobs {
+                @io.koraframework.scheduling.jdk.annotation.ScheduleJdkAtFixedRate(period = 1000)
+                public void rate() {}
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$Jobs_SchedulingModule")).doesNotContain("@SuppressWarnings");
+    }
 }
