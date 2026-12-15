@@ -1,3 +1,33 @@
+tasks.register('warmCiDependencies') {
+    group = 'build setup'
+    description = 'Download external dependencies used by CI without building project artifacts.'
+    notCompatibleWithConfigurationCache('Resolves configurations across subprojects')
+
+    doLast {
+        rootProject.allprojects.each { module ->
+            module.configurations.findAll { configuration ->
+                configuration.canBeResolved && (
+                    configuration.name.endsWith('Classpath') ||
+                    configuration.name.endsWith('AnnotationProcessor') ||
+                    configuration.name == 'annotationProcessor' ||
+                    configuration.name.endsWith('ProtoPath') ||
+                    configuration.name.startsWith('protobufToolsLocator_') ||
+                    configuration.name == 'jacocoAgent'
+                )
+            }.each { configuration ->
+                logger.info("Warming ${module.path}:${configuration.name}")
+                configuration.incoming.artifactView {
+                    componentFilter { component ->
+                        component instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier
+                    }
+                }.files.each { artifact ->
+                    logger.debug("Cached ${artifact.name}")
+                }
+            }
+        }
+    }
+}
+
 def nonOtherModules = new HashSet<String>()
 nonOtherModules.add("internal")
 nonOtherModules.add("internal:test-cassandra")

@@ -3,7 +3,9 @@ package io.koraframework.http.server.common.system;
 import io.koraframework.application.graph.All;
 import io.koraframework.application.graph.PromiseOf;
 import io.koraframework.common.liveness.LivenessProbe;
+import io.koraframework.common.liveness.LivenessProbeFailure;
 import io.koraframework.common.readiness.ReadinessProbe;
+import io.koraframework.common.readiness.ReadinessProbeFailure;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
