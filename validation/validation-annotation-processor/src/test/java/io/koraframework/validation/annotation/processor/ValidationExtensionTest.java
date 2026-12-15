@@ -46,4 +46,14 @@ public class ValidationExtensionTest extends AbstractValidationAnnotationProcess
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testRecordValidatorWithoutDeprecatedDoesNotSuppressDeprecation() {
+        var compileResult = compileWithLint(List.of(new ValidAnnotationProcessor()), """
+            @Valid
+            public record TestRecord(@Size(min = 1, max = 5) java.util.List<String> list) {}
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$TestRecord_Validator")).doesNotContain("@SuppressWarnings");
+    }
 }

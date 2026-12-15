@@ -64,7 +64,6 @@ public class ValidatorGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(validatorType)
             .addAnnotation(AnnotationUtils.generated(ValidatorGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addOriginatingElement(validatedElement);
         for (var typeParameter : validatedElement.getTypeParameters()) {
             validatorSpecBuilder.addTypeVariable(TypeVariableName.get(typeParameter));
@@ -78,6 +77,9 @@ public class ValidatorGenerator {
             .addParameter(CONTEXT_TYPE, "context");
 
         var subclasses = SealedTypeUtils.collectFinalPermittedSubtypes(types, elements, validatedElement);
+        if (DeprecationUtils.usesDeprecated(elements, validatedElement) || subclasses.stream().anyMatch(e -> DeprecationUtils.isDeprecated(elements, e))) {
+            validatorSpecBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         for (int i = 0; i < subclasses.size(); i++) { // TODO recursive subclasses
             var permittedSubclass = subclasses.get(i);
             var name = "_validator" + (i + 1);
@@ -116,9 +118,11 @@ public class ValidatorGenerator {
         final TypeSpec.Builder validatorSpecBuilder = TypeSpec.classBuilder(meta.validatorImplementationName())
             .addOriginatingElement(meta.sourceElement())
             .addAnnotation(AnnotationUtils.generated(ValidatorGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(typeName);
+        if (DeprecationUtils.usesDeprecated(elements, meta.sourceElement())) {
+            validatorSpecBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         for (TypeParameterElement typeParameter : meta.sourceElement().getTypeParameters()) {
             validatorSpecBuilder.addTypeVariable(TypeVariableName.get(typeParameter));
