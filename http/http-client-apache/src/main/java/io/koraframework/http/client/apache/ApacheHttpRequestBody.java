@@ -10,7 +10,6 @@ import org.apache.hc.core5.http.HttpEntity;
 import org.jspecify.annotations.Nullable;
 
 import java.io.*;
-import java.nio.channels.Channels;
 import java.util.List;
 import java.util.Set;
 
@@ -31,7 +30,6 @@ public class ApacheHttpRequestBody implements HttpEntity {
 
     @Override
     public boolean isRepeatable() {
-        // a full body can be resent, e.g. on a 307/308 redirect
         return this.body.getFullContentIfAvailable() != null;
     }
 
@@ -55,8 +53,8 @@ public class ApacheHttpRequestBody implements HttpEntity {
     public void writeTo(OutputStream outStream) {
         try {
             var full = this.body.getFullContentIfAvailable();
-            if (full != null) {
-                Channels.newChannel(outStream).write(full.duplicate());
+            if (full != null && full.hasArray()) {
+                outStream.write(full.array(), full.arrayOffset() + full.position(), full.remaining());
                 return;
             }
             this.body.write(outStream);
