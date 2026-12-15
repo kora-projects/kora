@@ -335,14 +335,6 @@ public class CommonUtils {
         }
     }
 
-    public static AnnotationSpec suppressWarnings(String... warnings) {
-        var b = AnnotationSpec.builder(SuppressWarnings.class);
-        for (var warning : warnings) {
-            b.addMember("value", "$S", warning);
-        }
-        return b.build();
-    }
-
     public static TypeSpec.Builder extendsKeepAop(TypeElement type, String newName) {
         return extendsKeepAopInternal(null, type, newName);
     }
@@ -353,9 +345,11 @@ public class CommonUtils {
 
     private static TypeSpec.Builder extendsKeepAopInternal(@Nullable Elements elements, TypeElement type, String newName) {
         var b = TypeSpec.classBuilder(newName)
-            .addAnnotation(suppressWarnings("deprecation"))
             .addModifiers(Modifier.PUBLIC)
             .addOriginatingElement(type);
+        if (elements != null && DeprecationUtils.usesDeprecated(elements, type)) {
+            b.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         if (type.getKind() == ElementKind.INTERFACE) {
             b.addSuperinterface(type.asType());
         } else {

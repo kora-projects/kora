@@ -42,5 +42,20 @@ class S3ClientAnnotationProcessorTest extends AbstractS3ClientTest {
             """);
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
+        assertThat(compileResult.generatedSource("$Client_S3ClientImpl")).contains("@SuppressWarnings(\"deprecation\")");
+    }
+
+    @Test
+    void clientWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(java.util.List.of(new S3ClientAnnotationProcessor(), new io.koraframework.aop.annotation.processor.AopAnnotationProcessor()), """
+            @S3.Client
+            @S3.Bucket("bucket")
+            public interface Client {
+                @S3.Get
+                byte[] get(String key);
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$Client_S3ClientImpl")).doesNotContain("SuppressWarnings");
     }
 }
