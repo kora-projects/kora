@@ -42,9 +42,6 @@ public class ClientClassGenerator {
         var methods = this.parseMethods(element);
         var builder = CommonUtils.extendsKeepAop(elements, element, typeName)
             .addAnnotation(AnnotationUtils.generated(ClientClassGenerator.class));
-        if (DeprecationUtils.usesDeprecated(elements, element)) {
-            builder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
-        }
 
         builder.addMethod(this.buildConstructor(builder, element, methods));
         builder.addField(String.class, "rootUrl", Modifier.PRIVATE, Modifier.FINAL);

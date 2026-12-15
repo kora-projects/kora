@@ -7,9 +7,6 @@ import io.koraframework.http.client.common.request.HttpClientRequestMapper;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.logging.common.annotation.Log;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
 
@@ -92,7 +89,7 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
     }
 
     @Test
-    public void testDeprecatedReturnTypeImplementedWithoutDeprecationWarnings() throws IOException {
+    public void testDeprecatedReturnTypeImplementedWithoutDeprecationWarnings() {
         compile(List.of(new HttpClientAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
             @HttpClient
             public interface TestClient {
@@ -116,11 +113,11 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
 
         assertThat(compileResult.diagnostic())
             .noneMatch(d -> d.getCode() != null && d.getCode().contains("deprecat"));
-        assertThat(generatedClientSource()).contains("@SuppressWarnings(\"deprecation\")");
+        assertThat(compileResult.generatedSource("$TestClient_ClientImpl")).contains("@SuppressWarnings(\"deprecation\")");
     }
 
     @Test
-    public void testClientWithoutDeprecatedDoesNotSuppressDeprecation() throws IOException {
+    public void testClientWithoutDeprecatedDoesNotSuppressDeprecation() {
         compile(List.of(new HttpClientAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
             @HttpClient
             public interface TestClient {
@@ -130,12 +127,6 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
             """);
         compileResult.assertSuccess();
 
-        assertThat(generatedClientSource()).doesNotContain("deprecation");
-    }
-
-    private String generatedClientSource() throws IOException {
-        return Files.readString(Paths.get(".", "build", "in-test-generated", "sources")
-            .resolve(testPackage().replace('.', '/'))
-            .resolve("$TestClient_ClientImpl.java"));
+        assertThat(compileResult.generatedSource("$TestClient_ClientImpl")).doesNotContain("deprecation");
     }
 }

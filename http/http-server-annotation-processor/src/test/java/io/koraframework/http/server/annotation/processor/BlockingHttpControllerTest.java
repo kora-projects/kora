@@ -3,10 +3,6 @@ package io.koraframework.http.server.annotation.processor;
 import io.koraframework.http.server.common.response.mapper.HttpServerResponseEntityMapper;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-
 public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
     @Test
     public void testReturnBlockingResponse() throws Exception {
@@ -249,7 +245,7 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
     }
 
     @Test
-    public void testDeprecatedMapperHandledWithoutDeprecationWarnings() throws IOException {
+    public void testDeprecatedMapperHandledWithoutDeprecationWarnings() {
         this.compile("""
             @SuppressWarnings("deprecation")
             @HttpController
@@ -271,11 +267,11 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
 
         org.assertj.core.api.Assertions.assertThat(compileResult.diagnostic())
             .noneMatch(d -> d.getCode() != null && d.getCode().contains("deprecat"));
-        org.assertj.core.api.Assertions.assertThat(generatedModuleSource()).contains("@SuppressWarnings(\"deprecation\")");
+        org.assertj.core.api.Assertions.assertThat(compileResult.generatedSource("ControllerModule")).contains("@SuppressWarnings(\"deprecation\")");
     }
 
     @Test
-    public void testControllerWithoutDeprecatedDoesNotSuppressDeprecation() throws IOException {
+    public void testControllerWithoutDeprecatedDoesNotSuppressDeprecation() {
         this.compile("""
             @HttpController
             public class Controller {
@@ -286,12 +282,6 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
             }
             """);
 
-        org.assertj.core.api.Assertions.assertThat(generatedModuleSource()).doesNotContain("deprecation");
-    }
-
-    private String generatedModuleSource() throws IOException {
-        return Files.readString(Paths.get(".", "build", "in-test-generated", "sources")
-            .resolve(testPackage().replace('.', '/'))
-            .resolve("ControllerModule.java"));
+        org.assertj.core.api.Assertions.assertThat(compileResult.generatedSource("ControllerModule")).doesNotContain("deprecation");
     }
 }
