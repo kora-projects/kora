@@ -96,6 +96,7 @@ public class JdbcEntityGenerator {
         var type = TypeSpec.classBuilder(mapperClassName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
+            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(
                 JdbcTypes.RESULT_SET_MAPPER, ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror()))
             ))
@@ -151,6 +152,7 @@ public class JdbcEntityGenerator {
         var type = TypeSpec.classBuilder(mapperClassName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
+            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(JdbcTypes.RESULT_SET_MAPPER, resultType))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
@@ -216,6 +218,7 @@ public class JdbcEntityGenerator {
         var type = TypeSpec.classBuilder(mapperName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
+            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(
                 JdbcTypes.ROW_MAPPER, TypeName.get(entity.typeMirror())
             ))
@@ -261,6 +264,7 @@ public class JdbcEntityGenerator {
         var type = TypeSpec.classBuilder(mapperName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
+            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addSuperinterface(ParameterizedTypeName.get(
                 JdbcTypes.RESULT_SET_MAPPER, TypeName.get(entity.typeMirror())
             ))
