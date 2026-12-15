@@ -43,7 +43,19 @@ jobs:
           gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
           mkdir -p "$cache_dir/modules-2" "$gradle_home/caches/modules-2"
           cp -a "$cache_dir/modules-2/." "$gradle_home/caches/modules-2/"
-          ./gradlew warmCiDependencies --no-daemon --no-parallel --max-workers=2
+          log="$RUNNER_TEMP/gradle-dependency-warmup.log"
+          for delay in 30 60 0; do
+            if ./gradlew warmCiDependencies --no-daemon --no-parallel --max-workers=2 2>&1 | tee "$log"; then
+              break
+            else
+              status=$?
+            fi
+            if [[ "$delay" == 0 ]] || ! grep -Fq 'status code 429' "$log"; then
+              exit "$status"
+            fi
+            echo "Dependency repository returned HTTP 429. Retrying in ${delay}s."
+            sleep "$delay"
+          done
           rsync -a --delete --exclude='*.lock' --exclude='gc.properties' \
             "$gradle_home/caches/modules-2/" "$cache_dir/modules-2/"
 
