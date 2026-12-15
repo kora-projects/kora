@@ -417,4 +417,17 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         compileResult.assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testPublisherWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new KafkaPublisherAnnotationProcessor()), """
+            @KafkaPublisher("test")
+            public interface TestProducer {
+              @Topic("test.t1")
+              void send(String value);
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$TestProducer_Impl")).doesNotContain("@SuppressWarnings");
+    }
 }

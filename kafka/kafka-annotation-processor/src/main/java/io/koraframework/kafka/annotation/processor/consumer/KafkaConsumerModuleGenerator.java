@@ -4,7 +4,7 @@ import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.TypeSpec;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
-import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.kafka.annotation.processor.KafkaClassNames;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -31,9 +31,11 @@ public class KafkaConsumerModuleGenerator {
         var classBuilder = TypeSpec.interfaceBuilder(typeElement.getSimpleName().toString() + "Module")
             .addOriginatingElement(typeElement)
             .addAnnotation(AnnotationUtils.generated(KafkaConsumerModuleGenerator.class))
-            .addAnnotation(CommonUtils.suppressWarnings("deprecation"))
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(CommonClassNames.module);
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            classBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         for (var element : typeElement.getEnclosedElements()) {
             if (element.getKind() != ElementKind.METHOD) {
