@@ -52,12 +52,15 @@ class OkHttpClientTest extends HttpClientTest {
                 throw new RuntimeException(e);
             }
         }, port -> {
-            var client = new OkHttpClient(new okhttp3.OkHttpClient.Builder().build());
+            var okHttp = new okhttp3.OkHttpClient.Builder().build();
+            var client = new OkHttpClient(okHttp);
             try (var rs = client.execute(HttpClientRequest.get("http://127.0.0.1:" + port + "/").build())) {
                 var names = new ArrayList<String>();
                 for (var e : rs.headers()) names.add(e.getKey());
                 assertThat(rs.headers().getAll("X-B")).containsExactly("1", "2");
                 assertThat(rs.headers().size()).isEqualTo(names.size()).isEqualTo(rs.headers().names().size()).isEqualTo(3);
+            } finally {
+                okHttp.connectionPool().evictAll();
             }
         });
     }
@@ -68,24 +71,31 @@ class OkHttpClientTest extends HttpClientTest {
 
     private static void withRawServer(Consumer<Socket> handler, PortConsumer test) throws Exception {
         var sockets = new ArrayList<Socket>();
-        try (var ss = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
-            Thread.ofVirtual().start(() -> {
-                try {
-                    while (true) {
-                        var s = ss.accept();
-                        synchronized (sockets) {
-                            sockets.add(s);
+        var ss = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        var acceptor = Thread.ofVirtual().start(() -> {
+            try {
+                while (true) {
+                    var s = ss.accept();
+                    synchronized (sockets) {
+                        if (ss.isClosed()) {
+                            s.close();
+                            return;
                         }
-                        handler.accept(s);
+                        sockets.add(s);
                     }
-                } catch (Exception ignored) {
+                    handler.accept(s);
                 }
-            });
+            } catch (Exception ignored) {
+            }
+        });
+        try {
             test.accept(ss.getLocalPort());
         } finally {
+            ss.close();
             synchronized (sockets) {
                 for (var s : sockets) s.close();
             }
+            acceptor.join();
         }
     }
 }
