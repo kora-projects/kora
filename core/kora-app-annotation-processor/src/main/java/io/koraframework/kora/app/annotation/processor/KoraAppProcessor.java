@@ -7,6 +7,7 @@ import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclarat
 import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -15,7 +16,9 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedOptions;
 import javax.lang.model.element.*;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -116,6 +119,19 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
             var kind = annotated.element().getKind();
             if (kind == ElementKind.INTERFACE) {
                 var te = (TypeElement) annotated.element();
+                var genericSuperinterface = findGenericSuperinterface(te.getInterfaces());
+                if (genericSuperinterface != null) {
+                    messager.printMessage(Diagnostic.Kind.ERROR, """
+                        @Module interface cannot extend a generic interface:
+                          module: %s
+                          generic interface: %s
+
+                        Fix:
+                          - Declare the factory methods in the @Module interface with concrete types.
+                          - Extend the generic interface from the @KoraApp interface instead.
+                        """.formatted(te.getQualifiedName(), DependencySourceFormatter.type(genericSuperinterface)).stripTrailing(), te);
+                    continue;
+                }
                 for (var member : elements.getAllMembers(te)) {
                     if (member.getKind() == ElementKind.METHOD && member.getModifiers().contains(Modifier.DEFAULT)) {
                         var method = (ExecutableElement) member;
@@ -150,6 +166,21 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
         }
     }
 
+    private static @Nullable TypeMirror findGenericSuperinterface(List<? extends TypeMirror> interfaces) {
+        for (var superinterface : interfaces) {
+            if (superinterface instanceof DeclaredType declaredType && declaredType.asElement() instanceof TypeElement element) {
+                if (!element.getTypeParameters().isEmpty()) {
+                    return superinterface;
+                }
+                var inherited = findGenericSuperinterface(element.getInterfaces());
+                if (inherited != null) {
+                    return inherited;
+                }
+            }
+        }
+        return null;
+    }
+
     private ResolvedGraph buildGraph(RoundEnvironment roundEnv, ProcessingContext ctx, Element classElement) {
         if (classElement.getKind() != ElementKind.INTERFACE) {
             throw new ProcessingErrorException("""
@@ -172,17 +203,9 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
             logger.trace("Effective methods of {}:\n{}", classElement, mixedInModuleComponents.stream().map(Object::toString).sorted().collect(Collectors.joining("\n")).indent(4));
         }
         var submodules = KoraAppUtils.findKoraSubmoduleModules(this.elements, interfaces, type, processingEnv);
-        // generic super interfaces cannot be instantiated as standalone modules, their methods are provided through the module that extends them
-        var discoveredModules = this.annotatedInterfaceModules.stream().flatMap(t -> KoraAppUtils.collectInterfaces(this.types, t).stream().filter(i -> i == t || i.getTypeParameters().isEmpty()));
+        var discoveredModules = this.annotatedInterfaceModules.stream().flatMap(t -> KoraAppUtils.collectInterfaces(this.types, t).stream());
         var allModules = Stream.concat(discoveredModules, submodules.stream()).sorted(Comparator.comparing(Objects::toString)).toList();
         var annotatedModulesComponents = KoraAppUtils.parseComponents(ctx, allModules.stream().map(ModuleDeclaration.AnnotatedModule::new).toList());
-        for (var module : this.annotatedInterfaceModules) {
-            // a module the application already extends is not instantiated separately, its methods are called on the application itself
-            var moduleDecl = this.types.isAssignable(this.types.erasure(type.asType()), this.types.erasure(module.asType()))
-                ? new ModuleDeclaration.MixedInModule(module)
-                : new ModuleDeclaration.AnnotatedModule(module);
-            annotatedModulesComponents.addAll(KoraAppUtils.parseGenericSuperInterfaceComponents(ctx, moduleDecl));
-        }
         var allComponents = new ArrayList<ComponentDeclaration>(this.components.size() + mixedInModuleComponents.size() + annotatedModulesComponents.size());
         for (var component : this.components) {
             allComponents.add(ComponentDeclaration.fromAnnotated(ctx, component));

@@ -1,9 +1,11 @@
 package io.koraframework.kora.app.annotation.processor;
 
+import io.koraframework.annotation.processor.common.CompileResult;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ModuleTest extends AbstractKoraAppTest {
 
@@ -396,8 +398,8 @@ class ModuleTest extends AbstractKoraAppTest {
     }
 
     @Test
-    public void testModuleExtendsGenericInterface() {
-        var draw = compile("""
+    public void testModuleExtendsGenericInterfaceFails() {
+        assertThatThrownBy(() -> compile("""
             @KoraApp
             public interface ExampleApplication {
                 default String value() { return "value"; }
@@ -414,16 +416,18 @@ class ModuleTest extends AbstractKoraAppTest {
             """, """
             @Module
             public interface StringModule extends GenericModule<String> {}
-            """);
-        assertThat(draw.getNodes()).hasSize(3);
-        draw.init();
+            """))
+            .isInstanceOf(CompileResult.CompilationFailedException.class)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<");
     }
 
     @Test
-    public void testMixedInModuleExtendsGenericInterface() {
-        var draw = compile("""
+    public void testModuleExtendsGenericInterfaceTransitivelyFails() {
+        assertThatThrownBy(() -> compile("""
             @KoraApp
-            public interface ExampleApplication extends StringModule {
+            public interface ExampleApplication {
                 default String value() { return "value"; }
 
                 @Root
@@ -436,8 +440,33 @@ class ModuleTest extends AbstractKoraAppTest {
                 default Holder<T> holder(T value) { return new Holder<>(value); }
             }
             """, """
+            public interface StringBaseModule extends GenericModule<String> {}
+            """, """
             @Module
-            public interface StringModule extends GenericModule<String> {}
+            public interface StringModule extends StringBaseModule {}
+            """))
+            .isInstanceOf(CompileResult.CompilationFailedException.class)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<");
+    }
+
+    @Test
+    public void testKoraAppExtendsGenericInterface() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends GenericModule<String> {
+                default String value() { return "value"; }
+
+                @Root
+                default Object root(Holder<String> holder) { return holder; }
+            }
+            """, """
+            public record Holder<T>(T value) {}
+            """, """
+            public interface GenericModule<T> {
+                default Holder<T> holder(T value) { return new Holder<>(value); }
+            }
             """);
         assertThat(draw.getNodes()).hasSize(3);
         draw.init();
