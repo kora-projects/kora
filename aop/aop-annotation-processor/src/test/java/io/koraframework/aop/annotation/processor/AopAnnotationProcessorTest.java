@@ -270,4 +270,16 @@ class AopAnnotationProcessorTest extends AbstractAnnotationProcessorTest {
         assertSuccess();
         assertThat(compileResult.lintWarnings()).isEmpty();
     }
+
+    @Test
+    public void testProxyWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new AopAnnotationProcessor()), """
+            public class AopTarget {
+                @io.koraframework.aop.annotation.processor.TestAnnotation1("test")
+                public String test(String a) { return a; }
+            }
+            """);
+        assertSuccess();
+        assertThat(compileResult.generatedSource("$AopTarget__AopProxy")).doesNotContain("SuppressWarnings");
+    }
 }
