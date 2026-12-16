@@ -133,7 +133,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     is Parameter.PathParameter -> {
                         val parameterType = parameter.parameter.type.resolve()
                         if (requiresConverter(parameterType)) {
-                            putConverter(result, method, parameter.parameter, parameterType)
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
@@ -147,7 +147,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         }
 
                         if (requiresConverter(parameterType)) {
-                            putConverter(result, method, parameter.parameter, parameterType)
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
@@ -160,7 +160,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         }
 
                         if (requiresConverter(parameterType) && !parameterType.isClass(httpHeaders)) {
-                            putConverter(result, method, parameter.parameter, parameterType)
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
@@ -173,22 +173,13 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         }
 
                         if (requiresConverter(parameterType) && !parameterType.isClass(httpCookie)) {
-                            putConverter(result, method, parameter.parameter, parameterType)
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
                 }
             }
         }
         return result
-    }
-
-    private fun putConverter(converters: MutableMap<String, ParameterizedTypeName>, method: MethodData, parameter: KSValueParameter, type: KSType) {
-        val converterName = getConverterName(method, parameter)
-        val converterType = getConverterTypeName(type)
-        val previous = converters.put(converterName, converterType)
-        if (previous != null && previous != converterType) {
-            throw ProcessingErrorException("HTTP client parameter writer name '$converterName' is used for both $previous and $converterType, rename the method or the parameter", parameter)
-        }
     }
 
     private fun requiresConverter(type: KSType): Boolean {
@@ -226,7 +217,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
     }
 
     private fun getConverterName(methodData: MethodData, parameter: KSValueParameter): String {
-        return methodData.declaration.simpleName.asString() + "_" + parameter.name!!.asString() + "Converter"
+        val parameterIndex = methodData.declaration.parameters.indexOfFirst { it.name?.asString() == parameter.name?.asString() }
+        return methodData.declaration.simpleName.asString() + "_" + parameterIndex + "Converter"
     }
 
     private fun getConverterTypeName(type: KSType): ParameterizedTypeName {
@@ -267,7 +259,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
                             b.add(
-                                "  .plus(%T.encode(%L.convert(%N), %T.UTF_8, true))\n",
+                                "  .plus(%T.encode(this.%L.convert(%N), %T.UTF_8, true))\n",
                                 httpClientEncoderUtils,
                                 converterName,
                                 routePart.parameter.parameter.name?.asString(),
@@ -356,7 +348,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             if (!requiresConverter(resolvedArg)) {
                                 b.addStatement("_query.add(_k, _vv%L)", toStringCall(resolvedArg))
                             } else {
-                                b.addStatement("_query.add(_k, %L.convert(_vv))", getConverterName(methodData, it.parameter))
+                                b.addStatement("_query.add(_k, this.%L.convert(_vv))", getConverterName(methodData, it.parameter))
                             }
 
                             if (resolvedArg.isMarkedNullable) {
@@ -364,7 +356,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             }
                             b.endControlFlow()
                         } else {
-                            b.addStatement("_query.add(_k, %L.convert(_v))", getConverterName(methodData, it.parameter))
+                            b.addStatement("_query.add(_k, this.%L.convert(_v))", getConverterName(methodData, it.parameter))
                         }
 
                         if (argType.isMarkedNullable) {
@@ -403,7 +395,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             )
                         } else {
                             b.add(
-                                "_query.unsafeAdd(%S, %T.encode(%L.convert(%L), %T.UTF_8))\n",
+                                "_query.unsafeAdd(%S, %T.encode(this.%L.convert(%L), %T.UTF_8))\n",
                                 URLEncoder.encode(it.queryParameterName, StandardCharsets.UTF_8),
                                 URLEncoder::class.asClassName(),
                                 getConverterName(methodData, it.parameter),
@@ -459,7 +451,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(argType)) {
                     b.addStatement("_headers.add(_k, _v%L)", toStringCall(argType))
                 } else {
-                    b.addStatement("_headers.add(_k, %L.convert(_v))", getConverterName(methodData, it.parameter))
+                    b.addStatement("_headers.add(_k, this.%L.convert(_v))", getConverterName(methodData, it.parameter))
                 }
 
                 if (argType.isMarkedNullable) {
@@ -487,7 +479,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(parameterType)) {
                     b.addStatement("_headers.add(%S, %N%L)", it.headerName, literalName, toStringCall(parameterType))
                 } else {
-                    b.addStatement("_headers.add(%S, %N.convert(%N))", it.headerName, getConverterName(methodData, it.parameter), literalName)
+                    b.addStatement("_headers.add(%S, this.%N.convert(%N))", it.headerName, getConverterName(methodData, it.parameter), literalName)
                 }
 
                 if (iterable) {
@@ -527,7 +519,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(argType)) {
                     b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + _v%L)", toStringCall(argType))
                 } else {
-                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + %L.convert(_v))", getConverterName(methodData, it.parameter))
+                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + this.%L.convert(_v))", getConverterName(methodData, it.parameter))
                 }
 
                 if (argType.isMarkedNullable) {
@@ -555,7 +547,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(parameterType)) {
                     b.addStatement("_headers.add(\"Cookie\", \"%L=\" + %N%L)", it.name, literalName, toStringCall(parameterType))
                 } else {
-                    b.addStatement("_headers.add(\"Cookie\", \"%L=\" + %N.convert(%N))", it.name, getConverterName(methodData, it.parameter), literalName)
+                    b.addStatement("_headers.add(\"Cookie\", \"%L=\" + this.%N.convert(%N))", it.name, getConverterName(methodData, it.parameter), literalName)
                 }
 
                 if (iterable) {
@@ -927,6 +919,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
     private fun parseMethods(declaration: KSClassDeclaration): List<MethodData> {
         val result = ArrayList<MethodData>()
+        val methodNames = HashSet<String>()
         declaration.getAllFunctions().forEach { function ->
             if (function.isAbstract) {
                 val methodName = function.simpleName.asString()
@@ -945,7 +938,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         function
                     )
                 }
-                if (result.any { it.declaration.simpleName.asString() == methodName }) {
+                if (!methodNames.add(methodName)) {
                     throw ProcessingErrorException(
                         """
                         HTTP client methods can't be overloaded:

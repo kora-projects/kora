@@ -105,7 +105,7 @@ public class ClientClassGenerator {
                             var converterName = getConverterName(methodData, routePart.parameter.parameter());
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
-                            b.addCode("  + $T.encode($L.convert($N), $T.UTF_8, true)\n", httpClientEncoderUtils, converterName, routePart.parameter.parameter().getSimpleName(), StandardCharsets.class);
+                            b.addCode("  + $T.encode(this.$L.convert($N), $T.UTF_8, true)\n", httpClientEncoderUtils, converterName, routePart.parameter.parameter().getSimpleName(), StandardCharsets.class);
                         } else {
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
@@ -194,12 +194,12 @@ public class ClientClassGenerator {
                                     b.beginControlFlow("if (_vv == null)");
                                     b.addStatement("_query.add($L.getKey())", paramName);
                                     b.nextControlFlow("else");
-                                    b.addStatement("_query.add($L.getKey(), $L.convert(_vv))", paramName, getConverterName(methodData, p));
+                                    b.addStatement("_query.add($L.getKey(), this.$L.convert(_vv))", paramName, getConverterName(methodData, p));
                                     b.endControlFlow();
                                 }
                                 b.endControlFlow();
                             } else {
-                                b.addStatement("_query.add($L.getKey(), $L.convert($L.getValue()))", paramName, getConverterName(methodData, p), targetLiteral);
+                                b.addStatement("_query.add($L.getKey(), this.$L.convert($L.getValue()))", paramName, getConverterName(methodData, p), targetLiteral);
                             }
                             b.endControlFlow().endControlFlow().endControlFlow();
                         } else {
@@ -210,7 +210,7 @@ public class ClientClassGenerator {
                             }
                             b.addCode("_query.unsafeAdd($S, $T.encode(", URLEncoder.encode(queryParameterName, StandardCharsets.UTF_8), URLEncoder.class);
                             if (requiresConverter(type)) {
-                                b.addCode("$L.convert($L)", getConverterName(methodData, p), targetLiteral);
+                                b.addCode("this.$L.convert($L)", getConverterName(methodData, p), targetLiteral);
                             } else {
                                 b.addCode("$T.toString($L)", Objects.class, targetLiteral);
                             }
@@ -264,7 +264,7 @@ public class ClientClassGenerator {
                         b.beginControlFlow("for (var $L_header : $L.entrySet())", targetLiteral, targetLiteral);
                         b.beginControlFlow("if($L_header.getKey() != null && !$L_header.getKey().isBlank() && $L_header.getValue() != null)", targetLiteral, targetLiteral, targetLiteral);
                         if (requiresConverter(type)) {
-                            b.addStatement("_headers.add($L_header.getKey(), $L.convert($L_header.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
+                            b.addStatement("_headers.add($L_header.getKey(), this.$L.convert($L_header.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addStatement("_headers.add($L_header.getKey(), $L_header.getValue())", targetLiteral, targetLiteral);
                         }
@@ -275,7 +275,7 @@ public class ClientClassGenerator {
                         b.endControlFlow();
                     } else {
                         if (requiresConverter(type)) {
-                            b.addCode("_headers.add($S, $L.convert($L));\n", headerName, getConverterName(methodData, parameter), targetLiteral);
+                            b.addCode("_headers.add($S, this.$L.convert($L));\n", headerName, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addCode("_headers.add($S, $T.toString($L));\n", headerName, Objects.class, targetLiteral);
                         }
@@ -316,7 +316,7 @@ public class ClientClassGenerator {
                         b.beginControlFlow("for (var $L_cookie : $L.entrySet())", targetLiteral, targetLiteral);
                         b.beginControlFlow("if($L_cookie.getKey() != null && !$L_cookie.getKey().isBlank() && $L_cookie.getValue() != null)", targetLiteral, targetLiteral, targetLiteral);
                         if (requiresConverter(type)) {
-                            b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + $L.convert($L_cookie.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
+                            b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + this.$L.convert($L_cookie.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + $L_cookie.getValue())", targetLiteral, targetLiteral);
                         }
@@ -325,7 +325,7 @@ public class ClientClassGenerator {
                         b.addStatement("_headers.add(\"Cookie\", $L.toValue())", targetLiteral);
                     } else {
                         if (requiresConverter(type)) {
-                            b.addCode("_headers.add(\"Cookie\", \"$L=\" + $L.convert($L));\n", cookieName, getConverterName(methodData, parameter), targetLiteral);
+                            b.addCode("_headers.add(\"Cookie\", \"$L=\" + this.$L.convert($L));\n", cookieName, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addCode("_headers.add(\"Cookie\", \"$L=\" + $T.toString($L));\n", cookieName, Objects.class, targetLiteral);
                         }
@@ -353,8 +353,8 @@ public class ClientClassGenerator {
                 ? CodeBlock.of("$T", implClassName(methodData.element))
                 : CodeBlock.of("this");
             b.addCode("_body = $L.$N.apply($L);$<\n", ref, requestMapperName, bodyParameter.parameter());
-            b.addCode("} catch (Exception _e) {$>\n");
-            b.addCode("throw new $T(_e);$<\n", httpClientEncoderException);
+            b.addCode("} catch (Exception __e) {$>\n");
+            b.addCode("throw new $T(__e);$<\n", httpClientEncoderException);
             b.addCode("}\n");
         }
 
@@ -381,10 +381,10 @@ public class ClientClassGenerator {
             b.beginControlFlow("try (var _response = _client.execute(_request))");
             b.addCode(mapBlockingResponse(builder, methodData, returnType));
         }
-        b.nextControlFlow("catch (RuntimeException _e)")
-            .addStatement("throw _e");
-        b.nextControlFlow("catch (Exception _e)")
-            .addStatement("throw new $T(_e)", httpClientUnknownException);
+        b.nextControlFlow("catch (RuntimeException __e)")
+            .addStatement("throw __e");
+        b.nextControlFlow("catch (Exception __e)")
+            .addStatement("throw new $T(__e)", httpClientUnknownException);
         b.endControlFlow();// try response
         return b.build();
     }
@@ -495,8 +495,8 @@ public class ClientClassGenerator {
             } else {
                 b.addStatement("$L.$N.apply(_response)", ref, responseMapperName);
             }
-            b.nextControlFlow("catch ($T _e)", Exception.class);
-            b.addStatement("throw new $T(_e)", httpClientDecoderException);
+            b.nextControlFlow("catch ($T __e)", Exception.class);
+            b.addStatement("throw new $T(__e)", httpClientDecoderException);
             b.endControlFlow();
         } else if (methodData.codeMappers().isEmpty()) {
             b.addStatement("var _code = _response.code()");
@@ -514,8 +514,8 @@ public class ClientClassGenerator {
                     : CodeBlock.of("this");
                 b.beginControlFlow("try");
                 b.addStatement("return $L.$N.apply(_response)", ref, responseMapperName);
-                b.nextControlFlow("catch ($T _e)", Exception.class);
-                b.addStatement("throw new $T(_e)", httpClientDecoderException);
+                b.nextControlFlow("catch ($T __e)", Exception.class);
+                b.addStatement("throw new $T(__e)", httpClientDecoderException);
                 b.endControlFlow();
             }
             if (!isEitherResponse(resultType)) {
@@ -574,8 +574,8 @@ public class ClientClassGenerator {
         } else {
             b.add("      yield $L;\n", applyExpr);
         }
-        b.add("    } catch ($T _e) {\n", Exception.class);
-        b.add("      throw new $T(_e);\n", httpClientDecoderException);
+        b.add("    } catch ($T __e) {\n", Exception.class);
+        b.add("      throw new $T(__e);\n", httpClientDecoderException);
         b.add("    }\n");
         b.add("  }\n");
     }
@@ -1001,7 +1001,7 @@ public class ClientClassGenerator {
                 if (parameter instanceof Parameter.PathParameter pathParameter) {
                     var type = method.parameterType(pathParameter.parameter());
                     if (requiresConverter(type)) {
-                        putConverter(result, method, pathParameter.parameter(), type);
+                        result.put(getConverterName(method, pathParameter.parameter()), getConverterTypeName(type));
                     }
                 }
                 if (parameter instanceof Parameter.QueryParameter queryParameter) {
@@ -1014,7 +1014,7 @@ public class ClientClassGenerator {
                     }
 
                     if (requiresConverter(type)) {
-                        putConverter(result, method, queryParameter.parameter(), type);
+                        result.put(getConverterName(method, queryParameter.parameter()), getConverterTypeName(type));
                     }
                 }
                 if (parameter instanceof Parameter.HeaderParameter headerParameter) {
@@ -1026,7 +1026,7 @@ public class ClientClassGenerator {
                     }
 
                     if (requiresConverter(type) && !ClassName.get(method.parameterType(headerParameter.parameter())).equals(httpHeaders)) {
-                        putConverter(result, method, headerParameter.parameter(), type);
+                        result.put(getConverterName(method, headerParameter.parameter()), getConverterTypeName(type));
                     }
                 }
                 if (parameter instanceof Parameter.CookieParameter cookieParameter) {
@@ -1038,21 +1038,12 @@ public class ClientClassGenerator {
                     }
 
                     if (requiresConverter(type) && !ClassName.get(method.parameterType(cookieParameter.parameter())).equals(httpCookie)) {
-                        putConverter(result, method, cookieParameter.parameter(), type);
+                        result.put(getConverterName(method, cookieParameter.parameter()), getConverterTypeName(type));
                     }
                 }
             }
         }
         return result;
-    }
-
-    private void putConverter(Map<String, ParameterizedTypeName> converters, MethodData method, VariableElement parameter, TypeMirror type) {
-        var converterName = getConverterName(method, parameter);
-        var converterType = getConverterTypeName(type);
-        var previous = converters.put(converterName, converterType);
-        if (previous != null && !previous.equals(converterType)) {
-            throw new ProcessingErrorException("HTTP client parameter writer name '%s' is used for both %s and %s, rename the method or the parameter".formatted(converterName, previous, converterType), parameter);
-        }
     }
 
     private final Set<String> primitiveTypes = Set.of("java.lang.String", "java.lang.Integer", "java.lang.Long", "java.lang.Boolean");
@@ -1068,7 +1059,7 @@ public class ClientClassGenerator {
     }
 
     private String getConverterName(MethodData method, VariableElement parameter) {
-        return method.element.getSimpleName().toString() + "_" + parameter.getSimpleName() + "Converter";
+        return method.element.getSimpleName().toString() + "_" + method.element.getParameters().indexOf(parameter) + "Converter";
     }
 
     private ParameterizedTypeName getConverterTypeName(TypeMirror type) {

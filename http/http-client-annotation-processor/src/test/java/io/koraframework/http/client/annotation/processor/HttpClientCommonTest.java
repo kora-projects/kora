@@ -127,15 +127,15 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
             @HttpClient
             public interface TestClient {
               @HttpRoute(method = "GET", path = "/u/{id}")
-              void findUser(@Path("id") java.util.UUID id);
+              void find_user(@Path("id") java.util.UUID id);
               @HttpRoute(method = "GET", path = "/u")
-              void find(@Query("userId") java.math.BigDecimal userId);
+              void find(@Query("userId") java.math.BigDecimal user_id);
             }
             """);
 
         var id = UUID.randomUUID();
         onRequest("GET", "http://test-url:8080/u/" + id, rs -> rs.withCode(200));
-        client.invoke("findUser", id);
+        client.invoke("find_user", id);
         reset(httpClient);
         onRequest("GET", "http://test-url:8080/u?userId=10", rs -> rs.withCode(200));
         client.invoke("find", BigDecimal.TEN);
@@ -149,17 +149,20 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
               T get();
               @HttpRoute(method = "POST", path = "/item")
               void put(T body);
+              @HttpRoute(method = "GET", path = "/lookup/{id}")
+              void lookup(@Path("id") T id);
             }
             """, """
             @HttpClient
-            public interface TestClient extends TestBase<String> {
+            public interface TestClient extends TestBase<java.util.UUID> {
             }
             """);
         compileResult.assertSuccess();
 
         var clientClass = compileResult.loadClass("$TestClient_ClientImpl");
-        assertThat(clientClass.getMethod("get").getReturnType()).isEqualTo(String.class);
-        assertThat(clientClass.getMethod("put", String.class)).isNotNull();
+        assertThat(clientClass.getMethod("get").getReturnType()).isEqualTo(UUID.class);
+        assertThat(clientClass.getMethod("put", UUID.class)).isNotNull();
+        assertThat(clientClass.getMethod("lookup", UUID.class)).isNotNull();
     }
 
     @Test
@@ -179,12 +182,12 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
     }
 
     @Test
-    public void testParameterNamedE() {
+    public void testParameterNamedUnderscoreE() {
         var client = compileClient(List.of(), """
             @HttpClient
             public interface TestClient {
               @HttpRoute(method = "GET", path = "/q")
-              void request(@Query("e") String e);
+              void request(@Query("e") String _e);
             }
             """);
 

@@ -72,6 +72,9 @@ public class KoraCodegen extends DefaultCodegen {
      * (final method or incompatible return type). Protected {@code clone} and {@code finalize} can be overridden and are not renamed.
      */
     private static final Set<String> JAVA_OBJECT_METHOD_NAMES = Set.of("getClass", "hashCode", "toString", "notify", "notifyAll", "wait");
+    // Client config accessors reserved by the HTTP client processors.
+    private static final Set<String> CLIENT_CONFIG_METHOD_NAMES = Set.of("url", "telemetry", "requestTimeout");
+    private final Map<String, String> clientOperationNames = new HashMap<>();
     private final SecurityData security = new SecurityData();
 
     public KoraCodegen() {
@@ -1015,6 +1018,18 @@ public class KoraCodegen extends DefaultCodegen {
 
     @Override
     public String toOperationId(String operationId) {
+        var assignedName = clientOperationNames.get(operationId);
+        if (assignedName != null) {
+            return assignedName;
+        }
+        var name = normalizeOperationId(operationId);
+        if (params.codegenMode.isClient() && CLIENT_CONFIG_METHOD_NAMES.contains(name)) {
+            return camelize("call_" + name, CamelizeOption.LOWERCASE_FIRST_CHAR);
+        }
+        return name;
+    }
+
+    private String normalizeOperationId(String operationId) {
         // throw exception if method name is empty
         if (StringUtils.isEmpty(operationId)) {
             throw new IllegalArgumentException("""
@@ -1566,6 +1581,10 @@ public class KoraCodegen extends DefaultCodegen {
         }
         // webhooks are not generated: the API templates only render `paths` operations
         openAPI.setWebhooks(null);
+        clientOperationNames.clear();
+        if (params.codegenMode.isClient() && openAPI.getPaths() != null) {
+            reserveClientOperationNames(openAPI);
+        }
         security.fromOpenapi(openAPI, params.useSecurityDeclarationOrder, name -> upperCase(toVarName(name)));
         var securitySchemas = openAPI.getComponents().getSecuritySchemes();
         if (params.codegenMode.isJava()) {
@@ -1594,6 +1613,34 @@ public class KoraCodegen extends DefaultCodegen {
                 }
             }
 
+        }
+    }
+
+    private void reserveClientOperationNames(OpenAPI openAPI) {
+        var usedNames = new HashSet<String>();
+        var conflictingNames = new LinkedHashMap<String, String>();
+        for (var path : openAPI.getPaths().values()) {
+            for (var operation : path.readOperations()) {
+                var id = operation.getOperationId();
+                if (StringUtils.isEmpty(id)) {
+                    continue;
+                }
+                var name = normalizeOperationId(id);
+                if (CLIENT_CONFIG_METHOD_NAMES.contains(name)) {
+                    conflictingNames.put(id, name);
+                } else {
+                    usedNames.add(name);
+                }
+            }
+        }
+        for (var entry : conflictingNames.entrySet()) {
+            var base = camelize("call_" + entry.getValue(), CamelizeOption.LOWERCASE_FIRST_CHAR);
+            var name = base;
+            for (int suffix = 2; !usedNames.add(name); suffix++) {
+                name = base + suffix;
+            }
+            clientOperationNames.put(entry.getKey(), name);
+            LOGGER.warn("{} (reserved client config name) cannot be used as method name. Renamed to {}", entry.getKey(), name);
         }
     }
 

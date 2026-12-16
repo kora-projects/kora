@@ -132,16 +132,16 @@ class HttpClientCommonTest : AbstractHttpClientTest() {
             @HttpClient
             interface TestClient {
               @HttpRoute(method = "GET", path = "/u/{id}")
-              fun findUser(@Path("id") id: java.util.UUID)
+              fun find_user(@Path("id") id: java.util.UUID)
               @HttpRoute(method = "GET", path = "/u")
-              fun find(@Query("userId") userId: java.math.BigDecimal)
+              fun find(@Query("userId") user_id: java.math.BigDecimal)
             }
             """.trimIndent()
         )
 
         val id = UUID.randomUUID()
         onRequest("GET", "http://test-url:8080/u/$id") { rs -> rs.withCode(200) }
-        client.invoke<Unit>("findUser", id)
+        client.invoke<Unit>("find_user", id)
         Mockito.verify(httpClient).execute(Mockito.argThat { it.uri().toString() == "http://test-url:8080/u/$id" })
         reset(httpClient)
         onRequest("GET", "http://test-url:8080/u?userId=10") { rs -> rs.withCode(200) }

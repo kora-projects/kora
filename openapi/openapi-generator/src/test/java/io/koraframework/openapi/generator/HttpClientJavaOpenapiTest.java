@@ -129,6 +129,23 @@ public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
         assertTrue(content.contains(" finalize("), content);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"java-client", "kotlin-client"})
+    void clientConfigOperationNamesAreRenamedWithoutCollisions(String mode) throws Exception {
+        var spec = "petstoreV3_client_config_operation_names";
+        var files = generate(spec, mode, getClass().getResource("/example/" + spec + ".yaml").toExternalForm(), new SwaggerParams.Options());
+        var content = Files.readString(files.stream()
+            .map(java.io.File::toPath)
+            .filter(path -> path.getFileName().toString().matches("IssuesApi\\.(java|kt)"))
+            .findFirst()
+            .orElseThrow());
+
+        assertTrue(content.contains(" callUrl("), content);
+        assertTrue(content.contains(" callUrl2("), content);
+        assertTrue(content.contains(" callTelemetry("), content);
+        assertTrue(content.contains(" callRequestTimeout("), content);
+    }
+
     @Test
     void urlEncodedObjectWithNestedObjectFailsWithClearError() {
         var e = assertThrows(Exception.class, () -> generate(
