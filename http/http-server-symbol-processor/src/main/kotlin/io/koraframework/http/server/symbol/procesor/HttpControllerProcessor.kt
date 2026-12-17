@@ -13,6 +13,8 @@ import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.BaseSymbolProcessor
+import io.koraframework.ksp.common.DeprecationUtils
+import io.koraframework.ksp.common.DeprecationUtils.usesDeprecated
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
@@ -49,6 +51,9 @@ class HttpControllerProcessor(
             .generated(HttpControllerProcessor::class)
             .addAnnotation(CommonClassNames.module)
             .addOriginatingKSFile(declaration)
+        if (declaration.usesDeprecated()) {
+            moduleBuilder.addAnnotation(DeprecationUtils.suppressDeprecation)
+        }
 
         val fileSpec = FileSpec.builder(
             packageName = packageName,

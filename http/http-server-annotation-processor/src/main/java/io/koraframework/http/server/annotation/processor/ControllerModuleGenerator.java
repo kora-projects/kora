@@ -5,6 +5,7 @@ import com.palantir.javapoet.TypeSpec;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 
 import javax.annotation.processing.RoundEnvironment;
@@ -85,6 +86,9 @@ public class ControllerModuleGenerator {
             .addAnnotation(AnnotationUtils.generated(ControllerModuleGenerator.class))
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(CommonClassNames.module);
+        if (DeprecationUtils.usesDeprecated(this.elements, controller)) {
+            classBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         var error = false;
         var classes = collectInterfaces(this.types, controller);

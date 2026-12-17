@@ -3,6 +3,8 @@ package io.koraframework.http.server.symbol.processor
 import io.koraframework.http.server.common.request.HttpServerRequestHandler
 import io.koraframework.http.server.common.response.mapper.HttpServerResponseEntityMapper
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Paths
 
 class BlockingHttpControllerTest : AbstractHttpControllerTest() {
     @Test
@@ -245,4 +247,47 @@ class BlockingHttpControllerTest : AbstractHttpControllerTest() {
             """.trimIndent()
         )
     }
+
+    @Test
+    fun testDeprecatedMapperHandledWithoutDeprecationWarnings() {
+        allWarningsAsErrors = true
+        this.compile(
+            """
+            @Suppress("DEPRECATION")
+            @HttpController
+            class Controller {
+                @HttpRoute(method = "POST", path = "/v1")
+                fun v1(@io.koraframework.common.annotation.Mapping(Mapper::class) body: String): HttpServerResponse = HttpServerResponse.of(200)
+            }
+            """.trimIndent(), """
+            @Deprecated("legacy")
+            class Mapper : io.koraframework.http.server.common.request.HttpServerRequestMapper<String> {
+                override fun apply(request: io.koraframework.http.server.common.request.HttpServerRequest): String = "x"
+            }
+            """.trimIndent()
+        )
+
+        org.assertj.core.api.Assertions.assertThat(generatedModuleSource()).contains("@Suppress(\"DEPRECATION\")")
+    }
+
+    @Test
+    fun testControllerWithoutDeprecatedDoesNotSuppressDeprecation() {
+        this.compile(
+            """
+            @HttpController
+            class Controller {
+                @HttpRoute(method = "GET", path = "/v1")
+                fun v1(): HttpServerResponse = HttpServerResponse.of(200)
+            }
+            """.trimIndent()
+        )
+
+        org.assertj.core.api.Assertions.assertThat(generatedModuleSource()).doesNotContain("DEPRECATION")
+    }
+
+    private fun generatedModuleSource() = Files.readString(
+        Paths.get(".", "build", "in-test-generated-ksp", "sources")
+            .resolve(testPackage().replace('.', '/'))
+            .resolve("ControllerModule.kt")
+    )
 }
