@@ -296,7 +296,24 @@ class KoraAppProcessor(
             if (module is KSClassDeclaration) {
                 if (module.classKind == ClassKind.INTERFACE) {
                     if (module.validateAll()) {
-                        annotatedInterfaceModules.add(module.qualifiedName!!.asString())
+                        val genericSupertype = module.getAllSuperTypes()
+                            .firstOrNull { (it.declaration as? KSClassDeclaration)?.typeParameters?.isNotEmpty() == true }
+                        if (genericSupertype != null) {
+                            kspLogger.error(
+                                """
+                                @Module interface cannot extend a generic interface:
+                                  module: ${module.qualifiedName!!.asString()}
+                                  generic interface: ${DependencySourceFormatter.type(genericSupertype)}
+
+                                Fix:
+                                  - Declare the factory methods in the @Module interface with concrete types.
+                                  - Extend the generic interface from the @KoraApp interface instead.
+                                """.trimIndent(),
+                                module
+                            )
+                        } else {
+                            annotatedInterfaceModules.add(module.qualifiedName!!.asString())
+                        }
                     } else {
                         deferred.add(module)
                     }

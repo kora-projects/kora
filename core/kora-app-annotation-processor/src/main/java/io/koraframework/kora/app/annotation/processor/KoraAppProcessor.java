@@ -7,6 +7,7 @@ import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclarat
 import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -15,7 +16,9 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedOptions;
 import javax.lang.model.element.*;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -116,6 +119,19 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
             var kind = annotated.element().getKind();
             if (kind == ElementKind.INTERFACE) {
                 var te = (TypeElement) annotated.element();
+                var genericSuperinterface = findGenericSuperinterface(te.getInterfaces());
+                if (genericSuperinterface != null) {
+                    messager.printMessage(Diagnostic.Kind.ERROR, """
+                        @Module interface cannot extend a generic interface:
+                          module: %s
+                          generic interface: %s
+
+                        Fix:
+                          - Declare the factory methods in the @Module interface with concrete types.
+                          - Extend the generic interface from the @KoraApp interface instead.
+                        """.formatted(te.getQualifiedName(), DependencySourceFormatter.type(genericSuperinterface)).stripTrailing(), te);
+                    continue;
+                }
                 for (var member : elements.getAllMembers(te)) {
                     if (member.getKind() == ElementKind.METHOD && member.getModifiers().contains(Modifier.DEFAULT)) {
                         var method = (ExecutableElement) member;
@@ -148,6 +164,21 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
                     """.stripTrailing(), annotated.element());
             }
         }
+    }
+
+    private static @Nullable TypeMirror findGenericSuperinterface(List<? extends TypeMirror> interfaces) {
+        for (var superinterface : interfaces) {
+            if (superinterface instanceof DeclaredType declaredType && declaredType.asElement() instanceof TypeElement element) {
+                if (!element.getTypeParameters().isEmpty()) {
+                    return superinterface;
+                }
+                var inherited = findGenericSuperinterface(element.getInterfaces());
+                if (inherited != null) {
+                    return inherited;
+                }
+            }
+        }
+        return null;
     }
 
     private ResolvedGraph buildGraph(RoundEnvironment roundEnv, ProcessingContext ctx, Element classElement) {
