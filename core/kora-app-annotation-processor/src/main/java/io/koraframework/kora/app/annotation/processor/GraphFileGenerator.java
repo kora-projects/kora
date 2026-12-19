@@ -3,6 +3,7 @@ package io.koraframework.kora.app.annotation.processor;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.kora.app.annotation.processor.component.ComponentDependency;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
@@ -12,6 +13,7 @@ import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclarat
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptors;
 
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
@@ -59,6 +61,7 @@ public class GraphFileGenerator {
         var currentConstructor = (MethodSpec.Builder) null;
         int holders = 0;
         var componentsList = new ArrayList<>(components);
+        var usesDeprecated = DeprecationUtils.isDeprecated(ctx.elements, classElement);
         for (int i = 0; i < componentsList.size(); i++) {
             var componentNumber = i % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS;
             if (componentNumber == 0) {
@@ -87,7 +90,7 @@ public class GraphFileGenerator {
                 }
             }
             var component = componentsList.get(i);
-            TypeName componentTypeName = TypeName.get(component.type()).box();
+            var componentType = component.type();
             var typeMirrorElement = ctx.types.asElement(component.type());
             if (typeMirrorElement instanceof TypeElement te) {
                 var annotation = AnnotationUtils.findAnnotation(typeMirrorElement, CommonClassNames.aopProxy);
@@ -95,15 +98,33 @@ public class GraphFileGenerator {
                     var superElement = ctx.types.asElement(te.getSuperclass());
                     var aopProxyName = NameUtils.generatedType(superElement, "_AopProxy");
                     if (typeMirrorElement.getSimpleName().contentEquals(aopProxyName)) {
-                        componentTypeName = TypeName.get(te.getSuperclass()).box();
+                        componentType = te.getSuperclass();
                     }
                 }
             }
+            if (!usesDeprecated) {
+                usesDeprecated = DeprecationUtils.usesDeprecated(ctx.elements, componentType) || declarationUsesDeprecated(component.declaration());
+            }
+            var componentTypeName = TypeName.get(componentType).box();
 
             currentClass.addField(FieldSpec.builder(ParameterizedTypeName.get(CommonClassNames.node, componentTypeName), component.fieldName(), Modifier.PRIVATE, Modifier.FINAL).build());
             currentConstructor.addStatement("var _type_of_$L = map.get($S)", component.fieldName(), component.fieldName());
             var statement = this.generateComponentStatement(graphTypeName, component);
             currentConstructor.addStatement(statement);
+        }
+        var suppressedWarnings = new ArrayList<String>();
+        if (usesDeprecated) {
+            suppressedWarnings.add("deprecation");
+        }
+        if (components.stream().anyMatch(c -> c.dependencies().stream().anyMatch(d -> d instanceof ComponentDependency.OneOfDependency))) {
+            suppressedWarnings.add("unchecked");
+        }
+        if (!suppressedWarnings.isEmpty()) {
+            var suppressWarnings = AnnotationSpec.builder(SuppressWarnings.class);
+            for (var warning : suppressedWarnings) {
+                suppressWarnings.addMember("value", "$S", warning);
+            }
+            classBuilder.addAnnotation(suppressWarnings.build());
         }
         if (components.size() > 0) {
             var lastComponentNumber = components.size() / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS;
@@ -261,6 +282,20 @@ public class GraphFileGenerator {
 
     }
 
+
+    private boolean declarationUsesDeprecated(ComponentDeclaration declaration) {
+        return switch (declaration) {
+            case ComponentDeclaration.AnnotatedComponent annotatedComponent -> executableUsesDeprecated(annotatedComponent.constructor());
+            case ComponentDeclaration.FromModuleComponent moduleComponent -> executableUsesDeprecated(moduleComponent.method());
+            case ComponentDeclaration.FromExtensionComponent extension -> extension.dependencyTypes().stream().anyMatch(t -> DeprecationUtils.usesDeprecated(ctx.elements, t));
+            default -> false;
+        };
+    }
+
+    private boolean executableUsesDeprecated(ExecutableElement executable) {
+        return DeprecationUtils.isDeprecated(ctx.elements, executable)
+            || executable.getParameters().stream().anyMatch(p -> DeprecationUtils.usesDeprecated(ctx.elements, p.asType()));
+    }
 
     private CodeBlock generateDependenciesCode(ProcessingContext ctx, ResolvedComponent component, ClassName graphTypeName, int startFrom) {
         var resolvedDependencies = component.dependencies();
