@@ -402,4 +402,32 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
             }
             """);
     }
+
+    @Test
+    public void testDeprecatedPublisherMethodHasNoLintWarnings() {
+        compileWithLint(List.of(new KafkaPublisherAnnotationProcessor()), """
+            @KafkaPublisher("test")
+            public interface TestProducer {
+              /** @deprecated use other */
+              @Deprecated
+              @Topic("test.t1")
+              void sendOld(String value);
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.lintWarnings()).isEmpty();
+    }
+
+    @Test
+    public void testPublisherWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new KafkaPublisherAnnotationProcessor()), """
+            @KafkaPublisher("test")
+            public interface TestProducer {
+              @Topic("test.t1")
+              void send(String value);
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$TestProducer_Impl")).doesNotContain("@SuppressWarnings");
+    }
 }
