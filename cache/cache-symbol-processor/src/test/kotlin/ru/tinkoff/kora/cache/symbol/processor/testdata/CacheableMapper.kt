@@ -13,12 +13,8 @@ open class CacheableMapper {
 
     class CacheMapper : CacheKeyMapper2<DummyCache21.Key, String?, BigDecimal?> {
 
-        override fun map(arg1: String?, arg2: BigDecimal?): DummyCache21.Key? {
-            if(arg1 == null || arg2 == null) {
-                return null
-            }
-
-            return DummyCache21.Key(arg1, arg2)
+        override fun map(arg1: String?, arg2: BigDecimal?): DummyCache21.Key {
+            return DummyCache21.Key(arg1 ?: "", arg2 ?: BigDecimal.ZERO)
         }
     }
 

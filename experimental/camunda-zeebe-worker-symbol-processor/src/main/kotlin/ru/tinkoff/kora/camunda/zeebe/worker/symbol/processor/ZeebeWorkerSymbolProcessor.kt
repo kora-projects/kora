@@ -127,12 +127,12 @@ class ZeebeWorkerSymbolProcessor(
             val varName = "var" + vars.size + 1
             vars.add(varName)
             if (variable.isVars) {
-                codeBuilder.addStatement("val %L = varsReader.read(job.getVariables())", varName)
+                codeBuilder.addStatement("val %L = varsReader.read(job.getVariables())%L", varName, variable.notNullAssertion())
             } else if (variable.isContext) {
                 codeBuilder.addStatement("val %L = %T(jobName, job)", varName, CLASS_ACTIVE_CONTEXT)
             } else if (variable.isVar) {
                 val varReaderName = "var" + varCounter++ + "Reader"
-                codeBuilder.addStatement("val %L = %L.read(job.getVariables())", varName, varReaderName)
+                codeBuilder.addStatement("val %L = %L.read(job.getVariables())%L", varName, varReaderName, variable.notNullAssertion())
             }
         }
 
@@ -221,12 +221,12 @@ class ZeebeWorkerSymbolProcessor(
             val varName = "var" + vars.size + 1
             vars.add(varName)
             if (variable.isVars) {
-                codeBuilder.addStatement("val %L = varsReader.read(job.getVariables())", varName)
+                codeBuilder.addStatement("val %L = varsReader.read(job.getVariables())%L", varName, variable.notNullAssertion())
             } else if (variable.isContext) {
                 codeBuilder.addStatement("val %L = %T(jobName, job)", varName, CLASS_ACTIVE_CONTEXT)
             } else if (variable.isVar) {
                 val varReaderName = "var" + varCounter++ + "Reader"
-                codeBuilder.addStatement("val %L = %L.read(job.getVariables())", varName, varReaderName)
+                codeBuilder.addStatement("val %L = %L.read(job.getVariables())%L", varName, varReaderName, variable.notNullAssertion())
             }
         }
 
@@ -445,7 +445,9 @@ class ZeebeWorkerSymbolProcessor(
         val isVar: Boolean,
         val isVars: Boolean,
         val isContext: Boolean
-    )
+    ) {
+        fun notNullAssertion() = if (parameter.type.resolve().isMarkedNullable) "" else "!!"
+    }
 
     private fun getOwner(method: KSFunctionDeclaration): KSClassDeclaration {
         var enclosingElement = method.parentDeclaration

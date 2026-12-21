@@ -122,6 +122,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
 
         b.addStatement("val _session = this._cassandraConnectionFactory.currentSession()")
         if (isFlow) {
+            val emitItem = if (returnType.arguments.firstOrNull()?.type?.resolve()?.isMarkedNullable != false) "emit(%N.apply(_item))" else "emit(%N.apply(_item)!!)"
             b.controlFlow("return %M", flowBuilder) {
                 controlFlow("try") {
                     addStatement("val _st = _session.prepareAsync(_query.sql()).%M()", await)
@@ -132,12 +133,12 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
                     StatementSetterGenerator.generate(this, query, parameters, batchParam, parameterMappers)
                     addStatement("var _rrs = _session.executeAsync(_s).%M()", await)
                     controlFlow("for (_item in _rrs.currentPage())") {
-                        addCode("emit(%N.apply(_item))", resultMapper!!)
+                        addCode(emitItem, resultMapper!!)
                     }
                     controlFlow("while (_rrs.hasMorePages())") {
                         addStatement("_rrs = _rrs.fetchNextPage().%M()", await)
                         controlFlow("for (_item in _rrs.currentPage())") {
-                            addCode("emit(%N.apply(_item))", resultMapper!!)
+                            addCode(emitItem, resultMapper!!)
                         }
                     }
                     addStatement("_telemetry.close(null)")

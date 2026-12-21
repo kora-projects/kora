@@ -70,7 +70,7 @@ class CacheInvalidateAopKoraAspect(private val resolver: Resolver) : AbstractAop
             val keyField = "_key${i + 1}"
             builder.add("val %L = %L\n", keyField, cache.cacheKey!!.code)
 
-            if (cache.cacheKey.type.type!!.resolve().isMarkedNullable) {
+            if (cache.cacheKey.nullable) {
                 builder.add("%L?.let { %L.invalidate(it) }\n", keyField, cache.field)
             } else {
                 builder.add("%L.invalidate(%L)\n", cache.field, keyField)

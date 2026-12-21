@@ -73,17 +73,20 @@ object ConfigUtils {
             for (property in typeDecl.getAllProperties()) {
                 propertyMap.computeIfAbsent(property.simpleName.asString()) { FieldAndAccessors() }.property = property
             }
-            val properties = propertyMap.values.asSequence().filter { it.setter != null && it.getter != null && it.property != null }.map { it.property!! }.toList()
+            val properties = propertyMap.values.asSequence().filter { it.setter != null && it.getter != null && it.property != null }.toList()
             if (equals == null || hashCode == null) {
                 errors.add(ProcessingError("Config annotated class must override equals and hashCode methods", typeDecl))
                 return
             }
-            properties.forEach {
-                val fieldType = it.asMemberOf(type)
-                if (seen.add(it.simpleName.asString())) {
+            properties.forEach { accessors ->
+                val property = accessors.property!!
+                val fieldType = property.asMemberOf(type)
+                if (seen.add(property.simpleName.asString())) {
                     val isNullable = fieldType.isMarkedNullable
-                    val mapping = it.parseMappingData().getMapping(ConfigClassNames.configValueExtractor)
-                    fields.add(ConfigField(it.simpleName.asString(), fieldType.toTypeName(), isNullable, true, false, mapping))
+                        || property.isAnnotationPresent { it.simpleName == "Nullable" }
+                        || accessors.getter!!.isAnnotationPresent { it.simpleName == "Nullable" }
+                    val mapping = property.parseMappingData().getMapping(ConfigClassNames.configValueExtractor)
+                    fields.add(ConfigField(property.simpleName.asString(), fieldType.toTypeName().copy(isNullable), isNullable, true, false, mapping))
                 }
             }
         }

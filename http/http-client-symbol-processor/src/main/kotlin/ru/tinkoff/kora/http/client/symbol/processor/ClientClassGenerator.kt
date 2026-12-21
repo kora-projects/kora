@@ -524,10 +524,10 @@ class ClientClassGenerator(private val resolver: Resolver) {
             b.add("try {").indent().add("\n")
             b.add("_client.execute(_request).toCompletableFuture().get().%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
         }
+        val nonNullResult = !methodData.returnType.isMarkedNullable
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-            b.add("return %N.apply(_response)", responseMapperName)
-            if (method.isSuspend()) b.add(".%M()", await)
+            b.add("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult))
         } else if (methodData.codeMappers.isEmpty()) {
             b.addStatement("val _code = _response.code()")
             b.controlFlow("if (_code in 200..299)") {
@@ -535,8 +535,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     b.add("return\n")
                 } else {
                     val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-                    addStatement("return %N.apply(_response)", responseMapperName)
-                    if (method.isSuspend()) b.add(".%M()", await)
+                    addStatement("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult))
                 }
                 nextControlFlow("else")
                 add("throw %T.fromResponseFuture(_response)", httpClientResponseException)
@@ -556,11 +555,10 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     } else {
                         val responseMapperName = method.simpleName.asString() + codeMapper.code.toString() + "ResponseMapper"
                         if (codeMapper.assignable) {
-                            add("%L -> %L.apply(_response)", codeMapper.code, responseMapperName)
+                            add("%L -> %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult))
                         } else {
-                            add("%L -> throw %L.apply(_response)", codeMapper.code, responseMapperName)
+                            add("%L -> throw %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), true))
                         }
-                        if (method.isSuspend()) b.add(".%M()", await)
                         b.add("\n")
                     }
                 }
@@ -572,12 +570,12 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         add(".get()\n")
                     }
                 } else {
+                    val defaultMapperName = method.simpleName.asString() + "DefaultResponseMapper"
                     if (defaultMapper!!.assignable) {
-                        add("else -> %L.apply(_response)", method.simpleName.asString() + "DefaultResponseMapper")
+                        add("else -> %L", responseMapperCall(defaultMapperName, method.isSuspend(), nonNullResult))
                     } else {
-                        add("else -> throw %L.apply(_response)", method.simpleName.asString() + "DefaultResponseMapper")
+                        add("else -> throw %L", responseMapperCall(defaultMapperName, method.isSuspend(), true))
                     }
-                    if (method.isSuspend()) b.add(".%M()", await)
                     b.add("\n")
                 }
             }
@@ -840,6 +838,16 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
             ResponseCodeMapperData(code, type, mapperType, isAssignable)
         }
+    }
+
+    private fun responseMapperCall(mapperName: String, suspend: Boolean, nonNullResult: Boolean): CodeBlock {
+        val b = CodeBlock.builder().add("%N.apply(_response)", mapperName)
+        if (suspend) {
+            b.add("!!.%M()", await)
+        } else if (nonNullResult) {
+            b.add("!!")
+        }
+        return b.build()
     }
 
     data class MethodData(

@@ -122,6 +122,7 @@ object KotlinTestCompiler {
         args.destination = destination.toString()
         args.jvmTarget = "17"
         args.jvmDefaultStable = "no-compatibility"
+        args.nullabilityAnnotations = arrayOf("@jakarta.annotation:strict")
         args.jdkHome = System.getProperty("java.home")
         args.freeArgs = files.map { it.toString() }
         args.classpath = AbstractSymbolProcessorTest.classpath.joinToString(File.pathSeparator)

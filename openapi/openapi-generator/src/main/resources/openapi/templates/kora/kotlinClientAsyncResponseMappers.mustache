@@ -38,7 +38,7 @@ interface {{classname}}ClientResponseMappers {
       ))
       {{/dataType}}
       {{#dataType}}
-      return this.delegate.apply(response)
+      return this.delegate.apply(response)!!
         .thenApply { content -> {{#lambda.titlecase}}{{operationId}}{{/lambda.titlecase}}ApiResponse{{^vendorExtensions.singleResponse}}.{{#lambda.titlecase}}{{operationId}}{{/lambda.titlecase}}{{#isDefault}}Default{{/isDefault}}{{^isDefault}}{{code}}{{/isDefault}}ApiResponse{{/vendorExtensions.singleResponse}}(
           {{#isDefault}}response.code(), {{/isDefault}}
           content{{#hasHeaders}}, {{/hasHeaders}}

@@ -188,7 +188,9 @@ class CacheOperationUtils {
                         CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", "))
                     )
                 } else if (parameters.size == 1) {
-                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(parameters[0]))
+                    val parameterNullable = method.parameters.firstOrNull { p -> p.name!!.asString() == parameters[0] }?.type?.resolve()?.isMarkedNullable ?: false
+                    val keyNullable = cacheKeyMirror.type!!.resolve().isMarkedNullable || parameterNullable
+                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(parameters[0]), keyNullable)
                 } else if (type == CacheOperation.Type.EVICT_ALL) {
                     cacheKey = null
                 } else {

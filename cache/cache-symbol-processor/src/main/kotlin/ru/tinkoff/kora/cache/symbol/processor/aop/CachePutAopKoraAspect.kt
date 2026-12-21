@@ -69,7 +69,7 @@ class CachePutAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheAs
             val keyField = "_key${i + 1}"
             builder.add("val %L = %L\n", keyField, cache.cacheKey!!.code)
 
-            if (cache.cacheKey.type.type!!.resolve().isMarkedNullable) {
+            if (cache.cacheKey.nullable) {
                 builder.add("%L?.let { %L.put(it, _value) }\n", keyField, cache.field)
             } else {
                 builder.add("%L.put(%L, _value)\n", cache.field, keyField)

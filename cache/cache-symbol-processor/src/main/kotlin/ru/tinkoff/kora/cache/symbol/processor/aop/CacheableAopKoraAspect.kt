@@ -62,7 +62,7 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
 
         if (!method.isSuspend() && operation.executions.size == 1) {
             val keyBlock = CodeBlock.of("val _key = %L\n", operation.executions[0].cacheKey!!.code)
-            val isSingleNullableParam = operation.executions[0].type.isMarkedNullable
+            val isSingleNullableParam = operation.executions[0].type.isMarkedNullable || operation.executions[0].cacheKey!!.nullable
             val codeBlock = if (isSingleNullableParam) {
                 CodeBlock.of(
                     """
@@ -92,7 +92,7 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
             builder.add(keyBlock)
 
             val prefix = if (i == 0) "var _value = " else "_value = "
-            if (cache.cacheKey.type.type!!.resolve().isMarkedNullable) {
+            if (cache.cacheKey.nullable) {
                 builder.add(prefix)
                     .add("%L?.let { %L.get(it) }\n", keyField, cache.field)
                     .add("if(_value != null) {\n")
@@ -121,7 +121,7 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
             val cache = operation.executions[i]
             val keyField = "_key${i + 1}"
 
-            if (cache.cacheKey!!.type.type!!.resolve().isMarkedNullable) {
+            if (cache.cacheKey!!.nullable) {
                 builder.add("%L?.let { %L.put(it, _value) }\n", keyField, cache.field)
             } else {
                 builder.add("%L.put(%L, _value)\n", cache.field, keyField)
