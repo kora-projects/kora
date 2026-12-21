@@ -116,6 +116,7 @@ class BlockingApiTest : AbstractHttpClientTest() {
             }
             """.trimIndent()
         )
+        Assertions.assertThat(compileResult.messages).noneMatch { it.contains("non-null assertion", ignoreCase = true) }
 
         reset(httpClient)
         onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }

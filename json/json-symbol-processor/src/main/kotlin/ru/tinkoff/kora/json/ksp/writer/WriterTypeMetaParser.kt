@@ -3,7 +3,6 @@ package ru.tinkoff.kora.json.ksp.writer
 import com.google.devtools.ksp.isPrivate
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
-import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
@@ -13,6 +12,7 @@ import ru.tinkoff.kora.json.ksp.JsonTypes
 import ru.tinkoff.kora.json.ksp.KnownType
 import ru.tinkoff.kora.json.ksp.findJsonField
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
+import ru.tinkoff.kora.ksp.common.AnnotationUtils.findEnumValue
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValueNoDefault
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.isAnnotationPresent
 import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponentParameter
@@ -78,10 +78,14 @@ class WriterTypeMetaParser(resolver: Resolver) {
         val writer = jsonField?.findValueNoDefault<KSType>("writer")
         val typeMeta = parseWriterFieldType(jsonClassDeclaration, resolvedType)
 
+        val recordComponentParameter = (field as? KSFunctionDeclaration)
+            ?.takeIf { jsonClassDeclaration.isJavaRecord() }
+            ?.let { jsonClassDeclaration.recordComponentParameter(it) }
         val includeType = ((field.findAnnotation(JsonTypes.jsonInclude)
+            ?: recordComponentParameter?.findAnnotation(JsonTypes.jsonInclude)
             ?: jsonClassDeclaration.findAnnotation(JsonTypes.jsonInclude))
-            ?.arguments?.filter { a -> (a.name?.getShortName() ?: "") == "value" }
-            ?.firstNotNullOfOrNull { arg -> JsonClassWriterMeta.IncludeType.tryParse(ClassName.bestGuess(arg.value.toString()).simpleName) }
+            ?.findEnumValue("value")
+            ?.let { JsonClassWriterMeta.IncludeType.tryParse(it.simpleName) }
             ?: JsonClassWriterMeta.IncludeType.NON_NULL)
 
         return JsonClassWriterMeta.FieldMeta(field.simpleName, jsonName, type.resolve(), typeMeta, writer, accessor, includeType)

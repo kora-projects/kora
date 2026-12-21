@@ -151,6 +151,28 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
     }
 
     @Test
+    fun testReturnFlowWithNonNullKotlinRowMapper() {
+        val repository = compile(listOf<Any>(), """
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("SELECT count(*) FROM test")
+                @Mapping(TestRowMapper::class)
+                fun test(): kotlinx.coroutines.flow.Flow<Int>
+            }
+            """.trimIndent(), """
+            class TestRowMapper : CassandraRowMapper<Int> {
+                override fun apply(row: com.datastax.oss.driver.api.core.cql.Row): Int = 42
+            }
+            """.trimIndent())
+        assertThat(compileResult.messages).noneMatch { it.contains("non-null assertion", ignoreCase = true) }
+        whenever(executor.mockSession.executeAsync(any<Statement<*>>())).thenReturn(CompletableFuture.completedFuture(MockCassandraExecutor.MockAsyncResultSet(listOf(mock(Row::class.java)))))
+        val result = repository.invoke<Flow<Int>>("test")!!
+        runBlocking {
+            assertThat(result.toList()).containsExactly(42)
+        }
+    }
+
+    @Test
     fun testReturnSuspendVoid() {
         val repository = compile(listOf<Any>(), """
             @Repository

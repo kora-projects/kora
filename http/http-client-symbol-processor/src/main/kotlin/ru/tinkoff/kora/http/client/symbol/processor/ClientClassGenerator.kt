@@ -32,6 +32,7 @@ import ru.tinkoff.kora.http.client.symbol.processor.HttpClientClassNames.respons
 import ru.tinkoff.kora.http.client.symbol.processor.HttpClientClassNames.stringParameterConverter
 import ru.tinkoff.kora.http.client.symbol.processor.HttpClientClassNames.uriQueryBuilder
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
+import ru.tinkoff.kora.ksp.common.singleArgumentMethodResultMayBeNull
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValue
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValueNoDefault
 import ru.tinkoff.kora.ksp.common.CommonAopUtils.extendsKeepAopAll
@@ -527,7 +528,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         val nonNullResult = !methodData.returnType.isMarkedNullable
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-            b.add("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult))
+            b.add("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult, methodData.responseMapper.mapper))
         } else if (methodData.codeMappers.isEmpty()) {
             b.addStatement("val _code = _response.code()")
             b.controlFlow("if (_code in 200..299)") {
@@ -535,7 +536,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     b.add("return\n")
                 } else {
                     val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-                    addStatement("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult))
+                    addStatement("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult, methodData.responseMapper?.mapper))
                 }
                 nextControlFlow("else")
                 add("throw %T.fromResponseFuture(_response)", httpClientResponseException)
@@ -555,9 +556,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     } else {
                         val responseMapperName = method.simpleName.asString() + codeMapper.code.toString() + "ResponseMapper"
                         if (codeMapper.assignable) {
-                            add("%L -> %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult))
+                            add("%L -> %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult, codeMapper.concreteMapper()))
                         } else {
-                            add("%L -> throw %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), true))
+                            add("%L -> throw %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), true, codeMapper.concreteMapper()))
                         }
                         b.add("\n")
                     }
@@ -572,9 +573,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 } else {
                     val defaultMapperName = method.simpleName.asString() + "DefaultResponseMapper"
                     if (defaultMapper!!.assignable) {
-                        add("else -> %L", responseMapperCall(defaultMapperName, method.isSuspend(), nonNullResult))
+                        add("else -> %L", responseMapperCall(defaultMapperName, method.isSuspend(), nonNullResult, defaultMapper!!.concreteMapper()))
                     } else {
-                        add("else -> throw %L", responseMapperCall(defaultMapperName, method.isSuspend(), true))
+                        add("else -> throw %L", responseMapperCall(defaultMapperName, method.isSuspend(), true, defaultMapper!!.concreteMapper()))
                     }
                     b.add("\n")
                 }
@@ -824,9 +825,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 type != null -> declaration.returnType!!.resolve().isAssignableFrom(type)
                 mapperType != null -> {
                     val supertype = mapperType.findSupertype(resolver, httpClientResponseMapper)!!
-                    var typeArg = supertype.arguments[0].type?.resolve() ?: resolver.builtIns.anyType
+                    var typeArg = supertype.arguments[0].type?.resolve() ?: resolver.builtIns.anyType.makeNullable()
                     if (typeArg.isCompletionStage()) {
-                        typeArg = typeArg.arguments[0].type?.resolve() ?: resolver.builtIns.anyType
+                        typeArg = typeArg.arguments[0].type?.resolve() ?: resolver.builtIns.anyType.makeNullable()
                     }
                     typeArg.declaration is KSTypeParameter
                         || declaration.returnType!!.resolve().isAssignableFrom(typeArg)
@@ -840,15 +841,18 @@ class ClientClassGenerator(private val resolver: Resolver) {
         }
     }
 
-    private fun responseMapperCall(mapperName: String, suspend: Boolean, nonNullResult: Boolean): CodeBlock {
+    private fun responseMapperCall(mapperName: String, suspend: Boolean, nonNullResult: Boolean, concreteMapper: KSType?): CodeBlock {
         val b = CodeBlock.builder().add("%N.apply(_response)", mapperName)
-        if (suspend) {
-            b.add("!!.%M()", await)
-        } else if (nonNullResult) {
+        val assertNotNull = concreteMapper.singleArgumentMethodResultMayBeNull("apply") && (suspend || nonNullResult)
+        if (assertNotNull) {
             b.add("!!")
+        }
+        if (suspend) {
+            b.add(".%M()", await)
         }
         return b.build()
     }
+
 
     data class MethodData(
         val declaration: KSFunctionDeclaration,
@@ -869,6 +873,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
     }
 
     data class ResponseCodeMapperData(val code: Int, val type: KSType?, val mapper: KSType?, val assignable: Boolean) {
+        fun concreteMapper() = if (type == null) mapper else null
+
         fun responseMapperType(returnType: KSType, suspend: Boolean): TypeName {
             if (type != null) {
                 val typeName = type.toTypeName().copy(nullable = false)

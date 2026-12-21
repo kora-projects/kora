@@ -8,6 +8,7 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
 import ru.tinkoff.kora.json.ksp.JsonTypes
+import ru.tinkoff.kora.ksp.common.singleArgumentMethodResultMayBeNull
 import ru.tinkoff.kora.json.ksp.KnownType.KnownTypesEnum
 import ru.tinkoff.kora.json.ksp.KnownType.KnownTypesEnum.*
 import ru.tinkoff.kora.json.ksp.jsonReaderName
@@ -328,7 +329,16 @@ class JsonReaderGenerator(val resolver: Resolver) {
                     functionBody.add("__receivedFields[0] = __receivedFields[0] or (1 shl %L)\n", index)
                 }
             }
-            functionBody.add("return %L.read(__parser)\n", this.readerFieldName(field))
+            if (!isMarkedNullable && !field.typeMeta.isJsonNullable && field.reader.singleArgumentMethodResultMayBeNull("read")) {
+                functionBody.add(
+                    "return %L.read(__parser) ?: throw %T(\n__parser, %S\n)\n",
+                    this.readerFieldName(field),
+                    JsonTypes.jsonParseException,
+                    "Field ${field.jsonName} not marked as nullable but null was provided"
+                )
+            } else {
+                functionBody.add("return %L.read(__parser)\n", this.readerFieldName(field))
+            }
 
             return function.addCode(functionBody.build()).build()
         }

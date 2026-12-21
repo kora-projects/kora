@@ -62,7 +62,7 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
 
         if (!method.isSuspend() && operation.executions.size == 1) {
             val keyBlock = CodeBlock.of("val _key = %L\n", operation.executions[0].cacheKey!!.code)
-            val isSingleNullableParam = operation.executions[0].type.isMarkedNullable || operation.executions[0].cacheKey!!.nullable
+            val isSingleNullableParam = operation.executions[0].cacheKey!!.nullable
             val codeBlock = if (isSingleNullableParam) {
                 CodeBlock.of(
                     """
@@ -105,7 +105,11 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
             for (j in 0 until i) {
                 val prevCache = operation.executions[j]
                 val prevCacheKeyField = "_key${j + 1}"
-                builder.add("\t%L.put(%L, _value)\n", prevCache.field, prevCacheKeyField)
+                if (prevCache.cacheKey!!.nullable) {
+                    builder.add("\t%L?.let { %L.put(it, _value) }\n", prevCacheKeyField, prevCache.field)
+                } else {
+                    builder.add("\t%L.put(%L, _value)\n", prevCache.field, prevCacheKeyField)
+                }
             }
 
             builder
@@ -116,7 +120,10 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
         // cache super method
         builder.add("_value = %L\n", superMethod)
 
-        // cache put
+        val nullableResult = method.returnType!!.resolve().isMarkedNullable
+        if (nullableResult) {
+            builder.add("if (_value != null) {\n").indent()
+        }
         for (i in operation.executions.indices) {
             val cache = operation.executions[i]
             val keyField = "_key${i + 1}"
@@ -126,6 +133,9 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
             } else {
                 builder.add("%L.put(%L, _value)\n", cache.field, keyField)
             }
+        }
+        if (nullableResult) {
+            builder.unindent().add("}\n")
         }
         builder.add("return _value")
 

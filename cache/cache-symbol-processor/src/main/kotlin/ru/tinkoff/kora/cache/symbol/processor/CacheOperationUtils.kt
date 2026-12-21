@@ -185,12 +185,12 @@ class CacheOperationUtils {
                     val fieldMapper = aspectContext.fieldFactory.constructorParam(mapper.mapper!!, tags)
                     cacheKey = CacheOperation.CacheKey(
                         cacheKeyMirror,
-                        CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", "))
+                        CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", ")),
+                        false
                     )
                 } else if (parameters.size == 1) {
                     val parameterNullable = method.parameters.firstOrNull { p -> p.name!!.asString() == parameters[0] }?.type?.resolve()?.isMarkedNullable ?: false
-                    val keyNullable = cacheKeyMirror.type!!.resolve().isMarkedNullable || parameterNullable
-                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(parameters[0]), keyNullable)
+                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(parameters[0]), parameterNullable)
                 } else if (type == CacheOperation.Type.EVICT_ALL) {
                     cacheKey = null
                 } else {
@@ -204,7 +204,8 @@ class CacheOperationUtils {
                     if (keyConstructor != null) {
                         cacheKey = CacheOperation.CacheKey(
                             cacheKeyMirror,
-                            CodeBlock.of("%T(%L)", cacheKeyMirror.toTypeName(), parameters.joinToString(", "))
+                            CodeBlock.of("%T(%L)", cacheKeyMirror.toTypeName(), parameters.joinToString(", ")),
+                            false
                         )
                     } else {
                         if (parameters.size > 9) {
@@ -225,7 +226,8 @@ class CacheOperationUtils {
                         val fieldMapper = aspectContext.fieldFactory.constructorParam(mapperType, listOf())
                         cacheKey = CacheOperation.CacheKey(
                             cacheKeyMirror,
-                            CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", "))
+                            CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", ")),
+                            false
                         )
                     }
                 }

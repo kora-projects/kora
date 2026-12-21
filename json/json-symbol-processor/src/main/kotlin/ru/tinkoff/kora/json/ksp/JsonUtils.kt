@@ -55,7 +55,7 @@ fun KSValueParameter.findJsonField(): KSAnnotation? {
         return jsonClass.getAllFunctions()
             .filter { it.simpleName.asString() == this.name?.asString() }
             .filter { it.parameters.isEmpty() }
-            .filter { it.modifiers.contains(Modifier.PUBLIC) }
+            .filter { !it.modifiers.contains(Modifier.PRIVATE) }
             .map { findJsonField(it) }
             .filterNotNull()
             .firstOrNull()

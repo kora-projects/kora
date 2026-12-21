@@ -27,7 +27,7 @@ data class CacheOperation(
         }
     }
 
-    data class CacheKey(val type: KSTypeArgument, val code: CodeBlock, val nullable: Boolean = type.type!!.resolve().isMarkedNullable)
+    data class CacheKey(val type: KSTypeArgument, val code: CodeBlock, val nullable: Boolean)
 
     data class Origin(val className: String, val methodName: String) {
         override fun toString(): String = "[class=$className, method=$methodName]"

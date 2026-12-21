@@ -9,12 +9,15 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import ru.tinkoff.kora.common.util.Either
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.isAnnotationPresent
 import ru.tinkoff.kora.ksp.common.JavaUtils.isRecord
+import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponentParameter
 import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponents
 import ru.tinkoff.kora.ksp.common.MappingData
 import ru.tinkoff.kora.ksp.common.exception.ProcessingError
 import ru.tinkoff.kora.ksp.common.parseMappingData
 
 object ConfigUtils {
+    private fun KSAnnotated.isNullableAnnotated() = this.isAnnotationPresent { it.simpleName == "Nullable" }
+
     fun parseFields(resolver: Resolver, element: KSClassDeclaration): Either<List<ConfigField>, List<ProcessingError>> {
         val errors = arrayListOf<ProcessingError>()
         val seen = hashSetOf<String>()
@@ -26,11 +29,14 @@ object ConfigUtils {
                 val recordComponentType = recordComponent.asMemberOf(type).returnType!!
                 val name = recordComponent.simpleName.asString()
                 if (seen.add(name)) {
+                    val parameter = typeDecl.recordComponentParameter(recordComponent)
                     val isNullable = recordComponentType.isMarkedNullable
+                        || recordComponentType.nullability != Nullability.NOT_NULL && (recordComponent.isNullableAnnotated() || parameter?.isNullableAnnotated() == true)
                     val mapping = recordComponent.parseMappingData().getMapping(ConfigClassNames.configValueExtractor)
+                        ?: parameter?.parseMappingData()?.getMapping(ConfigClassNames.configValueExtractor)
                     fields.add(
                         ConfigField(
-                            name, recordComponentType.toTypeName(), isNullable, false, false, mapping
+                            name, recordComponentType.toTypeName().copy(isNullable), isNullable, false, false, mapping
                         )
                     )
                 }
@@ -83,8 +89,7 @@ object ConfigUtils {
                 val fieldType = property.asMemberOf(type)
                 if (seen.add(property.simpleName.asString())) {
                     val isNullable = fieldType.isMarkedNullable
-                        || property.isAnnotationPresent { it.simpleName == "Nullable" }
-                        || accessors.getter!!.isAnnotationPresent { it.simpleName == "Nullable" }
+                        || fieldType.nullability != Nullability.NOT_NULL && (property.isNullableAnnotated() || accessors.getter!!.isNullableAnnotated())
                     val mapping = property.parseMappingData().getMapping(ConfigClassNames.configValueExtractor)
                     fields.add(ConfigField(property.simpleName.asString(), fieldType.toTypeName().copy(isNullable), isNullable, true, false, mapping))
                 }

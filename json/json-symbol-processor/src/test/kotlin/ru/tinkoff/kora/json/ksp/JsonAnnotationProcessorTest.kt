@@ -412,6 +412,21 @@ internal class JsonAnnotationProcessorTest {
     }
 
     @Test
+    fun testJavaRecordComponentAnnotations() {
+        val cl = JsonClassLoader(symbolProcessJava(JavaRecordIncludeDto::class.java, JsonSymbolProcessorProvider()))
+        val writer: JsonWriter<JavaRecordIncludeDto?> = cl.writer(JavaRecordIncludeDto::class.java)
+
+        val json = toJson(writer, JavaRecordIncludeDto(null, "secret"))
+
+        assertThat(json).isEqualTo(
+            """
+            {
+              "name" : null
+            }""".trimIndent()
+        )
+    }
+
+    @Test
     fun test31Field() {
         val cl = JsonClassLoader(symbolProcess(DtoWith31Fields::class, JsonSymbolProcessorProvider()))
         cl.reader(DtoWith31Fields::class.java)

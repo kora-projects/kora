@@ -6,6 +6,39 @@ import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 
 class JsonFieldTest : AbstractJsonSymbolProcessorTest() {
+    private fun customReader() = if (readerClass("TestClass").constructors[0].parameterCount == 0) reader("TestClass") else reader("TestClass", new("TestReader"))
+
+    @Test
+    fun testCustomNullableReaderOnNonNullField() {
+        compile("""
+            @Json
+            data class TestClass(@JsonField(reader = TestReader::class) val testField: String)
+        """.trimIndent(), """
+            class TestReader : ru.tinkoff.kora.json.common.JsonReader<String> {
+                override fun read(parser: com.fasterxml.jackson.core.JsonParser): String? = parser.text
+            }
+        """.trimIndent())
+
+        val o = customReader().read("""{"testField":"test"}""")
+        Assertions.assertThat(o).isEqualTo(new("TestClass", "test"))
+    }
+
+    @Test
+    fun testCustomNonNullReaderOnNonNullField() {
+        compile("""
+            @Json
+            data class TestClass(@JsonField(reader = TestReader::class) val testField: String)
+        """.trimIndent(), """
+            class TestReader : ru.tinkoff.kora.json.common.JsonReader<String> {
+                override fun read(parser: com.fasterxml.jackson.core.JsonParser): String = parser.text
+            }
+        """.trimIndent())
+
+        Assertions.assertThat(compileResult.messages).noneMatch { it.contains("Elvis operator", ignoreCase = true) }
+        val o = customReader().read("""{"testField":"test"}""")
+        Assertions.assertThat(o).isEqualTo(new("TestClass", "test"))
+    }
+
     @Test
     fun testReaderWithNoSpecifiedAnnotation() {
         compile("""

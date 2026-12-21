@@ -63,7 +63,10 @@ class CachePutAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheAs
         // cache super method
         builder.add("val _value = %L\n", superMethod)
 
-        // cache put
+        val nullableResult = method.returnType!!.resolve().isMarkedNullable
+        if (nullableResult) {
+            builder.add("if (_value != null) {\n").indent()
+        }
         for (i in operation.executions.indices) {
             val cache = operation.executions[i]
             val keyField = "_key${i + 1}"
@@ -74,6 +77,9 @@ class CachePutAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheAs
             } else {
                 builder.add("%L.put(%L, _value)\n", cache.field, keyField)
             }
+        }
+        if (nullableResult) {
+            builder.unindent().add("}\n")
         }
 
         return builder.add("return _value").build()
