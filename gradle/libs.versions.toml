@@ -210,6 +210,8 @@ testcontainers-kafka = { module = "org.testcontainers:kafka", version.ref = "tes
 
 ksp-api = { module = "com.google.devtools.ksp:symbol-processing-api", version.ref = "ksp" }
 ksp-aa-embeddable = { module = "com.google.devtools.ksp:symbol-processing-aa-embeddable", version.ref = "ksp2" }
+ksp1-plugin = { module = "com.google.devtools.ksp:symbol-processing", version.ref = "ksp" }
+kotlin-compiler-ksp1 = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin-stdlib" }
 ksp-common-deps = { module = "com.google.devtools.ksp:symbol-processing-common-deps", version.ref = "ksp2" }
 
 kotlinpoet = { module = "com.squareup:kotlinpoet", version.ref = "kotlinpoet" }

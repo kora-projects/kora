@@ -107,3 +107,5 @@ abstract class CxfGenTask extends DefaultTask {
         }
     }
 }
+
+apply from: "${project.rootDir}/gradle/ksp1-tests.gradle"

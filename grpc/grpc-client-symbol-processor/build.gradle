@@ -47,3 +47,5 @@ protobuf {
         }
     }
 }
+
+apply from: "${project.rootDir}/gradle/ksp1-tests.gradle"

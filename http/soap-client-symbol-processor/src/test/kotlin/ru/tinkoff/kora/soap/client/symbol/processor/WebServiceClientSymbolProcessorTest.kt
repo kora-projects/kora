@@ -1,6 +1,7 @@
 package ru.tinkoff.kora.soap.client.symbol.processor
 
 import org.jetbrains.kotlin.cli.common.ExitCode
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import ru.tinkoff.kora.ksp.common.KotlinTestCompiler
 import java.nio.charset.StandardCharsets
@@ -10,7 +11,6 @@ import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
-import kotlin.io.path.walk
 
 class WebServiceClientSymbolProcessorTest {
 
@@ -25,19 +25,21 @@ class WebServiceClientSymbolProcessorTest {
     }
 
     private fun compileKotlin(targetDir: String) {
-        val javaFiles = Paths.get(targetDir).toAbsolutePath()
-            .walk()
-            .filter { it.isRegularFile() && it.name.endsWith(".java") }
-            .toList()
+        val javaFiles = Files.walk(Paths.get(targetDir).toAbsolutePath()).use { paths ->
+            paths.filter { it.isRegularFile() && it.name.endsWith(".java") }.toList()
+        }
         val emptyFile = Path.of("build/tmp/empty.kt")
         Files.createDirectories(emptyFile.parent)
         Files.writeString(emptyFile, "fun test() { }", StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE)
-        val processors = KotlinTestCompiler.processorProviders { it.contains("symbol-processor") && (it.endsWith(".jar") || it.endsWith("main/")) }
-        val result = KotlinTestCompiler.process(listOf(emptyFile), javaFiles, mapOf(), processors)
+        val result = KotlinTestCompiler.process(listOf(emptyFile), javaFiles, mapOf(), listOf(WebServiceClientSymbolProcessorProvider()))
         if (result.exitCode != ExitCode.OK) {
             throw RuntimeException(result.messages.joinToString("\n"))
         }
         println(result.messages.joinToString("\n"))
+        val generatedClients = Files.walk(Path.of("build/in-test-generated-kotlinOutputDir").toAbsolutePath()).use { paths ->
+            paths.filter { it.isRegularFile() && it.name.endsWith("_SoapClientImpl.kt") }.toList()
+        }
+        assertThat(generatedClients).isNotEmpty()
     }
 
 }

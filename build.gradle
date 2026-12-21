@@ -53,7 +53,7 @@ subprojects {
                 jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
             }
         }
-        tasks.named('compileKotlin') {
+        tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
             compilerOptions {
                 languageVersion = KotlinVersion.KOTLIN_1_9
                 apiVersion = KotlinVersion.KOTLIN_1_9
@@ -117,9 +117,10 @@ subprojects {
             if (configuration.name.startsWith('kotlin')) {
                 return
             }
-            def testConfiguration = configuration.name.toLowerCase().contains('test')
+            def ksp1Configuration = configuration.name.toLowerCase().contains('ksp1')
+            def testConfiguration = !ksp1Configuration && configuration.name.toLowerCase().contains('test')
             def kotlinStdlibVersion = testConfiguration ? versions.kotlin.plugin.get() : versions.kotlin.stdlib.get()
-            if (testConfiguration) {
+            if (testConfiguration || ksp1Configuration) {
                 resolutionStrategy.force "org.jetbrains.kotlin:kotlin-reflect:${kotlinStdlibVersion}"
             }
             resolutionStrategy {

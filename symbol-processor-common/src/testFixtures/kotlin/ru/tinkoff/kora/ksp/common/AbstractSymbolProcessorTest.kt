@@ -136,7 +136,7 @@ abstract class AbstractSymbolProcessorTest {
                 errorMessages.add(messages[indexOfFirst])
                 for (i in indexOfFirst + 1 until messages.size) {
                     val message = messages[i]
-                    if (message.contains("error: [") || message.contains("warn: [") || message.contains("info: [") || message.contains("logging: [")) {
+                    if (message.contains("error: [") || message.contains("warn: [") || message.contains("warning: [") || message.contains("info: [") || message.contains("logging: [")) {
                         break
                     } else {
                         errorMessages.add(message)

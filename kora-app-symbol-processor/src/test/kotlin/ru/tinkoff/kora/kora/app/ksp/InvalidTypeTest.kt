@@ -3,8 +3,11 @@ package ru.tinkoff.kora.kora.app.ksp
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import ru.tinkoff.kora.ksp.common.AbstractSymbolProcessorTest
+import ru.tinkoff.kora.ksp.common.KotlinTestCompiler
 
 class InvalidTypeTest : AbstractSymbolProcessorTest() {
+    private fun unresolvedReference(name: String) = if (KotlinTestCompiler.kspMajorVersion >= 2) "unresolved reference '$name'." else "unresolved reference: $name"
+
     @Test
     fun testUnknownTypeComponent() {
         compile0(
@@ -22,7 +25,7 @@ class InvalidTypeTest : AbstractSymbolProcessorTest() {
         )
 
         assertThat(compileResult.isFailed()).isTrue
-        assertThat(compileResult.messages).anyMatch { it.endsWith("TestApp.kt:13:33: error: unresolved reference 'some'.") }
+        assertThat(compileResult.messages).anyMatch { it.endsWith("TestApp.kt:13:33: error: ${unresolvedReference("some")}") }
     }
 
     @Test
@@ -39,6 +42,6 @@ class InvalidTypeTest : AbstractSymbolProcessorTest() {
         )
 
         assertThat(compileResult.isFailed()).isTrue
-        assertThat(compileResult.messages).anyMatch { it.endsWith("TestApp.kt:12:26: error: unresolved reference 'some'.") }
+        assertThat(compileResult.messages).anyMatch { it.endsWith("TestApp.kt:12:26: error: ${unresolvedReference("some")}") }
     }
 }

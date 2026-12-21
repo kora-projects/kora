@@ -13,6 +13,7 @@ import ru.tinkoff.kora.json.ksp.AbstractJsonSymbolProcessorTest.Companion.reader
 import ru.tinkoff.kora.json.ksp.AbstractJsonSymbolProcessorTest.Companion.writer
 import ru.tinkoff.kora.json.ksp.AbstractJsonSymbolProcessorTest.Companion.writerClass
 import ru.tinkoff.kora.json.ksp.dto.*
+import ru.tinkoff.kora.ksp.common.KotlinTestCompiler
 import ru.tinkoff.kora.ksp.common.symbolProcess
 import ru.tinkoff.kora.ksp.common.symbolProcessJava
 import java.io.IOException
@@ -378,7 +379,14 @@ internal class JsonAnnotationProcessorTest {
     @Test
     fun testJavaRecord() {
         val cl = JsonClassLoader(symbolProcessJava(JavaRecordDto::class.java, JsonSymbolProcessorProvider()))
-        val reader: JsonReader<JavaRecordDto?> = cl.reader(JavaRecordDto::class.java)
+        val reader: JsonReader<JavaRecordDto?> = if (KotlinTestCompiler.kspMajorVersion >= 2) {
+            cl.reader(JavaRecordDto::class.java)
+        } else {
+            val intReader = JsonReader<Int> { it.intValue }
+            val booleanReader = JsonReader<Boolean> { it.booleanValue }
+            val stringJsonReader: JsonReader<String> = JsonReader { parser: JsonParser -> parser.text }
+            cl.reader(JavaRecordDto::class.java, stringJsonReader, intReader, booleanReader)
+        }
         val writer: JsonWriter<JavaRecordDto?> = cl.writer(
             JavaRecordDto::class.java
         )

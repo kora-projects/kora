@@ -15,3 +15,5 @@ dependencies {
     testImplementation testFixtures(project(':symbol-processor-common'))
 }
 
+
+apply from: "${project.rootDir}/gradle/ksp1-tests.gradle"

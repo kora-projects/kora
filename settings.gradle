@@ -83,6 +83,7 @@ include(
     'internal:test-kafka',
     'internal:test-cassandra',
     'internal:test-redis',
+    'internal:test-ksp1-harness',
     'scheduling:scheduling-common',
     'scheduling:scheduling-jdk',
     'scheduling:scheduling-quartz',
