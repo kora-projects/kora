@@ -142,15 +142,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
             val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
             val constraintType = constraint.factory.validator().asKSType(resolver)
 
-            val parameters = CodeBlock.of(constraint.factory.parameters.values.asSequence()
-                .map {
-                    if (it is String) {
-                        CodeBlock.of("%S", it)
-                    } else {
-                        CodeBlock.of("%L", it)
-                    }
-                }
-                .joinToString(", ", "(", ")"))
+            val parameters = CodeBlock.of("(%L)", constraint.factory.createArguments())
 
 
             val createCodeBlock = CodeBlock.builder()
@@ -277,15 +269,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
                 val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
                 val constraintType = constraint.factory.validator().asKSType(resolver)
 
-                val parameters = CodeBlock.of(constraint.factory.parameters.values.asSequence()
-                    .map {
-                        if (it is String) {
-                            CodeBlock.of("%S", it)
-                        } else {
-                            CodeBlock.of("%L", it)
-                        }
-                    }
-                    .joinToString(", ", "(", ")"))
+                val parameters = CodeBlock.of("(%L)", constraint.factory.createArguments())
 
                 val createCodeBlock = CodeBlock.builder()
                     .add("%N.create", constraintFactory)

@@ -15,6 +15,7 @@ import ru.tinkoff.kora.json.ksp.findJsonField
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValueNoDefault
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.isAnnotationPresent
+import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponentParameter
 import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponents
 import ru.tinkoff.kora.ksp.common.exception.ProcessingErrorException
 import ru.tinkoff.kora.ksp.common.getNameConverter
@@ -52,6 +53,7 @@ class WriterTypeMetaParser(resolver: Resolver) {
         return if (jsonClassDeclaration.isJavaRecord()) {
             jsonClassDeclaration.recordComponents()
                 .filter { p -> !p.isAnnotationPresent(JsonTypes.jsonSkipAnnotation) }
+                .filter { p -> jsonClassDeclaration.recordComponentParameter(p)?.isAnnotationPresent(JsonTypes.jsonSkipAnnotation) != true }
                 .toList()
         } else {
             jsonClassDeclaration.getAllProperties()

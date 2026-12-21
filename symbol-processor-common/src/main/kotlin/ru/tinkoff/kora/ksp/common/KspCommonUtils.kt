@@ -227,7 +227,9 @@ fun KSAnnotated.parseMappingData(): MappersData {
         val mappers = mappings.map { it.findValue<KSType>("value")!! }
         return MappersData(mappers, tags)
     }
-    val mappers = parseAnnotationClassValue(this, Mapping::class.qualifiedName!!)
+    val mappers = this.findAnnotations(CommonClassNames.mapping)
+        .map { it.findValue<KSType>("value")!! }
+        .toList()
     return MappersData(mappers, tags)
 }
 

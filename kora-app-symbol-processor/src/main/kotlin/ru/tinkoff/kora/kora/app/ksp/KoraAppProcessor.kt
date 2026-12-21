@@ -1,6 +1,7 @@
 package ru.tinkoff.kora.kora.app.ksp
 
 import com.google.devtools.ksp.getAllSuperTypes
+import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.Resolver
@@ -45,23 +46,31 @@ class KoraAppProcessor(
     }
 
     private val processedDeclarations = hashMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
+    private val processedDeclarationRounds = hashMapOf<String, Int>()
+    private val koraApps = linkedSetOf<String>()
 
     private val codeGenerator = environment.codeGenerator
-    private val annotatedModules = mutableListOf<KSClassDeclaration>()
-    private val components = mutableSetOf<KSClassDeclaration>()
+    private val annotatedModules = linkedSetOf<String>()
+    private val components = linkedSetOf<String>()
 
     private var ctx: ProcessingContext? = null
     private var hasDeferred = false
+    private var round = 0
 
     override fun finish() {
         if (hasDeferred) {
-            for (entry in processedDeclarations.values) {
-                kspLogger.warn("Kora app wasn't processed because some symbols are not valid", entry.first)
+            for (key in koraApps) {
+                kspLogger.warn("Kora app wasn't processed because some symbols are not valid", ctx?.resolver?.getClassDeclarationByName(key))
             }
             return
         }
         for (element in processedDeclarations.entries) {
-            val (declaration, processingResult) = element.value
+            val (declaration, processingResult) = if (processedDeclarationRounds[element.key] == round) {
+                element.value
+            } else {
+                val actualDeclaration = ctx!!.resolver.getClassDeclarationByName(element.key)!!
+                actualDeclaration to this.process(ctx!!.resolver, actualDeclaration)
+            }
             when (processingResult) {
                 is ProcessingState.Failed -> {
                     processingResult.exception.printError(kspLogger)
@@ -107,11 +116,8 @@ class KoraAppProcessor(
 
     override fun processRound(resolver: Resolver): List<KSAnnotated> {
         val deferred = mutableListOf<KSAnnotated>()
-        if (ctx == null) {
-            ctx = ProcessingContext(resolver, kspLogger, codeGenerator)
-        } else {
-            ctx!!.resolver = resolver
-        }
+        round++
+        ctx = ProcessingContext(resolver, kspLogger, codeGenerator)
         val oldModules = annotatedModules.size
         val oldComponents = components.size
 
@@ -128,27 +134,14 @@ class KoraAppProcessor(
             return deferred
         }
 
-        if (oldModules != annotatedModules.size || oldComponents != components.size) {
-            val newDeclarations = hashMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
-            for ((k, v) in processedDeclarations) {
-                val none = parseNone(resolver, v.first)
-                newDeclarations[k] = v.first to none
-            }
-            processedDeclarations.clear()
-            processedDeclarations.putAll(newDeclarations)
-        }
-        val results = linkedMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
-
+        val graphSourcesChanged = oldModules != annotatedModules.size || oldComponents != components.size
         val koraAppElements = resolver.getSymbolsWithAnnotation(CommonClassNames.koraApp.canonicalName).toList()
 
         for (declaration in koraAppElements) {
             if (declaration is KSClassDeclaration && declaration.classKind == ClassKind.INTERFACE) {
                 if (declaration.validateModule()) {
                     kspLogger.info("@KoraApp found: ${declaration.qualifiedName!!.asString()}", declaration)
-                    val key = declaration.qualifiedName!!.asString()
-                    processedDeclarations.computeIfAbsent(key) {
-                        declaration to parseNone(resolver, declaration)
-                    }
+                    koraApps.add(declaration.qualifiedName!!.asString())
                 } else {
                     deferred.add(declaration)
                 }
@@ -157,42 +150,35 @@ class KoraAppProcessor(
             }
         }
 
-        for (annotatedClass in processedDeclarations.entries) {
-            var (declaration, processingResult) = annotatedClass.value
-            val actualKey = annotatedClass.key
-            try {
-                if (processingResult is ProcessingState.Ok) {
-                    continue
-                }
-                if (processingResult is ProcessingState.Failed) {
-                    processingResult = parseNone(resolver, declaration)
-                }
-                if (processingResult is ProcessingState.None) {
-                    processingResult = this.processNone(processingResult)
-                }
-                if (processingResult is ProcessingState.NewRoundRequired) {
-                    processingResult = processingResult.processing
-                }
-                if (processingResult !is ProcessingState.Processing) {
-                    results[actualKey] = declaration to processingResult
-                } else {
-                    val result = this.processProcessing(processingResult)
-                    results[actualKey] = declaration to result
-                }
-            } catch (e: NewRoundException) {
-                results[actualKey] = declaration to ProcessingState.NewRoundRequired(
-                    e.source,
-                    e.type,
-                    e.tag,
-                    e.resolving
-                )
-            } catch (e: ProcessingErrorException) {
-                results[actualKey] = declaration to ProcessingState.Failed(e, processingResult.stack())
+        val results = linkedMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
+        for (key in koraApps) {
+            if (processedDeclarations[key]?.second is ProcessingState.Ok && !graphSourcesChanged) {
+                continue
             }
+            val declaration = resolver.getClassDeclarationByName(key)!!
+            results[key] = declaration to this.process(resolver, declaration)
+            processedDeclarationRounds[key] = round
         }
         processedDeclarations.putAll(results)
         hasDeferred = deferred.isNotEmpty()
         return deferred
+    }
+
+    private fun process(resolver: Resolver, declaration: KSClassDeclaration): ProcessingState {
+        var processingResult = parseNone(resolver, declaration)
+        try {
+            if (processingResult is ProcessingState.None) {
+                processingResult = this.processNone(processingResult)
+            }
+            if (processingResult is ProcessingState.Processing) {
+                processingResult = this.processProcessing(processingResult)
+            }
+            return processingResult
+        } catch (e: NewRoundException) {
+            return ProcessingState.NewRoundRequired(e.source, e.type, e.tag, e.resolving)
+        } catch (e: ProcessingErrorException) {
+            return ProcessingState.Failed(e, processingResult.stack())
+        }
     }
 
     private fun processProcessing(processing: ProcessingState.Processing): ProcessingState {
@@ -227,7 +213,7 @@ class KoraAppProcessor(
 
             val allInterfaces = declaration.getAllSuperTypes().toList()
             val submodules = findKoraSubmoduleModules(resolver, allInterfaces, declaration)
-            val allModules = (submodules + annotatedModules)
+            val allModules = (submodules + annotatedModules.map { resolver.getClassDeclarationByName(it)!! })
                 .flatMap { it.getAllSuperTypes().map { it.declaration as KSClassDeclaration } + it }
                 .filter { it.qualifiedName?.asString() != "kotlin.Any" }
                 .toSet()
@@ -248,7 +234,7 @@ class KoraAppProcessor(
             }
             val allComponents = ArrayList<ComponentDeclaration>(annotatedModuleComponents.size + mixedInComponents.size + 200)
             for (componentClass in components) {
-                allComponents.add(ComponentDeclaration.fromAnnotated(ctx!!, componentClass))
+                allComponents.add(ComponentDeclaration.fromAnnotated(ctx!!, resolver.getClassDeclarationByName(componentClass)!!))
             }
             allComponents.addAll(mixedInComponents.asSequence().map { ComponentDeclaration.fromModule(ctx!!, rootModule, it) })
             allComponents.addAll(annotatedModuleComponents)
@@ -309,7 +295,7 @@ class KoraAppProcessor(
         for (module in moduleOfSymbols) {
             if (module is KSClassDeclaration && module.classKind == ClassKind.INTERFACE) {
                 if (module.validateModule()) {
-                    annotatedModules.add(module)
+                    annotatedModules.add(module.qualifiedName!!.asString())
                 } else {
                     deferred.add(module)
                 }
@@ -326,7 +312,7 @@ class KoraAppProcessor(
             if (componentSymbol is KSClassDeclaration && componentSymbol.classKind == ClassKind.CLASS && !componentSymbol.modifiers.contains(Modifier.ABSTRACT)) {
                 if (!hasAopAnnotations(componentSymbol)) {
                     if (componentSymbol.validateComponent()) {
-                        components.add(componentSymbol)
+                        components.add(componentSymbol.qualifiedName!!.asString())
                     } else {
                         deferred.add(componentSymbol)
                     }

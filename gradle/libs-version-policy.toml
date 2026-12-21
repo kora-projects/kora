@@ -16,16 +16,20 @@
 # The first comment line of a block is the reason the vulnerability report shows for every key of the block.
 
 # Kotlin 1.9 line: newer Kotlin-built artifacts leak Kotlin 2 stdlib and metadata into user builds.
-kotlin-stdlib = "patch" # Kotlin 1.9 line, also the Kotlin Gradle plugin version
-ksp = "patch"
+kotlin-stdlib = "patch" # Kotlin 1.9 line
+ksp = "patch" # KSP1 API the symbol processors compile against
 kotlin-coroutines = "patch"
 kotlinpoet = "minor"
-kotlin-testing = "minor"
-konvert = "minor"
 mockk = "patch"
 mockito-kotlin = "minor"
 grpc-kotlin = "patch"
 okio = "patch"
+
+# Kotlin 2.4 compilers reject -language-version 1.9, which published Kotlin modules are compiled with.
+kotlin-plugin = "patch"
+
+# Test-only: Konvert supports KSP2 since 4.4.0, and 4.5.2+ is built with Kotlin 2.4 while the test runtime is on Kotlin 2.3.
+konvert = "patch"
 
 # Jackson 2.20+ pulls Kotlin 2 through jackson-module-kotlin.
 jackson = "patch"

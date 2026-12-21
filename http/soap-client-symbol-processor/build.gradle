@@ -35,7 +35,6 @@ dependencies {
     testImplementation testFixtures(project(':annotation-processor-common'))
     testImplementation testFixtures(project(':symbol-processor-common'))
 
-    testImplementation libs.kotlin.compile.testing
     testImplementation libs.javax.xml.bind.api
     testImplementation libs.sun.jaxb.impl
     testImplementation libs.javax.jws.api

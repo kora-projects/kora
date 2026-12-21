@@ -24,7 +24,15 @@ object JavaUtils {
         // KSP can't see any of java record fields or even constructors for some reason
         return this.getAllFunctions()
             .filter { it.parameters.isEmpty() }
-            .filter { it.modifiers.contains(Modifier.PUBLIC) }
+            .filter { !it.modifiers.contains(Modifier.PRIVATE) }
             .filter { constructorParameters.contains(it.simpleName.asString()) }
+    }
+
+    fun KSClassDeclaration.recordComponentParameter(accessor: KSFunctionDeclaration): KSValueParameter? {
+        require(isRecord())
+        return this.getAllFunctions()
+            .filter { it.isConstructor() }
+            .flatMap { it.parameters }
+            .firstOrNull { it.name?.asString() == accessor.simpleName.asString() }
     }
 }
