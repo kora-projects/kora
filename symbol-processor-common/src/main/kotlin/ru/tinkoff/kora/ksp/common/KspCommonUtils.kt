@@ -26,11 +26,13 @@ object KspCommonUtils {
         val annotations = this.findAnnotations(annotationName)
         val containeredAnnotations = this.findAnnotations(containerName)
             .flatMap { it.arguments.asSequence().filter { it.name?.asString() == "value" } }
-            .flatMap { it.value as ArrayList<*> }
+            .flatMap { it.value as List<*> }
             .map { it as KSAnnotation }
 
         return sequenceOf(annotations, containeredAnnotations).flatten().toList()
     }
+
+    private val TYPE_ANNOTATION = Regex("""\[@[^]]*]\s*""")
 
     fun KSType.fixPlatformType(resolver: Resolver): KSType {
         val type = if (this.nullability == Nullability.PLATFORM) {
@@ -38,7 +40,7 @@ object KspCommonUtils {
         } else {
             this
         }
-        val fixMutability = type.toString().startsWith("(Mutable")
+        val fixMutability = TYPE_ANNOTATION.replace(type.toString(), "").startsWith("(Mutable")
         if (this.arguments.isEmpty()) {
             if (fixMutability) {
                 return type.immutableDeclaration(resolver).asType(listOf())
@@ -49,7 +51,11 @@ object KspCommonUtils {
         var changed = false
         val args = ArrayList<KSTypeArgument>(this.arguments.size)
         for (arg in this.arguments) {
-            val argType = arg.type!!.resolve()
+            val argType = arg.type?.resolve()
+            if (argType == null) {
+                args.add(arg)
+                continue
+            }
             val newArgType = argType.fixPlatformType(resolver)
             if (newArgType !== argType) {
                 changed = true
@@ -71,7 +77,7 @@ object KspCommonUtils {
             }
         } else {
             if (fixMutability) {
-                return type.immutableDeclaration(resolver).asType(listOf())
+                return type.immutableDeclaration(resolver).asType(args)
             } else {
                 return type
             }
@@ -257,6 +263,12 @@ fun <T> KSAnnotated.visitFunctionArgument(visitor: (KSValueParameter) -> T) = th
     }
 }, null)
 
+fun KSType?.singleArgumentMethodResultMayBeNull(methodName: String): Boolean {
+    val declaration = this?.declaration as? KSClassDeclaration ?: return true
+    val method = declaration.getAllFunctions().firstOrNull { it.simpleName.asString() == methodName && it.parameters.size == 1 } ?: return true
+    return method.returnType?.resolve()?.nullability != Nullability.NOT_NULL
+}
+
 fun parseAnnotationClassValue(target: KSAnnotated, annotationName: String): List<KSType> {
     val annotation = target.annotations.firstOrNull { it.annotationType.resolve().declaration.qualifiedName!!.asString() == annotationName }
     val arguments = annotation?.arguments ?: listOf()
@@ -266,7 +278,7 @@ fun parseAnnotationClassValue(target: KSAnnotated, annotationName: String): List
             if (it.value is KSType) {
                 sequenceOf(it.value as KSType)
             } else {
-                (it.value as ArrayList<*>).asSequence().map { it as KSType }
+                (it.value as List<*>).asSequence().map { it as KSType }
             }
         }
         .flatten()

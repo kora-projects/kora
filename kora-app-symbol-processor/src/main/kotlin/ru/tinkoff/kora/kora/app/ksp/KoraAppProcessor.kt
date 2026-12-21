@@ -23,6 +23,7 @@ import ru.tinkoff.kora.kora.app.ksp.declaration.ComponentDeclaration
 import ru.tinkoff.kora.kora.app.ksp.declaration.ComponentDeclarations
 import ru.tinkoff.kora.kora.app.ksp.declaration.ModuleDeclaration
 import ru.tinkoff.kora.kora.app.ksp.exception.NewRoundException
+import ru.tinkoff.kora.kora.app.ksp.extension.Extensions
 import ru.tinkoff.kora.kora.app.ksp.exception.UnresolvedDependencyException
 import ru.tinkoff.kora.kora.app.ksp.interceptor.ComponentInterceptors
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
@@ -46,31 +47,31 @@ class KoraAppProcessor(
     }
 
     private val processedDeclarations = hashMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
-    private val processedDeclarationRounds = hashMapOf<String, Int>()
     private val koraApps = linkedSetOf<String>()
+    private val preparedFiles = hashMapOf<String, List<FileSpec>>()
 
     private val codeGenerator = environment.codeGenerator
     private val annotatedModules = linkedSetOf<String>()
     private val components = linkedSetOf<String>()
+    private val ksp2 = environment.kspVersion.major >= 2
+    private val extensionFactories by lazy { Extensions.factories(ProcessingContext::class.java.classLoader) }
 
     private var ctx: ProcessingContext? = null
     private var hasDeferred = false
-    private var round = 0
 
     override fun finish() {
         if (hasDeferred) {
+            val resolver = ctx?.resolver
+            if (koraApps.isEmpty()) {
+                kspLogger.warn("Kora app wasn't processed because some symbols are not valid")
+            }
             for (key in koraApps) {
-                kspLogger.warn("Kora app wasn't processed because some symbols are not valid", ctx?.resolver?.getClassDeclarationByName(key))
+                kspLogger.warn("Kora app wasn't processed because some symbols are not valid", resolver?.getClassDeclarationByName(key))
             }
             return
         }
         for (element in processedDeclarations.entries) {
-            val (declaration, processingResult) = if (processedDeclarationRounds[element.key] == round) {
-                element.value
-            } else {
-                val actualDeclaration = ctx!!.resolver.getClassDeclarationByName(element.key)!!
-                actualDeclaration to this.process(ctx!!.resolver, actualDeclaration)
-            }
+            val (declaration, processingResult) = element.value
             when (processingResult) {
                 is ProcessingState.Failed -> {
                     processingResult.exception.printError(kspLogger)
@@ -107,7 +108,13 @@ class KoraAppProcessor(
                     throw RuntimeException(message)
                 }
 
-                is ProcessingState.Ok -> this.write(declaration, processingResult.allModules, processingResult.components)
+                is ProcessingState.Ok -> {
+                    val files = preparedFiles[element.key] ?: this.prepareFiles(declaration, processingResult.allModules, processingResult.components)
+                    for (file in files) {
+                        file.writeTo(codeGenerator = codeGenerator, Dependencies.ALL_FILES)
+                    }
+                }
+
                 is ProcessingState.None -> throw IllegalStateException()
                 is ProcessingState.Processing -> throw IllegalStateException()
             }
@@ -116,8 +123,11 @@ class KoraAppProcessor(
 
     override fun processRound(resolver: Resolver): List<KSAnnotated> {
         val deferred = mutableListOf<KSAnnotated>()
-        round++
-        ctx = ProcessingContext(resolver, kspLogger, codeGenerator)
+        if (ksp2 || ctx == null) {
+            ctx = ProcessingContext(resolver, kspLogger, codeGenerator, extensionFactories)
+        } else {
+            ctx!!.resolver = resolver
+        }
         val oldModules = annotatedModules.size
         val oldComponents = components.size
 
@@ -126,22 +136,33 @@ class KoraAppProcessor(
             this.processComponents(resolver).let { deferred.addAll(it) }
         } catch (e: ProcessingErrorException) {
             e.printError(kspLogger)
+            hasDeferred = true
             return deferred
         }
 
         if (deferred.isNotEmpty()) {
             deferred.addAll(resolver.getSymbolsWithAnnotation(CommonClassNames.koraApp.canonicalName))
+            hasDeferred = true
             return deferred
         }
 
         val graphSourcesChanged = oldModules != annotatedModules.size || oldComponents != components.size
-        val koraAppElements = resolver.getSymbolsWithAnnotation(CommonClassNames.koraApp.canonicalName).toList()
+        if (graphSourcesChanged && !ksp2) {
+            for ((k, v) in processedDeclarations.entries.toList()) {
+                processedDeclarations[k] = v.first to parseNone(resolver, v.first)
+            }
+        }
 
+        val koraAppElements = resolver.getSymbolsWithAnnotation(CommonClassNames.koraApp.canonicalName).toList()
         for (declaration in koraAppElements) {
             if (declaration is KSClassDeclaration && declaration.classKind == ClassKind.INTERFACE) {
                 if (declaration.validateModule()) {
                     kspLogger.info("@KoraApp found: ${declaration.qualifiedName!!.asString()}", declaration)
-                    koraApps.add(declaration.qualifiedName!!.asString())
+                    val key = declaration.qualifiedName!!.asString()
+                    koraApps.add(key)
+                    if (!ksp2) {
+                        processedDeclarations.computeIfAbsent(key) { declaration to parseNone(resolver, declaration) }
+                    }
                 } else {
                     deferred.add(declaration)
                 }
@@ -150,18 +171,60 @@ class KoraAppProcessor(
             }
         }
 
+        if (ksp2) {
+            this.processRoundRebuilding(resolver, graphSourcesChanged)
+        } else {
+            this.processRoundResuming(resolver)
+        }
+        hasDeferred = deferred.isNotEmpty()
+        return deferred
+    }
+
+    private fun processRoundResuming(resolver: Resolver) {
         val results = linkedMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
+        for ((key, value) in processedDeclarations) {
+            var (declaration, processingResult) = value
+            try {
+                if (processingResult is ProcessingState.Ok) {
+                    continue
+                }
+                if (processingResult is ProcessingState.Failed) {
+                    processingResult = parseNone(resolver, declaration)
+                }
+                if (processingResult is ProcessingState.None) {
+                    processingResult = this.processNone(processingResult)
+                }
+                if (processingResult is ProcessingState.NewRoundRequired) {
+                    processingResult = processingResult.processing
+                }
+                if (processingResult !is ProcessingState.Processing) {
+                    results[key] = declaration to processingResult
+                } else {
+                    results[key] = declaration to this.processProcessing(processingResult)
+                }
+            } catch (e: NewRoundException) {
+                results[key] = declaration to ProcessingState.NewRoundRequired(e.source, e.type, e.tag, e.resolving)
+            } catch (e: ProcessingErrorException) {
+                results[key] = declaration to ProcessingState.Failed(e, processingResult.stack())
+            }
+        }
+        processedDeclarations.putAll(results)
+    }
+
+    private fun processRoundRebuilding(resolver: Resolver, graphSourcesChanged: Boolean) {
         for (key in koraApps) {
             if (processedDeclarations[key]?.second is ProcessingState.Ok && !graphSourcesChanged) {
                 continue
             }
             val declaration = resolver.getClassDeclarationByName(key)!!
-            results[key] = declaration to this.process(resolver, declaration)
-            processedDeclarationRounds[key] = round
+            val processingResult = this.process(resolver, declaration)
+            processedDeclarations[key] = declaration to processingResult
+            if (processingResult is ProcessingState.Ok) {
+                preparedFiles[key] = this.prepareFiles(declaration, processingResult.allModules, processingResult.components)
+            } else {
+                preparedFiles.remove(key)
+            }
         }
-        processedDeclarations.putAll(results)
-        hasDeferred = deferred.isNotEmpty()
-        return deferred
     }
 
     private fun process(resolver: Resolver, declaration: KSClassDeclaration): ProcessingState {
@@ -323,13 +386,12 @@ class KoraAppProcessor(
     }
 
 
-    private fun write(declaration: KSClassDeclaration, allModules: List<KSClassDeclaration>, components: ResolvedComponents) {
+    private fun prepareFiles(declaration: KSClassDeclaration, allModules: List<KSClassDeclaration>, components: ResolvedComponents): List<FileSpec> {
         val interceptors: ComponentInterceptors = ComponentInterceptors.parseInterceptors(ctx!!, components.components())
         kspLogger.logging("Found interceptors: $interceptors")
         val applicationImplFile = this.generateImpl(declaration, allModules)
         val applicationGraphFile = this.generateApplicationGraph(declaration, allModules, components, interceptors)
-        applicationImplFile.writeTo(codeGenerator = codeGenerator, Dependencies.ALL_FILES)
-        applicationGraphFile.writeTo(codeGenerator = codeGenerator, Dependencies.ALL_FILES)
+        return listOf(applicationImplFile, applicationGraphFile)
     }
 
     private fun generateImpl(declaration: KSClassDeclaration, modules: List<KSClassDeclaration>): FileSpec {

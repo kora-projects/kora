@@ -26,6 +26,7 @@ class InvalidTypeTest : AbstractSymbolProcessorTest() {
 
         assertThat(compileResult.isFailed()).isTrue
         assertThat(compileResult.messages).anyMatch { it.endsWith("TestApp.kt:13:33: error: ${unresolvedReference("some")}") }
+        assertThat(compileResult.messages).anyMatch { it.contains("Kora app wasn't processed because some symbols are not valid") }
     }
 
     @Test
@@ -43,5 +44,6 @@ class InvalidTypeTest : AbstractSymbolProcessorTest() {
 
         assertThat(compileResult.isFailed()).isTrue
         assertThat(compileResult.messages).anyMatch { it.endsWith("TestApp.kt:12:26: error: ${unresolvedReference("some")}") }
+        assertThat(compileResult.messages).anyMatch { it.contains("Kora app wasn't processed because some symbols are not valid") }
     }
 }

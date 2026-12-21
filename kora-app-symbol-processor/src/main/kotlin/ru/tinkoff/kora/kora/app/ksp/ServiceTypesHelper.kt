@@ -69,7 +69,7 @@ class ServiceTypesHelper(val resolver: Resolver) {
     }
 
     fun isInterceptable(interceptedType: KSType, targetType: KSType): Boolean {
-        if (targetType == interceptedType.makeNotNullable()) {
+        if (targetType.makeNotNullable() == interceptedType.makeNotNullable()) {
             return true
         } else if (interceptedType.isAssignableFrom(targetType)) {
             val aopProxyAnnotation = targetType.declaration.findAnnotation(CommonClassNames.aopProxy)

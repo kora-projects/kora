@@ -60,7 +60,9 @@ object ComponentTemplateHelper {
                 return false
             }
             for ((templateArg, requiredArg) in template.arguments.zip(required.arguments)) {
-                if (!fillMap(templateArg.type!!.resolve(), requiredArg.type!!.resolve())) {
+                val templateArgType = templateArg.type?.resolve() ?: return false
+                val requiredArgType = requiredArg.type?.resolve() ?: return false
+                if (!fillMap(templateArgType, requiredArgType)) {
                     return false
                 }
             }
@@ -88,7 +90,8 @@ object ComponentTemplateHelper {
     private fun initMap(map: MutableMap<TypeParameterWrapper, KSType>, type: KSType) {
         val declaration = type.declaration
         for ((typeArg, typeArgType) in declaration.typeParameters.zip(type.arguments)) {
-            map[TypeParameterWrapper(typeArg)] = typeArgType.type!!.resolve()
+            val resolved = typeArgType.type?.resolve() ?: continue
+            map[TypeParameterWrapper(typeArg)] = resolved
         }
         if (declaration is KSClassDeclaration) {
             for (parent in declaration.superTypes) {
@@ -170,7 +173,7 @@ object ComponentTemplateHelper {
     private fun KSTypeArgument.hasGenericVariable(): Boolean {
         val type = this.type
         if (type == null) {
-            return true
+            return false
         }
         val resolvedType = type.resolve()
         if (resolvedType.declaration is KSTypeParameter) {

@@ -9,8 +9,15 @@ import java.util.*
 data class Extensions(val extensions: List<KoraExtension>) {
     companion object {
         fun load(classLoader: ClassLoader, resolver: Resolver, kspLogger: KSPLogger, codeGenerator: CodeGenerator): Extensions {
-            val serviceLoader = ServiceLoader.load(ExtensionFactory::class.java, classLoader)
-            return Extensions(serviceLoader.mapNotNull { it.create(resolver, kspLogger, codeGenerator) })
+            return create(factories(classLoader), resolver, kspLogger, codeGenerator)
+        }
+
+        fun factories(classLoader: ClassLoader): List<ExtensionFactory> {
+            return ServiceLoader.load(ExtensionFactory::class.java, classLoader).toList()
+        }
+
+        fun create(factories: List<ExtensionFactory>, resolver: Resolver, kspLogger: KSPLogger, codeGenerator: CodeGenerator): Extensions {
+            return Extensions(factories.mapNotNull { it.create(resolver, kspLogger, codeGenerator) })
         }
     }
 
