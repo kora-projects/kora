@@ -20,7 +20,7 @@ class Ksp1SymbolProcessingHarness : SymbolProcessingHarness {
 
     override fun symbolProcess(request: SymbolProcessingHarness.Request): SymbolProcessingHarness.Outcome {
         val args = arguments(request.srcFiles + request.javaSrcFiles, request.classpath, request.output("destination"))
-        val pluginClasspaths = request.classpath.filter { it.contains("symbol-processing") }
+        val pluginClasspaths = request.classpath.filter { KSP1_PLUGIN_JAR.matches(File(it).name) }
         require(pluginClasspaths.isNotEmpty()) { "KSP1 symbol-processing plugin is not on the test classpath" }
         args.pluginClasspaths = pluginClasspaths.toTypedArray()
         val apClasspath = processorServices(request)
@@ -83,5 +83,9 @@ class Ksp1SymbolProcessingHarness : SymbolProcessingHarness {
             return ExitCode.COMPILATION_ERROR to messages
         }
         return code to messages
+    }
+
+    private companion object {
+        val KSP1_PLUGIN_JAR = Regex("symbol-processing-\\d[^/]*\\.jar")
     }
 }
