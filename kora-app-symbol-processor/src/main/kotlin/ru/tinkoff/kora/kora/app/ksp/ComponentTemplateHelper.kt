@@ -124,12 +124,15 @@ object ComponentTemplateHelper {
         var changed = false
         val newArguments = ArrayList<KSTypeArgument>(t.arguments.size)
         for (argument in t.arguments) {
-            val ta = replace(resolver, argument.type!!.resolve(), map)
-            if (ta !== argument) {
-                changed = true
+            val argumentType = argument.type
+            if (argumentType == null) {
+                newArguments.add(argument)
+                continue
             }
-            if (ta == null) {
-                return null
+            val resolvedArgument = argumentType.resolve()
+            val ta = replace(resolver, resolvedArgument, map) ?: return null
+            if (ta !== resolvedArgument) {
+                changed = true
             }
             newArguments.add(resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(ta), argument.variance))
         }
