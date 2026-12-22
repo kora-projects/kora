@@ -303,9 +303,23 @@ fun KSType?.singleArgumentMethodResultMayBeNull(methodName: String, argumentType
     } ?: return true
     return when (method.asMemberOf(type).returnType?.nullability) {
         Nullability.NOT_NULL -> false
-        Nullability.PLATFORM -> method.findAnnotation(CommonClassNames.nonnull) == null
+        Nullability.PLATFORM -> method.platformResultMayBeNull()
         else -> true
     }
+}
+
+private fun KSFunctionDeclaration.platformResultMayBeNull(): Boolean {
+    var current: KSDeclaration? = this
+    while (current is KSFunctionDeclaration) {
+        if (current.findAnnotation(CommonClassNames.nullable) != null) {
+            return true
+        }
+        if (current.findAnnotation(CommonClassNames.nonnull) != null) {
+            return false
+        }
+        current = current.findOverridee()
+    }
+    return true
 }
 
 fun parseAnnotationClassValue(target: KSAnnotated, annotationName: String): List<KSType> {

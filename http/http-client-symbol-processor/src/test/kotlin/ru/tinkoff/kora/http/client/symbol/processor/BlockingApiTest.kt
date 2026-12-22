@@ -233,6 +233,25 @@ class BlockingApiTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testBlockingJavaInheritedNonnullMapper() {
+        allWarningsAsErrors = true
+        compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @Mapping(ru.tinkoff.kora.http.client.symbol.processor.fixture.JavaInheritedNonnullResponseMapper::class)
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent()
+        )
+
+        reset(httpClient)
+        onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }
+        Assertions.assertThat(client.invoke<String>("request")).isEqualTo("java-inherited-mapper")
+    }
+
+    @Test
     fun testBlockingJavaNonnullMapper() {
         allWarningsAsErrors = true
         compile(
