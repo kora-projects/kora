@@ -84,7 +84,10 @@ object ValidUtils {
             return constructorParameters.mapNotNull { it.name?.asString() }
         }
 
-        val properties = getDeclaredProperties().map { it.simpleName.asString() }.toList()
+        val properties = getDeclaredProperties()
+            .filter { !it.modifiers.contains(Modifier.JAVA_STATIC) }
+            .map { it.simpleName.asString() }
+            .toList()
         if (properties.isNotEmpty()) {
             return properties
         }
