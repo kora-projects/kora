@@ -6,7 +6,22 @@ import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 
 class JsonFieldTest : AbstractJsonSymbolProcessorTest() {
-    private fun customReader() = if (readerClass("TestClass").constructors[0].parameterCount == 0) reader("TestClass") else reader("TestClass", new("TestReader"))
+    private fun customReader(): ru.tinkoff.kora.json.common.JsonReader<Any?> {
+        Assertions.assertThat(readerClass("TestClass").constructors).singleElement().matches { it.parameterCount == 0 }
+        return reader("TestClass")
+    }
+
+    @Test
+    fun testReaderCompilesWithoutWarnings() {
+        allWarningsAsErrors = true
+        compile("""
+            @Json
+            data class TestClass(val stringField: String, val intField: Int, val nullableField: String?)
+        """.trimIndent())
+
+        val o = reader("TestClass").read("""{"stringField":"test","intField":1,"nullableField":null}""")
+        Assertions.assertThat(o).isEqualTo(new("TestClass", "test", 1, null))
+    }
 
     @Test
     fun testCustomNullableReaderOnNonNullField() {

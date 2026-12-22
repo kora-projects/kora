@@ -34,6 +34,7 @@ abstract class AbstractSymbolProcessorTest {
 
     protected lateinit var testInfo: TestInfo
     protected lateinit var compileResult: CompileResult
+    protected var allWarningsAsErrors = false
 
     @BeforeEach
     fun beforeEach(testInfo: TestInfo) {
@@ -163,6 +164,7 @@ abstract class AbstractSymbolProcessorTest {
             listOf(),
             processorOptions.toKspOptions(),
             KotlinTestCompiler.koraProcessorProviders(),
+            allWarningsAsErrors,
         )
         val classLoader = if (result.exitCode == ExitCode.OK) result.classLoader() else Thread.currentThread().contextClassLoader
         if (result.exitCode == ExitCode.OK) {

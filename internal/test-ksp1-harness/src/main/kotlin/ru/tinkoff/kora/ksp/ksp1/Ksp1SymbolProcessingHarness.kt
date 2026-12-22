@@ -40,8 +40,10 @@ class Ksp1SymbolProcessingHarness : SymbolProcessingHarness {
         return SymbolProcessingHarness.Outcome(code == ExitCode.OK, messages)
     }
 
-    override fun compile(files: List<Path>, classpath: List<String>, destination: Path): Pair<ExitCode, List<String>> {
-        return exec(arguments(files, classpath, destination))
+    override fun compile(files: List<Path>, classpath: List<String>, destination: Path, allWarningsAsErrors: Boolean): Pair<ExitCode, List<String>> {
+        val args = arguments(files, classpath, destination)
+        args.allWarningsAsErrors = allWarningsAsErrors
+        return exec(args)
     }
 
     private fun arguments(files: List<Path>, classpath: List<String>, destination: Path): K2JVMCompilerArguments {

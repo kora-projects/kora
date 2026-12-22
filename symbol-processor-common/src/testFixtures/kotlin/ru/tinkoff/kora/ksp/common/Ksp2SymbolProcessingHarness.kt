@@ -49,7 +49,7 @@ class Ksp2SymbolProcessingHarness : SymbolProcessingHarness {
         return SymbolProcessingHarness.Outcome(exitCode == KotlinSymbolProcessing.ExitCode.OK && !logger.hasErrors, logger.messages)
     }
 
-    override fun compile(files: List<Path>, classpath: List<String>, destination: Path): Pair<ExitCode, List<String>> {
+    override fun compile(files: List<Path>, classpath: List<String>, destination: Path, allWarningsAsErrors: Boolean): Pair<ExitCode, List<String>> {
         val compiler = K2JVMCompiler()
         val args = compiler.createArguments()
         args.noReflect = true
@@ -65,6 +65,7 @@ class Ksp2SymbolProcessingHarness : SymbolProcessingHarness {
         args.jvmTarget = "17"
         args.jvmDefaultStable = "no-compatibility"
         args.nullabilityAnnotations = arrayOf("@jakarta.annotation:strict")
+        args.allWarningsAsErrors = allWarningsAsErrors
         args.jdkHome = System.getProperty("java.home")
         args.freeArgs = files.map { it.toString() }
         args.classpath = classpath.joinToString(File.pathSeparator)

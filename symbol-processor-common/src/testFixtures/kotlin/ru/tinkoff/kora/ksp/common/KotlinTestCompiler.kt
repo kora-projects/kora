@@ -43,11 +43,13 @@ object KotlinTestCompiler {
 
     fun koraProcessorProviders() = processorProviders { it.contains("symbol-processor") || it.contains("scheduling-ksp") || it.contains("konvert") }
 
+    @JvmOverloads
     fun symbolProcess(
         srcFiles: List<Path>,
         javaSrcFiles: List<Path>,
         processorOptions: Map<String, String>,
         processors: List<SymbolProcessorProvider>,
+        allWarningsAsErrors: Boolean = false,
     ): Result {
         val processing = process(srcFiles, javaSrcFiles, processorOptions, processors)
         if (processing.exitCode != ExitCode.OK) {
@@ -58,7 +60,7 @@ object KotlinTestCompiler {
                 .map { generatedSourcesDir.resolve(it.relativeTo(kotlinOutputDir)) }
                 .toList()
         }
-        val compilation = harness.compile(srcFiles + javaSrcFiles + generatedFiles, AbstractSymbolProcessorTest.classpath, destination)
+        val compilation = harness.compile(srcFiles + javaSrcFiles + generatedFiles, AbstractSymbolProcessorTest.classpath, destination, allWarningsAsErrors)
         return Result(compilation.first, processing.messages + compilation.second, destination)
     }
 

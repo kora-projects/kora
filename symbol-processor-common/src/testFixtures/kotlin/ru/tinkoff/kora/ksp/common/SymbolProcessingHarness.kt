@@ -23,5 +23,5 @@ interface SymbolProcessingHarness {
 
     fun symbolProcess(request: Request): Outcome
 
-    fun compile(files: List<Path>, classpath: List<String>, destination: Path): Pair<ExitCode, List<String>>
+    fun compile(files: List<Path>, classpath: List<String>, destination: Path, allWarningsAsErrors: Boolean): Pair<ExitCode, List<String>>
 }
