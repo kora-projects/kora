@@ -1,5 +1,6 @@
 package ru.tinkoff.kora.kora.app.ksp
 
+import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.Resolver
@@ -49,13 +50,10 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Symb
     override fun finish() {
         val resolver = lastResolver ?: return
         for (submodule in submodules) {
-            val declaration = resolver.classDeclaration(submodule) ?: continue
+            val declaration = resolver.getClassDeclarationByName(submodule) ?: continue
             generateSubmodule(resolver, declaration)
         }
     }
-
-    private fun Resolver.classDeclaration(qualifiedName: String): KSClassDeclaration? =
-        getClassDeclarationByName(getKSNameFromString(qualifiedName))
 
     private fun processModules(resolver: Resolver): List<KSAnnotated> {
         val deferred = mutableListOf<KSAnnotated>()
@@ -124,7 +122,7 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Symb
             .generated(KoraSubmoduleProcessor::class)
         var componentCounter = 0
         for (componentName in components) {
-            val component = resolver.classDeclaration(componentName) ?: continue
+            val component = resolver.getClassDeclarationByName(componentName) ?: continue
             val constructor = component.findSinglePublicConstructor()
             val mb = FunSpec.builder("_component" + componentCounter++)
                 .returns(component.toClassName())
@@ -156,7 +154,7 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Symb
             .generated(KoraAppProcessor::class)
 
         for ((moduleCounter, moduleClassName) in annotatedModules.withIndex()) {
-            val module = resolver.classDeclaration(moduleClassName) ?: continue
+            val module = resolver.getClassDeclarationByName(moduleClassName) ?: continue
             val moduleName = "_module$moduleCounter"
             val type = module.toClassName()
             companion.addProperty(PropertySpec.builder(moduleName, type).initializer("object : %T {}", type).build())

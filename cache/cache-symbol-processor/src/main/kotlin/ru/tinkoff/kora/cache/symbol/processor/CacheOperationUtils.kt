@@ -184,13 +184,12 @@ class CacheOperationUtils {
 
                     val fieldMapper = aspectContext.fieldFactory.constructorParam(mapper.mapper!!, tags)
                     cacheKey = CacheOperation.CacheKey(
-                        cacheKeyMirror,
                         CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", ")),
                         false
                     )
                 } else if (parameters.size == 1) {
                     val parameterNullable = method.parameters.firstOrNull { p -> p.name!!.asString() == parameters[0] }?.type?.resolve()?.isMarkedNullable ?: false
-                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(parameters[0]), parameterNullable)
+                    cacheKey = CacheOperation.CacheKey(CodeBlock.of(parameters[0]), parameterNullable)
                 } else if (type == CacheOperation.Type.EVICT_ALL) {
                     cacheKey = null
                 } else {
@@ -203,7 +202,6 @@ class CacheOperationUtils {
                     val keyConstructor = findKeyConstructor(cacheKeyDeclaration, parameterResult)
                     if (keyConstructor != null) {
                         cacheKey = CacheOperation.CacheKey(
-                            cacheKeyMirror,
                             CodeBlock.of("%T(%L)", cacheKeyMirror.toTypeName(), parameters.joinToString(", ")),
                             false
                         )
@@ -225,7 +223,6 @@ class CacheOperationUtils {
                         val mapperType = getKeyMapper(cacheKeyMirror, parameterResult)
                         val fieldMapper = aspectContext.fieldFactory.constructorParam(mapperType, listOf())
                         cacheKey = CacheOperation.CacheKey(
-                            cacheKeyMirror,
                             CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", ")),
                             false
                         )
@@ -238,7 +235,7 @@ class CacheOperationUtils {
                 }
 
                 allParameters.add(parameters)
-                cacheExecs.add(CacheOperation.CacheExecution(fieldCache, cacheImpl, superType, contractType, cacheKey))
+                cacheExecs.add(CacheOperation.CacheExecution(fieldCache, superType, contractType, cacheKey))
             }
 
             return CacheOperation(type, cacheExecs, origin)

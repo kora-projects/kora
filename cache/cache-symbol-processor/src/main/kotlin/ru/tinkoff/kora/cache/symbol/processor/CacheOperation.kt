@@ -1,8 +1,6 @@
 package ru.tinkoff.kora.cache.symbol.processor
 
 import com.google.devtools.ksp.KspExperimental
-import com.google.devtools.ksp.symbol.KSType
-import com.google.devtools.ksp.symbol.KSTypeArgument
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.squareup.kotlinpoet.CodeBlock
 
@@ -15,7 +13,6 @@ data class CacheOperation(
 
     data class CacheExecution(
         val field: String,
-        val type: KSType,
         val superType: KSTypeReference,
         val contract: Contract,
         val cacheKey: CacheKey?
@@ -27,7 +24,7 @@ data class CacheOperation(
         }
     }
 
-    data class CacheKey(val type: KSTypeArgument, val code: CodeBlock, val nullable: Boolean)
+    data class CacheKey(val code: CodeBlock, val nullable: Boolean)
 
     data class Origin(val className: String, val methodName: String) {
         override fun toString(): String = "[class=$className, method=$methodName]"
