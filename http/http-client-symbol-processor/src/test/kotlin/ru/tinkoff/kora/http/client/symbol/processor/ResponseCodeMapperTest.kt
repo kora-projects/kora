@@ -42,6 +42,27 @@ class ResponseCodeMapperTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testGenericResponseMapperOnNonNullResult() {
+        allWarningsAsErrors = true
+        val client = compile(
+            listOf<Any>(newGenerated("GenericMapper", "test-string-from-mapper")), """
+            @HttpClient
+            interface TestClient {
+              @ResponseCodeMapper(code = 200, mapper = GenericMapper::class)
+              @HttpRoute(method = "POST", path = "/test")
+              fun test(): String
+            }
+            """.trimIndent(), """
+            class GenericMapper<T>(private val value: T) : HttpClientResponseMapper<T> {
+              override fun apply(rs: HttpClientResponse): T = value
+            }
+            """.trimIndent()
+        )
+        onRequest("POST", "http://test-url:8080/test") { rs -> rs.withCode(200) }
+        assertThat(client.invoke<String>("test")).isEqualTo("test-string-from-mapper")
+    }
+
+    @Test
     fun testCodeMapperNoParams() {
         val client = compile(
             listOf<Any>(newGenerated("TestMapper")), """

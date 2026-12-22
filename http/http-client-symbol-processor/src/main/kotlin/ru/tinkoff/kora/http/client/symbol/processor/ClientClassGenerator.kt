@@ -556,9 +556,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     } else {
                         val responseMapperName = method.simpleName.asString() + codeMapper.code.toString() + "ResponseMapper"
                         if (codeMapper.assignable) {
-                            add("%L -> %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult, codeMapper.concreteMapper()))
+                            add("%L -> %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult, concreteMapper(codeMapper, methodData.returnType)))
                         } else {
-                            add("%L -> throw %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), true, codeMapper.concreteMapper()))
+                            add("%L -> throw %L", codeMapper.code, responseMapperCall(responseMapperName, method.isSuspend(), true, concreteMapper(codeMapper, methodData.returnType)))
                         }
                         b.add("\n")
                     }
@@ -573,9 +573,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 } else {
                     val defaultMapperName = method.simpleName.asString() + "DefaultResponseMapper"
                     if (defaultMapper!!.assignable) {
-                        add("else -> %L", responseMapperCall(defaultMapperName, method.isSuspend(), nonNullResult, defaultMapper!!.concreteMapper()))
+                        add("else -> %L", responseMapperCall(defaultMapperName, method.isSuspend(), nonNullResult, concreteMapper(defaultMapper!!, methodData.returnType)))
                     } else {
-                        add("else -> throw %L", responseMapperCall(defaultMapperName, method.isSuspend(), true, defaultMapper!!.concreteMapper()))
+                        add("else -> throw %L", responseMapperCall(defaultMapperName, method.isSuspend(), true, concreteMapper(defaultMapper!!, methodData.returnType)))
                     }
                     b.add("\n")
                 }
@@ -839,6 +839,16 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
             ResponseCodeMapperData(code, type, mapperType, isAssignable)
         }
+    }
+
+    private fun concreteMapper(codeMapper: ResponseCodeMapperData, returnType: KSType): KSType? {
+        val mapper = codeMapper.concreteMapper() ?: return null
+        val declaration = mapper.declaration as? KSClassDeclaration ?: return mapper
+        if (declaration.typeParameters.isEmpty()) {
+            return mapper
+        }
+        val typeArgument = resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(returnType.makeNotNullable()), Variance.INVARIANT)
+        return declaration.asType(declaration.typeParameters.map { typeArgument })
     }
 
     private fun responseMapperCall(mapperName: String, suspend: Boolean, nonNullResult: Boolean, concreteMapper: KSType?): CodeBlock {
