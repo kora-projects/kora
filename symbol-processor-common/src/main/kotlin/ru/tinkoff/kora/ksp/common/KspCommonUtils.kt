@@ -149,12 +149,39 @@ object KspCommonUtils {
 
     fun KSType.resolveToUnderlying(): KSType {
         var candidate = this
-        var declaration = candidate.declaration
-        while (declaration is KSTypeAlias) {
-            candidate = declaration.type.resolve()
-            declaration = candidate.declaration
+        while (true) {
+            val alias = candidate.declaration as? KSTypeAlias ?: return candidate
+            val expanded = alias.expand(candidate.arguments)
+            candidate = if (candidate.isMarkedNullable) expanded.makeNullable() else expanded
         }
-        return candidate
+    }
+
+    private fun KSTypeAlias.expand(usageArguments: List<KSTypeArgument>): KSType {
+        val underlying = type.resolve()
+        if (underlying.arguments.isEmpty()) {
+            return underlying
+        }
+        val aliasParameters = typeParameters.map { it.name.asString() }
+        val starArguments = underlying.starProjection().arguments
+        val arguments = underlying.arguments.mapIndexed { index, argument ->
+            val argumentType = argument.type?.resolve()
+            val parameterIndex = (argumentType?.declaration as? KSTypeParameter)?.let { aliasParameters.indexOf(it.name.asString()) } ?: -1
+            when {
+                argument.variance == Variance.STAR || argumentType == null -> argument
+                parameterIndex >= 0 -> usageArguments.getOrNull(parameterIndex)?.takeIf { it.variance != Variance.STAR && it.type != null } ?: starArguments[index]
+                argumentType.mentionsAnyOf(aliasParameters) -> starArguments[index]
+                else -> argument
+            }
+        }
+        return underlying.replace(arguments)
+    }
+
+    private fun KSType.mentionsAnyOf(typeParameterNames: List<String>): Boolean {
+        val declaration = this.declaration
+        if (declaration is KSTypeParameter && declaration.name.asString() in typeParameterNames) {
+            return true
+        }
+        return arguments.any { it.variance != Variance.STAR && it.type?.resolve()?.mentionsAnyOf(typeParameterNames) == true }
     }
 }
 
