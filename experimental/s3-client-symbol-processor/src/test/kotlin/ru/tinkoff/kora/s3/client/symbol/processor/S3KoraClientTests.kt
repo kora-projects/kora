@@ -20,6 +20,33 @@ class S3KoraClientTests : AbstractSymbolProcessorTest() {
             """.trimIndent()
     }
 
+    @Test
+    fun invalidClientIsReportedAndOtherClientsAreGenerated() {
+        this.compile0(
+            """
+            @S3.Client("my")
+            interface InvalidClient {
+
+                fun get(key: String): S3ObjectMeta
+            }
+            """.trimIndent(),
+            """
+            @S3.Client("my")
+            interface ValidClient {
+
+                @S3.Get
+                fun get(key: String): S3ObjectMeta
+            }
+            """.trimIndent()
+        )
+
+        assertThat(compileResult.isFailed()).isTrue()
+        assertThat(compileResult.messages).anyMatch { it.contains("[ksp]") && it.contains("InvalidClient.kt") && it.contains("@S3.Client method without operation annotation can't be non default") }
+        assertThat(compileResult.messages).noneMatch { it.contains("ProcessingErrorException") }
+        val generated = java.nio.file.Path.of("build/in-test-generated-ksp/sources", testPackage().replace('.', '/'), "\$ValidClient_Impl.kt")
+        assertThat(generated).exists()
+    }
+
     // Get
     @Test
     fun clientGetMeta() {
