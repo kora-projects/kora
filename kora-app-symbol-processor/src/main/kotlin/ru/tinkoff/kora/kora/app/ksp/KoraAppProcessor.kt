@@ -48,12 +48,17 @@ class KoraAppProcessor(
 
     private val processedDeclarations = hashMapOf<String, Pair<KSClassDeclaration, ProcessingState>>()
     private val koraApps = linkedSetOf<String>()
+    private val deferredKoraApps = linkedSetOf<String>()
     private val preparedFiles = hashMapOf<String, List<FileSpec>>()
 
     private val codeGenerator = environment.codeGenerator
     private val annotatedModules = linkedSetOf<String>()
     private val components = linkedSetOf<String>()
-    private val ksp2 = environment.kspVersion.major >= 2
+    private val ksp2 = try {
+        environment.kspVersion.major >= 2
+    } catch (e: NoSuchMethodError) {
+        false
+    }
     private val extensionFactories by lazy { Extensions.factories(ProcessingContext::class.java.classLoader) }
 
     private var ctx: ProcessingContext? = null
@@ -62,10 +67,7 @@ class KoraAppProcessor(
     override fun finish() {
         if (hasDeferred) {
             val resolver = ctx?.resolver
-            if (koraApps.isEmpty()) {
-                kspLogger.warn("Kora app wasn't processed because some symbols are not valid")
-            }
-            for (key in koraApps) {
+            for (key in koraApps + deferredKoraApps) {
                 kspLogger.warn("Kora app wasn't processed because some symbols are not valid", resolver?.getClassDeclarationByName(key))
             }
             return
@@ -141,7 +143,9 @@ class KoraAppProcessor(
         }
 
         if (deferred.isNotEmpty()) {
-            deferred.addAll(resolver.getSymbolsWithAnnotation(CommonClassNames.koraApp.canonicalName))
+            val koraAppSymbols = resolver.getSymbolsWithAnnotation(CommonClassNames.koraApp.canonicalName).toList()
+            koraAppSymbols.filterIsInstance<KSClassDeclaration>().mapNotNullTo(deferredKoraApps) { it.qualifiedName?.asString() }
+            deferred.addAll(koraAppSymbols)
             hasDeferred = true
             return deferred
         }
@@ -164,6 +168,7 @@ class KoraAppProcessor(
                         processedDeclarations.computeIfAbsent(key) { declaration to parseNone(resolver, declaration) }
                     }
                 } else {
+                    declaration.qualifiedName?.asString()?.let { deferredKoraApps.add(it) }
                     deferred.add(declaration)
                 }
             } else {
