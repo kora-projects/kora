@@ -175,17 +175,19 @@ abstract class AbstractSymbolProcessorTest {
         return compileResult
     }
 
-    protected fun new(name: String, vararg args: Any?) = compileResult.loadClass(name).constructors[0].newInstance(*args)!!
+    protected fun new(name: String, vararg args: Any?) = compileResult.loadClass(name).declaredConstructor().newInstance(*args)!!
+
+    private fun Class<*>.declaredConstructor() = constructors.first { !it.isSynthetic }
 
     interface GeneratedObject<T> : () -> T
 
     protected fun newGenerated(name: String, vararg args: Any?) = object : GeneratedObject<Any> {
-        override fun invoke() = compileResult.loadClass(name).constructors[0].newInstance(*args)!!
+        override fun invoke() = compileResult.loadClass(name).declaredConstructor().newInstance(*args)!!
     }
 
     protected fun newObject(name: String, vararg args: Any?): TestObject {
         val loadClass = compileResult.loadClass(name)
-        val inst = loadClass.constructors[0].newInstance(*args)!!
+        val inst = loadClass.declaredConstructor().newInstance(*args)!!
         return TestObject(loadClass.kotlin, inst)
     }
 
