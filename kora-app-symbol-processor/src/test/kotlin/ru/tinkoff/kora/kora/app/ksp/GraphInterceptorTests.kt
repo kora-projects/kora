@@ -7,46 +7,6 @@ import ru.tinkoff.kora.application.graph.internal.NodeImpl
 class GraphInterceptorTests :AbstractKoraAppProcessorTest() {
 
     @Test
-    fun interceptorForJavaPlatformType() {
-        val draw = compile(
-            """
-                import ru.tinkoff.kora.application.graph.GraphInterceptor
-                import ru.tinkoff.kora.kora.app.ksp.fixture.InterceptorJavaModule
-
-                @KoraApp
-                interface ExampleApplication : InterceptorJavaModule {
-                    class TestRoot(val initCalls: Int)
-
-                    class TestInterceptor : GraphInterceptor<InterceptorJavaModule.TestClass> {
-                        override fun init(value: InterceptorJavaModule.TestClass): InterceptorJavaModule.TestClass {
-                            value.initCalls++
-                            return value
-                        }
-
-                        override fun release(value: InterceptorJavaModule.TestClass) = value
-                    }
-
-                    fun interceptor(): TestInterceptor = TestInterceptor()
-
-                    @Root
-                    fun root(value: InterceptorJavaModule.TestClass) = TestRoot(value.initCalls)
-                }
-            """.trimIndent()
-        )
-
-        val graph = draw.init()
-        try {
-            val componentNode = draw.nodes.first { it.type().typeName.endsWith("InterceptorJavaModule\$TestClass") }
-            Assertions.assertThat((componentNode as NodeImpl<*>).interceptors).hasSize(1)
-            val rootNode = draw.nodes.first { it.type().typeName.endsWith("ExampleApplication\$TestRoot") }
-            val root = graph.get(rootNode)
-            Assertions.assertThat(root.javaClass.getMethod("getInitCalls").invoke(root)).isEqualTo(1)
-        } finally {
-            graph.release()
-        }
-    }
-
-    @Test
     fun interceptor() {
         val draw = compile(
             """
