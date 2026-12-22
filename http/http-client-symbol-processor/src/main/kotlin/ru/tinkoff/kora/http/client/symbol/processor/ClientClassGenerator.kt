@@ -526,7 +526,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             b.add("try {").indent().add("\n")
             b.add("_client.execute(_request).toCompletableFuture().get().%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
         }
-        val nonNullResult = !methodData.returnType.isMarkedNullable
+        val nonNullResult = !methodData.returnType.resolveToUnderlying().isMarkedNullable
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
             b.add("return %L", responseMapperCall(responseMapperName, method.isSuspend(), nonNullResult, methodData.responseMapper.mapper))
@@ -848,7 +848,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         if (declaration.typeParameters.isEmpty()) {
             return mapper
         }
-        val typeArgument = resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(returnType.makeNotNullable()), Variance.INVARIANT)
+        val typeArgument = resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(returnType.resolveToUnderlying().makeNotNullable()), Variance.INVARIANT)
         return declaration.asType(declaration.typeParameters.map { typeArgument })
     }
 
