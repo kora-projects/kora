@@ -47,6 +47,7 @@ import ru.tinkoff.kora.ksp.common.KotlinPoetUtils.controlFlow
 import ru.tinkoff.kora.ksp.common.KotlinPoetUtils.writeTagValue
 import ru.tinkoff.kora.ksp.common.KspCommonUtils.findRepeatableAnnotation
 import ru.tinkoff.kora.ksp.common.KspCommonUtils.generated
+import ru.tinkoff.kora.ksp.common.KspCommonUtils.resolveToUnderlying
 import ru.tinkoff.kora.ksp.common.MappingData
 import ru.tinkoff.kora.ksp.common.exception.ProcessingErrorException
 import ru.tinkoff.kora.ksp.common.parseAnnotationValue
@@ -815,8 +816,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
     private fun parseMapperData(declaration: KSFunctionDeclaration): List<ResponseCodeMapperData> {
         return declaration.findRepeatableAnnotation(responseCodeMapper, responseCodeMappers).map { mapper ->
-            val type = mapper.findValueNoDefault<KSType>("type")
-            val mapperType = mapper.findValueNoDefault<KSType>("mapper")
+            val type = mapper.findValueNoDefault<KSType>("type")?.resolveToUnderlying()
+            val mapperType = mapper.findValueNoDefault<KSType>("mapper")?.resolveToUnderlying()
             val code = mapper.findValueNoDefault<Int>("code")!!
             if (type == null && mapperType == null) {
                 return@map ResponseCodeMapperData(code, null, null, true)

@@ -17,6 +17,7 @@ import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValueNoDefault
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.isAnnotationPresent
 import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponentParameter
 import ru.tinkoff.kora.ksp.common.JavaUtils.recordComponents
+import ru.tinkoff.kora.ksp.common.KspCommonUtils.resolveToUnderlying
 import ru.tinkoff.kora.ksp.common.exception.ProcessingErrorException
 import ru.tinkoff.kora.ksp.common.getNameConverter
 import ru.tinkoff.kora.ksp.common.isJavaRecord
@@ -75,7 +76,7 @@ class WriterTypeMetaParser(resolver: Resolver) {
         }
         val jsonName = parseJsonName(field, jsonField, fieldNameConverter)
         val accessor = getAccessorMethod(jsonClassDeclaration, field, resolvedType)
-        val writer = jsonField?.findValueNoDefault<KSType>("writer")
+        val writer = jsonField?.findValueNoDefault<KSType>("writer")?.resolveToUnderlying()
         val typeMeta = parseWriterFieldType(jsonClassDeclaration, resolvedType)
 
         val recordComponentParameter = (field as? KSFunctionDeclaration)

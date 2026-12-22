@@ -54,6 +54,42 @@ class JsonFieldTest : AbstractJsonSymbolProcessorTest() {
     }
 
     @Test
+    fun testTypeAliasCustomReader() {
+        compile("""
+            @Json
+            data class TestClass(@JsonField(reader = TestReaderAlias::class) val testField: String)
+        """.trimIndent(), """
+            class TestReader : ru.tinkoff.kora.json.common.JsonReader<String> {
+                override fun read(parser: com.fasterxml.jackson.core.JsonParser): String = parser.text
+            }
+
+            typealias TestReaderAlias = TestReader
+        """.trimIndent())
+
+        val o = customReader().read("""{"testField":"test"}""")
+        Assertions.assertThat(o).isEqualTo(new("TestClass", "test"))
+    }
+
+    @Test
+    fun testTypeAliasCustomWriter() {
+        compile("""
+            @Json
+            data class TestClass(@JsonField(writer = TestWriterAlias::class) val testField: String)
+        """.trimIndent(), """
+            class TestWriter : ru.tinkoff.kora.json.common.JsonWriter<String> {
+                override fun write(gen: com.fasterxml.jackson.core.JsonGenerator, `object`: String?) {
+                    gen.writeString("custom-" + `object`)
+                }
+            }
+
+            typealias TestWriterAlias = TestWriter
+        """.trimIndent())
+
+        val json = writer("TestClass").toStringUnchecked(new("TestClass", "test"))
+        Assertions.assertThat(json).isEqualTo("""{"testField":"custom-test"}""")
+    }
+
+    @Test
     fun testCustomNonNullReaderOnNonNullField() {
         compile("""
             @Json
