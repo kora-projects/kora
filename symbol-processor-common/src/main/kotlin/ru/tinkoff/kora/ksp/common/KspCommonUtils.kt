@@ -17,6 +17,7 @@ import ru.tinkoff.kora.common.naming.NameConverter
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotations
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValue
+import ru.tinkoff.kora.ksp.common.KspCommonUtils.resolveToUnderlying
 import ru.tinkoff.kora.ksp.common.exception.ProcessingErrorException
 import kotlin.reflect.KClass
 
@@ -144,8 +145,10 @@ object KspCommonUtils {
         return this
     }
 
-    fun KSTypeReference.resolveToUnderlying(): KSType {
-        var candidate = resolve()
+    fun KSTypeReference.resolveToUnderlying(): KSType = resolve().resolveToUnderlying()
+
+    fun KSType.resolveToUnderlying(): KSType {
+        var candidate = this
         var declaration = candidate.declaration
         while (declaration is KSTypeAlias) {
             candidate = declaration.type.resolve()
@@ -230,11 +233,11 @@ fun KSAnnotated.parseMappingData(): MappersData {
     val mappingsAnnotation = this.findAnnotation(Mapping.Mappings::class)
     if (mappingsAnnotation != null) {
         val mappings = mappingsAnnotation.findValue<List<KSAnnotation>>("value")!!
-        val mappers = mappings.map { it.findValue<KSType>("value")!! }
+        val mappers = mappings.map { it.findValue<KSType>("value")!!.resolveToUnderlying() }
         return MappersData(mappers, tags)
     }
     val mappers = this.findAnnotations(CommonClassNames.mapping)
-        .map { it.findValue<KSType>("value")!! }
+        .map { it.findValue<KSType>("value")!!.resolveToUnderlying() }
         .toList()
     return MappersData(mappers, tags)
 }
@@ -264,14 +267,18 @@ fun <T> KSAnnotated.visitFunctionArgument(visitor: (KSValueParameter) -> T) = th
 }, null)
 
 fun KSType?.singleArgumentMethodResultMayBeNull(methodName: String, argumentType: ClassName): Boolean {
-    val type = this ?: return true
+    val type = this?.resolveToUnderlying() ?: return true
     val declaration = type.declaration as? KSClassDeclaration ?: return true
     val method = declaration.getAllFunctions().firstOrNull {
         it.simpleName.asString() == methodName
             && it.parameters.size == 1
             && it.parameters[0].type.resolve().declaration.qualifiedName?.asString() == argumentType.canonicalName
     } ?: return true
-    return method.asMemberOf(type).returnType?.nullability != Nullability.NOT_NULL
+    return when (method.asMemberOf(type).returnType?.nullability) {
+        Nullability.NOT_NULL -> false
+        Nullability.PLATFORM -> method.findAnnotation(CommonClassNames.nonnull) == null
+        else -> true
+    }
 }
 
 fun parseAnnotationClassValue(target: KSAnnotated, annotationName: String): List<KSType> {

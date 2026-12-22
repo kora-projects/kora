@@ -11,6 +11,7 @@ import java.util.concurrent.*
 
 object CommonClassNames {
     val nullable = ClassName("jakarta.annotation", "Nullable")
+    val nonnull = ClassName("jakarta.annotation", "Nonnull")
     val publisher = ClassName("org.reactivestreams", "Publisher")
     val mono = ClassName("reactor.core.publisher", "Mono")
     val deferred = ClassName("kotlinx.coroutines", "Deferred")

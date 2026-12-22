@@ -158,6 +158,75 @@ class BlockingApiTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testBlockingMapperInheritingGenericApply() {
+        allWarningsAsErrors = true
+        compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @Mapping(TestMapper::class)
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent(), """
+            class TestMapper : BaseMapper<HttpClientResponse, String>("test-string-from-mapper"), HttpClientResponseMapper<String>
+            """.trimIndent(), """
+            open class BaseMapper<I, O>(private val value: O) {
+              open fun apply(input: I): O = value
+            }
+            """.trimIndent()
+        )
+
+        reset(httpClient)
+        onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }
+        Assertions.assertThat(client.invoke<String>("request")).isEqualTo("test-string-from-mapper")
+    }
+
+    @Test
+    fun testBlockingTypeAliasMapper() {
+        allWarningsAsErrors = true
+        compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @Mapping(TestMapperAlias::class)
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent(), """
+            class TestMapper : HttpClientResponseMapper<String> {
+              override fun apply(rs: HttpClientResponse): String = "test-string-from-mapper"
+            }
+
+            typealias TestMapperAlias = TestMapper
+            """.trimIndent()
+        )
+
+        reset(httpClient)
+        onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }
+        Assertions.assertThat(client.invoke<String>("request")).isEqualTo("test-string-from-mapper")
+    }
+
+    @Test
+    fun testBlockingJavaNonnullMapper() {
+        allWarningsAsErrors = true
+        compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @Mapping(ru.tinkoff.kora.http.client.symbol.processor.fixture.JavaNonnullResponseMapper::class)
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent()
+        )
+
+        reset(httpClient)
+        onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }
+        Assertions.assertThat(client.invoke<String>("request")).isEqualTo("java-mapper")
+    }
+
+    @Test
     fun testBlockingCustomMapper() {
         compile(
             listOf(newGenerated("TestMapper", "test")), """
