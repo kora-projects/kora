@@ -330,7 +330,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
                     functionBody.add("__receivedFields[0] = __receivedFields[0] or (1 shl %L)\n", index)
                 }
             }
-            if (!isMarkedNullable && !field.typeMeta.isJsonNullable && field.reader.singleArgumentMethodResultMayBeNull("read", JsonTypes.jsonParser)) {
+            if (!isMarkedNullable && field.reader.singleArgumentMethodResultMayBeNull("read", JsonTypes.jsonParser)) {
                 functionBody.add(
                     "return %L.read(__parser) ?: throw %T(\n__parser, %S\n)\n",
                     this.readerFieldName(field),

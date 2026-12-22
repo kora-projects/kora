@@ -39,6 +39,21 @@ class JsonFieldTest : AbstractJsonSymbolProcessorTest() {
     }
 
     @Test
+    fun testCustomNullableReaderOnJsonNullableField() {
+        compile("""
+            @Json
+            data class TestClass(@JsonField(reader = TestReader::class) val testField: JsonNullable<String>)
+        """.trimIndent(), """
+            class TestReader : ru.tinkoff.kora.json.common.JsonReader<ru.tinkoff.kora.json.common.JsonNullable<String>> {
+                override fun read(parser: com.fasterxml.jackson.core.JsonParser): ru.tinkoff.kora.json.common.JsonNullable<String>? = ru.tinkoff.kora.json.common.JsonNullable.of(parser.text)
+            }
+        """.trimIndent())
+
+        val o = customReader().read("""{"testField":"test"}""")
+        Assertions.assertThat(o).isEqualTo(new("TestClass", ru.tinkoff.kora.json.common.JsonNullable.of("test")))
+    }
+
+    @Test
     fun testCustomNonNullReaderOnNonNullField() {
         compile("""
             @Json
