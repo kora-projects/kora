@@ -39,8 +39,23 @@ object JavaUtils {
         .filter { constructor ->
             constructor.parameters.all { parameter ->
                 val accessorType = accessors[parameter.name?.asString()]?.returnType?.resolve()?.makeNotNullable()
-                accessorType != null && accessorType == parameter.type.resolve().makeNotNullable()
+                accessorType != null && parameter.matchesAccessorType(accessorType)
             }
         }
         .maxByOrNull { it.parameters.size }
+
+    private fun KSValueParameter.matchesAccessorType(accessorType: KSType): Boolean {
+        val parameterType = type.resolve().makeNotNullable()
+        if (accessorType == parameterType) {
+            return true
+        }
+        if (!isVararg) {
+            return false
+        }
+        val arrayName = accessorType.declaration.qualifiedName?.asString()
+        if (arrayName == "kotlin.Array") {
+            return accessorType.arguments.singleOrNull()?.type?.resolve()?.makeNotNullable() == parameterType
+        }
+        return arrayName == parameterType.declaration.qualifiedName?.asString() + "Array"
+    }
 }

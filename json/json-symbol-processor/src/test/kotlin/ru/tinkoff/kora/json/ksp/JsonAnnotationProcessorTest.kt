@@ -427,6 +427,43 @@ internal class JsonAnnotationProcessorTest {
     }
 
     @Test
+    fun testJavaRecordWithVarargsComponent() {
+        val cl = JsonClassLoader(symbolProcessJava(JavaRecordVarargsDto::class.java, JsonSymbolProcessorProvider()))
+        val tagsWriter = JsonWriter<Array<String>> { gen, value ->
+            gen.writeStartArray()
+            value?.forEach { gen.writeString(it) }
+            gen.writeEndArray()
+        }
+        val writer: JsonWriter<JavaRecordVarargsDto?> = cl.writer(JavaRecordVarargsDto::class.java, tagsWriter)
+
+        val json = toJson(writer, JavaRecordVarargsDto("name", "a", "b"))
+
+        assertThat(json).isEqualTo(
+            """
+            {
+              "name" : "name",
+              "tags" : [ "a", "b" ]
+            }""".trimIndent()
+        )
+    }
+
+    @Test
+    fun testJavaRecordWithPrimitiveVarargsComponent() {
+        val cl = JsonClassLoader(symbolProcessJava(JavaRecordBinaryVarargsDto::class.java, JsonSymbolProcessorProvider()))
+        val writer: JsonWriter<JavaRecordBinaryVarargsDto?> = cl.writer(JavaRecordBinaryVarargsDto::class.java)
+
+        val json = toJson(writer, JavaRecordBinaryVarargsDto("name", 1, 2, 3))
+
+        assertThat(json).isEqualTo(
+            """
+            {
+              "name" : "name",
+              "data" : "AQID"
+            }""".trimIndent()
+        )
+    }
+
+    @Test
     fun test31Field() {
         val cl = JsonClassLoader(symbolProcess(DtoWith31Fields::class, JsonSymbolProcessorProvider()))
         cl.reader(DtoWith31Fields::class.java)
