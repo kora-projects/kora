@@ -20,8 +20,14 @@ object KotlinTestCompiler {
     }
 
     private val harness: SymbolProcessingHarness by lazy {
-        ServiceLoader.load(SymbolProcessingHarness::class.java, KotlinTestCompiler::class.java.classLoader).firstOrNull()
-            ?: Ksp2SymbolProcessingHarness()
+        val found = ServiceLoader.load(SymbolProcessingHarness::class.java, KotlinTestCompiler::class.java.classLoader).toList()
+        check(found.size <= 1) { "More than one SymbolProcessingHarness on the test classpath: ${found.map { it.javaClass.name }}" }
+        val selected = found.firstOrNull() ?: Ksp2SymbolProcessingHarness()
+        val expectedMajorVersion = System.getProperty("kora.ksp.majorVersion")?.toInt()
+        check(expectedMajorVersion == null || expectedMajorVersion == selected.kspMajorVersion) {
+            "Test lane expects KSP $expectedMajorVersion, but ${selected.javaClass.name} runs KSP ${selected.kspMajorVersion}"
+        }
+        selected
     }
 
     private val kotlinOutPath = Path.of("build/in-test-generated-ksp").toAbsolutePath()

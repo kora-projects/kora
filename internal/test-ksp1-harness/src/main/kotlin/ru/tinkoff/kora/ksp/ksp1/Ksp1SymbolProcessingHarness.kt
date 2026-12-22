@@ -1,5 +1,6 @@
 package ru.tinkoff.kora.ksp.ksp1
 
+import com.google.devtools.ksp.processing.SymbolProcessorProvider
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
 import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
@@ -11,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.nio.file.Path
 
 class Ksp1SymbolProcessingHarness : SymbolProcessingHarness {
@@ -18,12 +20,10 @@ class Ksp1SymbolProcessingHarness : SymbolProcessingHarness {
 
     override fun symbolProcess(request: SymbolProcessingHarness.Request): SymbolProcessingHarness.Outcome {
         val args = arguments(request.srcFiles + request.javaSrcFiles, request.classpath, request.output("destination"))
-        args.pluginClasspaths = request.classpath.filter { it.contains("symbol-processing") }.toTypedArray()
-        val processorLocations = request.processors.map { File(it.javaClass.protectionDomain.codeSource.location.toURI()).absolutePath }
-        val processorClasspath = request.classpath.filter { it.contains("symbol-processor") || it.contains("scheduling-ksp") || it.contains("konvert") }
-        val apClasspath = (processorLocations + processorClasspath)
-            .distinct()
-            .joinToString(File.pathSeparator)
+        val pluginClasspaths = request.classpath.filter { it.contains("symbol-processing") }
+        require(pluginClasspaths.isNotEmpty()) { "KSP1 symbol-processing plugin is not on the test classpath" }
+        args.pluginClasspaths = pluginClasspaths.toTypedArray()
+        val apClasspath = processorServices(request)
         val ksp = "plugin:com.google.devtools.ksp.symbol-processing:"
         args.pluginOptions = arrayOf(
             ksp + "kotlinOutputDir=" + request.kotlinOutputDir,
@@ -44,6 +44,14 @@ class Ksp1SymbolProcessingHarness : SymbolProcessingHarness {
         val args = arguments(files, classpath, destination)
         args.allWarningsAsErrors = allWarningsAsErrors
         return exec(args)
+    }
+
+    private fun processorServices(request: SymbolProcessingHarness.Request): String {
+        val servicesRoot = request.output("processorServices")
+        val servicesFile = servicesRoot.resolve("META-INF/services").resolve(SymbolProcessorProvider::class.java.name)
+        Files.createDirectories(servicesFile.parent)
+        Files.writeString(servicesFile, request.processors.joinToString("\n") { it.javaClass.name })
+        return servicesRoot.toString()
     }
 
     private fun arguments(files: List<Path>, classpath: List<String>, destination: Path): K2JVMCompilerArguments {

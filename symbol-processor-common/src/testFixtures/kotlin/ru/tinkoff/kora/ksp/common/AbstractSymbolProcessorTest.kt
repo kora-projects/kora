@@ -39,6 +39,7 @@ abstract class AbstractSymbolProcessorTest {
     @BeforeEach
     fun beforeEach(testInfo: TestInfo) {
         this.testInfo = testInfo
+        this.allWarningsAsErrors = false
         val testClass: Class<*> = this.testInfo.getTestClass().get()
         val testMethod: Method = this.testInfo.getTestMethod().get()
         val sources = Paths.get(".", "build", "in-test-generated-ksp", "sources")

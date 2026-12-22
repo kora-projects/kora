@@ -26,6 +26,7 @@ def testKsp1 = tasks.register('testKsp1', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.output + sourceSets.main.output + ksp1RuntimeClasspath
     jvmArgs(testTask.jvmArgs)
+    systemProperty 'kora.ksp.majorVersion', '1'
     useJUnitPlatform()
     testLogging {
         showStandardStreams(false)
@@ -33,6 +34,10 @@ def testKsp1 = tasks.register('testKsp1', Test) {
         exceptionFormat("full")
     }
     shouldRunAfter testTask
+}
+
+tasks.named('test', Test) {
+    systemProperty 'kora.ksp.majorVersion', '2'
 }
 
 tasks.named('check') {
