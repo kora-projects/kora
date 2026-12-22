@@ -843,7 +843,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
     private fun responseMapperCall(mapperName: String, suspend: Boolean, nonNullResult: Boolean, concreteMapper: KSType?): CodeBlock {
         val b = CodeBlock.builder().add("%N.apply(_response)", mapperName)
-        val assertNotNull = concreteMapper.singleArgumentMethodResultMayBeNull("apply") && (suspend || nonNullResult)
+        val assertNotNull = concreteMapper.singleArgumentMethodResultMayBeNull("apply", HttpClientClassNames.httpClientResponse) && (suspend || nonNullResult)
         if (assertNotNull) {
             b.add("!!")
         }

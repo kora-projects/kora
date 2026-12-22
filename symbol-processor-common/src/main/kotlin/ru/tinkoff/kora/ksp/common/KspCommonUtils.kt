@@ -263,10 +263,15 @@ fun <T> KSAnnotated.visitFunctionArgument(visitor: (KSValueParameter) -> T) = th
     }
 }, null)
 
-fun KSType?.singleArgumentMethodResultMayBeNull(methodName: String): Boolean {
-    val declaration = this?.declaration as? KSClassDeclaration ?: return true
-    val method = declaration.getAllFunctions().firstOrNull { it.simpleName.asString() == methodName && it.parameters.size == 1 } ?: return true
-    return method.returnType?.resolve()?.nullability != Nullability.NOT_NULL
+fun KSType?.singleArgumentMethodResultMayBeNull(methodName: String, argumentType: ClassName): Boolean {
+    val type = this ?: return true
+    val declaration = type.declaration as? KSClassDeclaration ?: return true
+    val method = declaration.getAllFunctions().firstOrNull {
+        it.simpleName.asString() == methodName
+            && it.parameters.size == 1
+            && it.parameters[0].type.resolve().declaration.qualifiedName?.asString() == argumentType.canonicalName
+    } ?: return true
+    return method.asMemberOf(type).returnType?.nullability != Nullability.NOT_NULL
 }
 
 fun parseAnnotationClassValue(target: KSAnnotated, annotationName: String): List<KSType> {

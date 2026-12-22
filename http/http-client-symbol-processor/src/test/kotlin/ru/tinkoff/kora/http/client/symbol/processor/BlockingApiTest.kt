@@ -130,6 +130,34 @@ class BlockingApiTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testBlockingInheritedNullableMapper() {
+        compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @Mapping(TestMapper::class)
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent(), """
+            class TestMapper : BaseMapper<String?>() {
+              fun apply(code: Int): String = code.toString()
+              override fun value(): String? = null
+            }
+            """.trimIndent(), """
+            abstract class BaseMapper<T> : HttpClientResponseMapper<T> {
+              override fun apply(rs: HttpClientResponse): T = value()
+              abstract fun value(): T
+            }
+            """.trimIndent()
+        )
+
+        reset(httpClient)
+        onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }
+        Assertions.assertThatThrownBy { client.invoke<String>("request") }.isInstanceOf(NullPointerException::class.java)
+    }
+
+    @Test
     fun testBlockingCustomMapper() {
         compile(
             listOf(newGenerated("TestMapper", "test")), """

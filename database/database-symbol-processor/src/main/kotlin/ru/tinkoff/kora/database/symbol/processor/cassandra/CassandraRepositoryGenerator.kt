@@ -70,7 +70,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         if (this == null || this.wrapper != null) {
             return true
         }
-        return this.mapperType.singleArgumentMethodResultMayBeNull("apply")
+        return this.mapperType.singleArgumentMethodResultMayBeNull("apply", CassandraTypes.row)
     }
 
     private fun generate(
