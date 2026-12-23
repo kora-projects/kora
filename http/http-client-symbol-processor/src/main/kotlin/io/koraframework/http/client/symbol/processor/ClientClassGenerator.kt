@@ -640,11 +640,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         }
 
         b.unindent()
-        if (streaming) {
-            b.add("return %T.map(_client.execute(_request)) { _response ->", ClassName("io.koraframework.http.client.common.response", "HttpClientResponseInputStream")).indent().add("\n")
-        } else {
-            b.add("\n}")// use
-        }
+        b.add("\n}")
         b.unindent()
         b.add("\n} catch (_e: %T) {\n", ExecutionException::class.asClassName())
         b.add("  _e.cause?.let {\n")
