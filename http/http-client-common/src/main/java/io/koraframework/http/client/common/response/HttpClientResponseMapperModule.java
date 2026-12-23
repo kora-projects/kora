@@ -10,6 +10,7 @@ import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.json.common.JsonReader;
 import io.koraframework.json.common.annotation.Json;
 
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 
 public interface HttpClientResponseMapperModule {
@@ -45,9 +46,26 @@ public interface HttpClientResponseMapperModule {
         };
     }
 
+    /**
+     * The returned stream closes the HTTP response. Generated clients transfer ownership
+     * on success when the declared return type carries an {@link InputStream}.
+     * An overriding mapper must return a stream that closes the response or close the
+     * response itself before returning an independent stream.
+     */
+    @DefaultComponent
+    default HttpClientResponseMapper<InputStream> httpClientResponseInputStreamMapper() {
+        return HttpClientResponseInputStream::new;
+    }
+
+    /**
+     * Closing the returned body or its stream closes the HTTP response. Generated clients
+     * transfer ownership on success when the declared return type carries an {@link HttpBodyInput}.
+     * An overriding mapper must arrange for the returned body to close the response or
+     * close the response itself before returning an independent body.
+     */
     @DefaultComponent
     default HttpClientResponseMapper<HttpBodyInput> httpClientResponseBodyInputMapper() {
-        return HttpClientResponse::body;
+        return HttpClientResponseBody::new;
     }
 
     @DefaultComponent

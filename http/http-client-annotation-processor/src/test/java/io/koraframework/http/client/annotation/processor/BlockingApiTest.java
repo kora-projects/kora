@@ -8,14 +8,21 @@ import io.koraframework.http.client.common.exception.HttpClientEncoderException;
 import io.koraframework.http.client.common.exception.HttpClientException;
 import io.koraframework.http.client.common.exception.HttpClientResponseException;
 import io.koraframework.http.client.common.request.HttpClientRequestMapper;
+import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.common.body.HttpBody;
+import io.koraframework.http.common.body.HttpBodyInput;
+import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
+import io.koraframework.http.common.header.HttpHeaders;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
 
@@ -580,5 +587,158 @@ public class BlockingApiTest extends AbstractHttpClientTest {
 
         onRequest("POST", "http://test-url:8080/test2", rs -> rs.withCode(200));
         client.invoke("request1");
+    }
+
+    @Test
+    public void testHttpBodyInputTransfersResponse() throws IOException {
+        var mappers = new HttpClientResponseMapperModule() {};
+        var bodyMapper = mappers.httpClientResponseBodyInputMapper();
+        var eitherMapper = mappers.httpClientEitherResponseMapper(bodyMapper, response -> "error");
+        record Variant(String type, HttpClientResponseMapper<?> mapper) {}
+        for (var variant : List.of(
+            new Variant("HttpBodyInput", bodyMapper),
+            new Variant("Either<HttpBodyInput, String>", eitherMapper),
+            new Variant("HttpResponseEntity<Either<HttpBodyInput, String>>", mappers.httpClientResponseEntityResponseMapper(eitherMapper)))) {
+            var client = compileClient(List.of(variant.mapper()), """
+                import io.koraframework.common.Either;
+                import io.koraframework.http.common.HttpResponseEntity;
+                import io.koraframework.http.common.body.HttpBodyInput;
+                @HttpClient
+                public interface TestClient {
+                  @HttpRoute(method = "GET", path = "/download")
+                  %s download();
+                }
+                """.formatted(variant.type()));
+            var payload = "file-content".getBytes();
+            var response = mock(HttpClientResponse.class);
+            when(response.code()).thenReturn(200);
+            when(response.headers()).thenReturn(HttpHeaders.empty());
+            when(response.body()).thenReturn(HttpBody.octetStream(payload));
+            when(httpClient.execute(any())).thenReturn(response);
+            var result = client.<Object>invoke("download");
+            var value = result instanceof HttpResponseEntity<?> entity ? entity.body() : result;
+            try (var body = (HttpBodyInput) (value instanceof Either.Left<?, ?> success ? success.value() : value)) {
+                verify(response, never()).close();
+                assertThat(body.contentType()).isEqualTo("application/octet-stream");
+                assertThat(body.contentLength()).isEqualTo(payload.length);
+                assertThat(body.asInputStream().readAllBytes()).isEqualTo(payload);
+            }
+            verify(response).close();
+        }
+    }
+
+    @Test
+    public void testBlockingInputStreamTransfersResponse() throws IOException {
+        var mapper = new HttpClientResponseMapperModule() {}.httpClientResponseInputStreamMapper();
+        var client = compileClient(List.of(mapper), """
+            import java.io.InputStream;
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              InputStream download();
+            }
+            """);
+
+        var body = HttpBody.octetStream("file-content".getBytes());
+        var response = mock(HttpClientResponse.class);
+        when(response.code()).thenReturn(200);
+        when(response.headers()).thenReturn(HttpHeaders.of());
+        when(response.body()).thenReturn(body);
+        when(httpClient.execute(any())).thenReturn(response);
+        try (var stream = client.<InputStream>invoke("download")) {
+            verify(response, never()).close();
+            assertThat(stream.readAllBytes()).isEqualTo("file-content".getBytes());
+        }
+        verify(response).close();
+
+        reset(httpClient, response);
+        when(response.code()).thenReturn(500);
+        when(response.headers()).thenReturn(HttpHeaders.of());
+        when(response.body()).thenReturn(HttpBody.plaintext("error"));
+        when(httpClient.execute(any())).thenReturn(response);
+        assertThatThrownBy(() -> client.invoke("download")).isInstanceOf(HttpClientResponseException.class);
+        verify(response).close();
+    }
+
+    @Test
+    public void testBlockingEntityInputStreamTransfersResponse() throws IOException {
+        var module = new HttpClientResponseMapperModule() {};
+        var mapper = module.httpClientResponseEntityResponseMapper(module.httpClientResponseInputStreamMapper());
+        var client = compileClient(List.of(mapper), """
+            import io.koraframework.http.common.HttpResponseEntity;
+            import java.io.InputStream;
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              HttpResponseEntity<InputStream> download();
+            }
+            """);
+
+        var response = mock(HttpClientResponse.class);
+        when(response.code()).thenReturn(200);
+        when(httpClient.execute(any())).thenReturn(response);
+        var headers = HttpHeaders.of("content-type", "application/octet-stream");
+        when(response.headers()).thenReturn(headers);
+        when(response.body()).thenReturn(HttpBody.octetStream("file-content".getBytes()));
+        var entity = client.<HttpResponseEntity<InputStream>>invoke("download");
+        assertThat(entity.code()).isEqualTo(200);
+        assertThat(entity.headers()).isSameAs(headers);
+        try (var stream = entity.body()) {
+            verify(response, never()).close();
+            assertThat(stream.readAllBytes()).isEqualTo("file-content".getBytes());
+        }
+        verify(response).close();
+    }
+
+    @Test
+    public void testBlockingCloseableMapperOwnsResponseOnSuccess() throws IOException {
+        var mapper = mock(HttpClientResponseMapper.class);
+        var client = compileClient(List.of(mapper), """
+            import java.io.Closeable;
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              Closeable download();
+            }
+            """);
+
+        var response = mock(HttpClientResponse.class);
+        when(response.code()).thenReturn(200);
+        when(httpClient.execute(any())).thenReturn(response);
+        when(mapper.apply(any())).thenReturn(new ByteArrayInputStream("file-content".getBytes()) {
+            @Override
+            public void close() throws IOException {
+                response.close();
+            }
+        });
+        try (var resource = client.<Closeable>invoke("download")) {
+            verify(response, never()).close();
+            assertThat(((InputStream) resource).readAllBytes()).isEqualTo("file-content".getBytes());
+        }
+        verify(response).close();
+
+        reset(mapper, response);
+        when(response.code()).thenReturn(200);
+        when(mapper.apply(any())).thenThrow(new IllegalStateException("decode failed"));
+        assertThatThrownBy(() -> client.invoke("download")).isInstanceOf(HttpClientDecoderException.class);
+        verify(response).close();
+    }
+
+    @Test
+    public void testBlockingNotCloseableReturnClosesResponse() throws IOException {
+        HttpClientResponseMapper<String> mapper = rs -> "result";
+        var client = compileClient(List.of(mapper), """
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/test")
+              String request();
+            }
+            """);
+
+        var response = mock(HttpClientResponse.class);
+        when(response.code()).thenReturn(200);
+        when(httpClient.execute(any())).thenReturn(response);
+        assertThat(client.<String>invoke("request")).isEqualTo("result");
+        verify(response).close();
     }
 }

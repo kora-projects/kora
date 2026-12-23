@@ -997,21 +997,18 @@ public class HttpClientKotlinOpenapiTest extends BaseKotlinOpenapiTest {
             .findFirst()
             .orElseThrow());
 
-        assertTrue(apiContent.contains("public fun storeInventory(@Header additionalHeaders: HttpHeaders, body: HttpBodyOutput): DefaultApiResponses.StoreInventoryApiResponse"));
-        assertTrue(apiContent.contains("public fun rawObject(@Header additionalHeaders: HttpHeaders, body: HttpBodyOutput): DefaultApiResponses.RawObjectApiResponse"));
+        assertTrue(apiContent.contains("Either<HttpResponseEntity<InputStream>, DefaultApiResponses.StoreInventoryApiResponse>"), apiContent);
+        assertTrue(apiContent.contains("Either<HttpResponseEntity<InputStream>, DefaultApiResponses.RawObjectApiResponse>"), apiContent);
         assertEquals(3, countJavadocReturnTags(apiContent));
         assertTrue(containsMultilineStoreInventoryReturn(apiContent));
         assertTrue(responsesContent.contains("public sealed interface StoreInventoryApiResponse"));
-        assertTrue(responsesContent.contains("public data class StoreInventory200ApiResponse("));
-        assertTrue(responsesContent.contains("public val content: HttpBodyInput"));
+        assertFalse(responsesContent.contains("public data class StoreInventory200ApiResponse("));
         assertTrue(responsesContent.contains("public data class StoreInventory400ApiResponse("));
         assertTrue(responsesContent.contains("public val content: ErrorMessage"));
         assertTrue(responsesContent.contains("public data class StoreInventory500ApiResponse("));
-        assertTrue(responsesContent.contains("public val content: HttpBodyInput"));
-        assertTrue(responsesContent.contains("public sealed interface RawObjectApiResponse"));
-        assertTrue(responsesContent.contains("public data class RawObject200ApiResponse("));
+        assertTrue(responsesContent.contains("public val content: ByteArray"));
+        assertFalse(responsesContent.contains("public data class RawObject200ApiResponse("));
         assertTrue(responsesContent.contains("public data class RawObject400ApiResponse("));
-        assertTrue(responsesContent.contains("public data class RawObject500ApiResponse("));
         assertTrue(modelContent.contains("public data class Pet("));
         assertTrue(modelContent.contains("public val metadata: Any"));
         assertTrue(modelContent.contains("public val optionalMetadata: Any? = null"));
@@ -1056,7 +1053,9 @@ public class HttpClientKotlinOpenapiTest extends BaseKotlinOpenapiTest {
         assertTrue(responsesContent.contains("public data class RawObject400ApiResponse("));
         assertTrue(responsesContent.contains("public data class RawObject500ApiResponse("));
         assertTrue(responseMapperContent.contains("HttpClientResponseMapper<Any>"));
-        assertTrue(responseMapperContent.contains("@param:Json"));
+        assertTrue(responseMapperContent.contains("@param:Tag(DefaultApiResponses.StoreInventoryApiResponse::class)"), responseMapperContent);
+        assertEquals(3, responseMapperContent.split("@param:Tag\\(DefaultApiResponses.RawObjectApiResponse::class\\)", -1).length - 1, responseMapperContent);
+        assertTrue(responseMapperContent.contains("@param:Json"), responseMapperContent);
     }
 
     @Test

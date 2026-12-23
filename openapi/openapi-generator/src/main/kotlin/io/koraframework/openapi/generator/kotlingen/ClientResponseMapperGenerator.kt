@@ -20,11 +20,11 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
             val ranges = operation.responses
                 .filter { isRangeCode(it) }
                 .sortedBy { rangeCodeLowerBound(it.code) }
-            if (ranges.isNotEmpty()) {
+            if (ranges.isNotEmpty() && !usesStreamingOperationMapper(operation)) {
                 val defaultResponse = operation.responses.firstOrNull { it.isDefault }
                 b.addType(defaultCodeMapper(ctx, className, operation, ranges, defaultResponse))
             }
-            if (usesSuccessfulResponseMapper(ctx, operation)) {
+            if (usesStreamingOperationMapper(operation) || usesSuccessfulResponseMapper(ctx, operation)) {
                 b.addType(operationResponseMapper(ctx, className, operation))
             }
         }
@@ -41,7 +41,7 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
      */
     private fun defaultCodeMapper(ctx: OperationsMap, mappers: ClassName, operation: CodegenOperation, ranges: List<CodegenResponse>, defaultResponse: CodegenResponse?): TypeSpec {
         val op = capitalize(operation.operationId)
-        val responseType = ClassName(apiPackage, ctx["classname"].toString() + "Responses", op + "ApiResponse")
+        val responseType = rawResponseEntityType(operation)?.asKt() ?: fullResponseType(ctx, operation)
         val className = mappers.nestedClass(op + "DefaultCodeApiResponseMapper")
         val b = TypeSpec.classBuilder(className)
             .addAnnotation(generated())
@@ -86,7 +86,7 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun responseMapper(ctx: OperationsMap, mappers: ClassName, operation: CodegenOperation, response: CodegenResponse): TypeSpec {
-        val responseType = ClassName(apiPackage, ctx["classname"].toString() + "Responses", capitalize(operation.operationId) + "ApiResponse")
+        val responseType = if (hasStreamingBody(response)) rawResponseEntityType(operation)!!.asKt() else fullResponseType(ctx, operation)
         val className = mappers.nestedClass(capitalize(operation.operationId) + response.code + "ApiResponseMapper")
         val b = TypeSpec.classBuilder(className)
             .addAnnotation(generated())
@@ -99,7 +99,12 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
             val mapperType = Classes.httpClientResponseMapper.asKt().parameterizedBy(asType(response).asKt())
             b.addProperty(PropertySpec.builder("delegate", mapperType).initializer("delegate").build())
             val mapperParam = ParameterSpec.builder("delegate", mapperType)
-            if (KoraCodegen.isContentJson(response.content) && requiresJsonMapper(response)) {
+            if (usesOperationObjectMapper(response)) {
+                mapperParam.addAnnotation(AnnotationSpec.builder(Classes.tag.asKt())
+                    .useSiteTarget(AnnotationSpec.UseSiteTarget.PARAM)
+                    .addMember("%T::class", responseType)
+                    .build())
+            } else if (KoraCodegen.isContentJson(response.content) && requiresJsonMapper(response)) {
                 mapperParam.addAnnotation(jsonAnnotation(AnnotationSpec.UseSiteTarget.PARAM))
             }
             constructor.addParameter(mapperParam.build())
@@ -121,10 +126,22 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
             apply.addStatement("val content = this.delegate.apply(response)!!")
         }
 
-        val responseWithCodeType = if (operation.responses.size == 1)
-            responseType
-        else
-            responseType.nestedClass(capitalize(operation.operationId) + (if (response.isDefault) "Default" else response.code) + "ApiResponse")
+        if (hasStreamingBody(response)) {
+            apply.addStatement("return %T.of(response.code(), response.headers(), content)", Classes.httpResponseEntity.asKt())
+        } else {
+            addWrappedResponse(apply, ctx, operation, response)
+        }
+
+        val constructorSpec = constructor.build()
+        if (constructorSpec.parameters.isNotEmpty()) {
+            b.primaryConstructor(constructorSpec)
+        }
+        b.addFunction(apply.build())
+        return b.build()
+    }
+
+    private fun addWrappedResponse(apply: FunSpec.Builder, ctx: OperationsMap, operation: CodegenOperation, response: CodegenResponse) {
+        val responseWithCodeType = responseWithCodeType(ctx, operation, response)
         val newArgs = CodeBlock.builder()
         if (hasDynamicStatusCode(response)) {
             newArgs.add("response.code()")
@@ -142,18 +159,13 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
             newArgs.add("%N", header.name)
         }
         apply.addStatement("return %T(%L)", responseWithCodeType, newArgs.build())
-
-        val constructorSpec = constructor.build()
-        if (constructorSpec.parameters.isNotEmpty()) {
-            b.primaryConstructor(constructorSpec)
-        }
-        b.addFunction(apply.build())
-        return b.build()
     }
 
     private fun operationResponseMapper(ctx: OperationsMap, mappers: ClassName, operation: CodegenOperation): TypeSpec {
         val returnType = clientReturnType(ctx, operation)
-        val className = mappers.nestedClass(capitalize(operation.operationId) + "SuccessfulResponseMapper")
+        val exceptionMode = params.clientResponseMode == SUCCESSFUL
+        val suffix = if (exceptionMode) "SuccessfulResponseMapper" else "StreamingResponseMapper"
+        val className = mappers.nestedClass(capitalize(operation.operationId) + suffix)
         val b = TypeSpec.classBuilder(className)
             .addAnnotation(generated())
             .addAnnotation(Classes.defaultComponent.asKt())
@@ -181,7 +193,9 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
         for ((condition, response) in exactCodes + rangeCodes) {
             if (isSuccessCode(response)) {
                 // per-code mappers return the full response type, so only a narrower return type needs the cast
-                if (returnType == fullResponseType(ctx, operation)) {
+                if (!exceptionMode) {
+                    apply.addStatement("%L -> %T.left(this.%N.apply(response))", condition, Classes.either.asKt(), responseMapperFieldName(operation, response))
+                } else if (returnType == fullResponseType(ctx, operation) || hasStreamingBody(response)) {
                     apply.addStatement("%L -> this.%N.apply(response)", condition, responseMapperFieldName(operation, response))
                 } else {
                     apply.addStatement("%L -> this.%N.apply(response) as %T", condition, responseMapperFieldName(operation, response), returnType)
@@ -205,16 +219,21 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
             apply.addStatement("else -> throw %T.fromResponse(response)", Classes.httpClientResponseException.asKt())
         }
         apply.endControlFlow()
-        b.addType(bufferedResponseType())
-        b.addFunction(bufferedResponseFunction())
-        b.addFunction(responseExceptionFunction())
+        if (exceptionMode) {
+            b.addType(bufferedResponseType())
+            b.addFunction(bufferedResponseFunction())
+            b.addFunction(responseExceptionFunction())
+        }
         b.addFunction(apply.build())
         return b.build()
     }
 
     private fun addErrorResponseMapping(ctx: OperationsMap, apply: FunSpec.Builder, operation: CodegenOperation, response: CodegenResponse) {
+        if (params.clientResponseMode != SUCCESSFUL) {
+            apply.addStatement("%T.right(this.%N.apply(response))", Classes.either.asKt(), responseMapperFieldName(operation, response))
+            return
+        }
         val responseType = fullResponseType(ctx, operation)
-        val responseWithCodeType = responseWithCodeType(ctx, operation, response)
         val exceptionType = ClassName(apiPackage, ctx["classname"].toString(), ClientApiGenerator.responseExceptionSimpleName(ctx, response))
         apply.addStatement("val _bufferedResponse = bufferedResponse(response)")
             .beginControlFlow("val _response: %T = try", responseType)
@@ -223,7 +242,7 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
             .addStatement("throw responseException(response, _bufferedResponse.body, e)")
             .endControlFlow()
         if (response.dataType != null) {
-            apply.addStatement("throw %T(response.code(), response.headers(), (_response as %T).content, _bufferedResponse.body)", exceptionType, responseWithCodeType)
+            apply.addStatement("throw %T(response.code(), response.headers(), (_response as %T).content, _bufferedResponse.body)", exceptionType, responseWithCodeType(ctx, operation, response))
         } else {
             apply.addStatement("throw %T(response.code(), response.headers(), _bufferedResponse.body)", exceptionType)
         }
@@ -287,7 +306,8 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun usesSuccessfulResponseMapper(ctx: OperationsMap, operation: CodegenOperation): Boolean {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) || clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
+        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) ||
+            rawResponseEntityType(operation) == null && clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
     }
 
     private fun hasErrorResponses(operation: CodegenOperation): Boolean {
@@ -295,6 +315,8 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun clientReturnType(ctx: OperationsMap, operation: CodegenOperation): TypeName {
+        streamingClientReturnType(operation, com.palantir.javapoet.ClassName.get(apiPackage, ctx["classname"].toString() + "Responses")
+            .nestedClass(capitalize(operation.operationId) + "ApiResponse"))?.let { return it.asKt() }
         val responseClassName = fullResponseType(ctx, operation)
         if (params.clientResponseMode != SUCCESSFUL) {
             return responseClassName

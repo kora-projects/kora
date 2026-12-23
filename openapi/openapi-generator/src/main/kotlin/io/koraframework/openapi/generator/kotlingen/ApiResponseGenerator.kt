@@ -10,6 +10,8 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
         val b = TypeSpec.interfaceBuilder(className)
             .addAnnotation(generated())
         for (operation in ctx.operations.operation) {
+            val responses = operation.responses.filterNot { hasStreamingBody(it) }
+            if (responses.isEmpty()) continue
             val responseClassName = className.nestedClass(capitalize(operation.operationId) + "ApiResponse")
             if (operation.responses.size == 1) {
                 b.addType(response(ctx, responseClassName, operation.responses.single(), null))
@@ -17,9 +19,9 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 val t = TypeSpec.interfaceBuilder(responseClassName)
                     .addAnnotation(generated())
                     .addModifiers(KModifier.SEALED)
-                val sharedResponses = if (params.codegenMode.isClient) sharedResponses(responseClassName, operation.responses) else emptyMap()
+                val sharedResponses = if (params.codegenMode.isClient) sharedResponses(responseClassName, responses) else emptyMap()
                 sharedResponses.values.forEach { t.addType(it.type) }
-                for (response in operation.responses) {
+                for (response in responses) {
                     val codeResponseClassName = if (response.isDefault)
                         capitalize(operation.operationId) + "DefaultApiResponse"
                     else
