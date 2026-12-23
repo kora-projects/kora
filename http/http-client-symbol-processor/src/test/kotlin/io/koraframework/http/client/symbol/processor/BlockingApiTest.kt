@@ -21,6 +21,7 @@ import org.mockito.Mockito
 import org.mockito.Mockito.reset
 import org.mockito.kotlin.whenever
 import java.io.ByteArrayInputStream
+import java.io.Closeable
 import java.io.InputStream
 import kotlin.reflect.full.hasAnnotation
 import kotlin.reflect.full.primaryConstructor
@@ -735,16 +736,16 @@ class BlockingApiTest : AbstractHttpClientTest() {
     }
 
     @Test
-    fun testBlockingCustomStreamMapperOwnsResponseOnSuccess() {
+    fun testBlockingCloseableMapperOwnsResponseOnSuccess() {
         val mapper = Mockito.mock(HttpClientResponseMapper::class.java)
         compile(
             listOf(mapper), """
-            import java.io.InputStream
+            import java.io.Closeable
 
             @HttpClient
             interface TestClient {
               @HttpRoute(method = "GET", path = "/download")
-              fun download(): InputStream
+              fun download(): Closeable
             }
             """.trimIndent()
         )
@@ -757,9 +758,9 @@ class BlockingApiTest : AbstractHttpClientTest() {
                 response.close()
             }
         })
-        client.invoke<InputStream>("download")!!.use { stream ->
+        client.invoke<Closeable>("download")!!.use { resource ->
             Mockito.verify(response, Mockito.never()).close()
-            Assertions.assertThat(stream.readAllBytes()).isEqualTo("file-content".toByteArray())
+            Assertions.assertThat((resource as InputStream).readAllBytes()).isEqualTo("file-content".toByteArray())
         }
         Mockito.verify(response).close()
 

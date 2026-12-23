@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
@@ -690,14 +691,14 @@ public class BlockingApiTest extends AbstractHttpClientTest {
     }
 
     @Test
-    public void testBlockingCustomStreamMapperOwnsResponseOnSuccess() throws IOException {
+    public void testBlockingCloseableMapperOwnsResponseOnSuccess() throws IOException {
         var mapper = mock(HttpClientResponseMapper.class);
         var client = compileClient(List.of(mapper), """
-            import java.io.InputStream;
+            import java.io.Closeable;
             @HttpClient
             public interface TestClient {
               @HttpRoute(method = "GET", path = "/download")
-              InputStream download();
+              Closeable download();
             }
             """);
 
@@ -710,9 +711,9 @@ public class BlockingApiTest extends AbstractHttpClientTest {
                 response.close();
             }
         });
-        try (var stream = client.<InputStream>invoke("download")) {
+        try (var resource = client.<Closeable>invoke("download")) {
             verify(response, never()).close();
-            assertThat(stream.readAllBytes()).isEqualTo("file-content".getBytes());
+            assertThat(((InputStream) resource).readAllBytes()).isEqualTo("file-content".getBytes());
         }
         verify(response).close();
 

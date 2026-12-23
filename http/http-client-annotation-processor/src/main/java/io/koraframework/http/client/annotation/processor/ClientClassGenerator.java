@@ -12,6 +12,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import java.io.Closeable;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -841,15 +842,12 @@ public class ClientClassGenerator {
     }
 
     private boolean isStreamingResponse(TypeMirror resultType) {
-        if (!(resultType instanceof DeclaredType type)) {
-            return false;
+        if (resultType instanceof DeclaredType type
+            && (type.asElement().toString().equals("io.koraframework.http.common.HttpResponseEntity")
+                || type.asElement().toString().equals("io.koraframework.common.Either"))) {
+            return !type.getTypeArguments().isEmpty() && isStreamingResponse(type.getTypeArguments().getFirst());
         }
-        return switch (type.asElement().toString()) {
-            case "java.io.InputStream", "io.koraframework.http.common.body.HttpBodyInput" -> true;
-            case "io.koraframework.http.common.HttpResponseEntity", "io.koraframework.common.Either" ->
-                !type.getTypeArguments().isEmpty() && isStreamingResponse(type.getTypeArguments().getFirst());
-            default -> false;
-        };
+        return types.isAssignable(resultType, elements.getTypeElement(Closeable.class.getCanonicalName()).asType());
     }
 
     private boolean isEitherResponse(TypeMirror resultType) {

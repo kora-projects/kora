@@ -52,6 +52,7 @@ import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
+import java.io.Closeable
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -62,6 +63,7 @@ import java.util.regex.Pattern
 class ClientClassGenerator(private val resolver: Resolver) {
 
     private val PATH_PARAM_PATTERN: Pattern = Pattern.compile("\\{.+?}")
+    private val closeable = resolver.getClassDeclarationByName(Closeable::class.qualifiedName!!)!!.asStarProjectedType()
 
     fun generate(declaration: KSClassDeclaration): TypeSpec {
         val typeName = declaration.clientName()
@@ -688,10 +690,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
     private fun KSType.isStreamingResponse(): Boolean =
         when (declaration.qualifiedName?.asString()) {
-            "java.io.InputStream", "io.koraframework.http.common.body.HttpBodyInput" -> true
             "io.koraframework.http.common.HttpResponseEntity", "io.koraframework.common.Either" ->
                 arguments.firstOrNull()?.type?.resolveToUnderlying()?.isStreamingResponse() == true
-            else -> false
+            else -> closeable.isAssignableFrom(makeNotNullable())
         }
 
     private fun CodeBlock.Builder.decodeTry(applyStatement: String, vararg args: Any) {
