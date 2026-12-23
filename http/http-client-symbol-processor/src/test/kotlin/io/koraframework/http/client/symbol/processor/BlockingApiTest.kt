@@ -735,7 +735,7 @@ class BlockingApiTest : AbstractHttpClientTest() {
     }
 
     @Test
-    fun testBlockingDetachedInputStreamClosesResponse() {
+    fun testBlockingCustomStreamMapperOwnsResponseOnSuccess() {
         val mapper = Mockito.mock(HttpClientResponseMapper::class.java)
         compile(
             listOf(mapper), """
@@ -752,8 +752,15 @@ class BlockingApiTest : AbstractHttpClientTest() {
         val response = Mockito.mock(HttpClientResponse::class.java)
         whenever(response.code()).thenReturn(200)
         whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
-        whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(ByteArrayInputStream("file-content".toByteArray()))
-        Assertions.assertThat(client.invoke<InputStream>("download")!!.readAllBytes()).isEqualTo("file-content".toByteArray())
+        whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(object : ByteArrayInputStream("file-content".toByteArray()) {
+            override fun close() {
+                response.close()
+            }
+        })
+        client.invoke<InputStream>("download")!!.use { stream ->
+            Mockito.verify(response, Mockito.never()).close()
+            Assertions.assertThat(stream.readAllBytes()).isEqualTo("file-content".toByteArray())
+        }
         Mockito.verify(response).close()
 
         reset(mapper, response)

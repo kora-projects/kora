@@ -5,7 +5,6 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 import io.koraframework.application.graph.Lifecycle;
 import io.koraframework.http.client.common.request.HttpClientRequest;
-import io.koraframework.http.client.common.response.HttpClientResponseInputStream;
 import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
 import io.koraframework.logging.common.MDC;
 import org.junit.jupiter.api.AfterEach;
@@ -91,10 +90,10 @@ public abstract class HttpClientTestBase {
         var request = HttpClientRequest.get("/stream").build();
         var mapper = new HttpClientResponseMapperModule() {}.httpClientResponseInputStreamMapper();
 
-        try (var stream = HttpClientResponseInputStream.map(client.execute(request), mapper)) {
+        try (var stream = mapper.apply(client.execute(request))) {
             assertThat(stream.read()).isEqualTo((int) bytes[0]);
         }
-        try (var stream = HttpClientResponseInputStream.map(client.execute(request), mapper)) {
+        try (var stream = mapper.apply(client.execute(request))) {
             assertThat(stream.readAllBytes()).isEqualTo(bytes);
         }
     }

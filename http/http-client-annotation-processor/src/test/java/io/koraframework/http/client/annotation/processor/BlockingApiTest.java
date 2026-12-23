@@ -690,7 +690,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
     }
 
     @Test
-    public void testBlockingDetachedInputStreamClosesResponse() throws IOException {
+    public void testBlockingCustomStreamMapperOwnsResponseOnSuccess() throws IOException {
         var mapper = mock(HttpClientResponseMapper.class);
         var client = compileClient(List.of(mapper), """
             import java.io.InputStream;
@@ -704,8 +704,16 @@ public class BlockingApiTest extends AbstractHttpClientTest {
         var response = mock(HttpClientResponse.class);
         when(response.code()).thenReturn(200);
         when(httpClient.execute(any())).thenReturn(response);
-        when(mapper.apply(any())).thenReturn(new ByteArrayInputStream("file-content".getBytes()));
-        assertThat(client.<InputStream>invoke("download").readAllBytes()).isEqualTo("file-content".getBytes());
+        when(mapper.apply(any())).thenReturn(new ByteArrayInputStream("file-content".getBytes()) {
+            @Override
+            public void close() throws IOException {
+                response.close();
+            }
+        });
+        try (var stream = client.<InputStream>invoke("download")) {
+            verify(response, never()).close();
+            assertThat(stream.readAllBytes()).isEqualTo("file-content".getBytes());
+        }
         verify(response).close();
 
         reset(mapper, response);

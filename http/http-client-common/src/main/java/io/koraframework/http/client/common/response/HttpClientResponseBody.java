@@ -7,7 +7,6 @@ import org.jspecify.annotations.Nullable;
 import java.nio.ByteBuffer;
 
 final class HttpClientResponseBody extends StreamingHttpBodyInput {
-    final HttpClientResponse response;
     private final HttpBodyInput body;
 
     HttpClientResponseBody(HttpClientResponse response) {
@@ -16,7 +15,6 @@ final class HttpClientResponseBody extends StreamingHttpBodyInput {
 
     private HttpClientResponseBody(HttpClientResponse response, HttpBodyInput body) {
         super(body.contentType(), body.contentLength(), new HttpClientResponseInputStream(response, body.asInputStream()));
-        this.response = response;
         this.body = body;
     }
 

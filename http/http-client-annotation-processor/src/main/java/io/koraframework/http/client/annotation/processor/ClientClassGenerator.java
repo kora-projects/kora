@@ -365,9 +365,7 @@ public class ClientClassGenerator {
         }
         if (isStreamingResponse(returnType)) {
             b.beginControlFlow("try");
-            b.beginControlFlow("return $T.map(_client.execute(_request), _response ->", ClassName.get("io.koraframework.http.client.common.response", "HttpClientResponseInputStream"));
-            b.addCode(mapBlockingResponse(builder, methodData, returnType));
-            b.endControlFlow(")");
+            b.addCode(mapStreamingResponse(builder, methodData, returnType));
         } else {
             b.beginControlFlow("try (var _response = _client.execute(_request))");
             b.addCode(mapBlockingResponse(builder, methodData, returnType));
@@ -377,6 +375,41 @@ public class ClientClassGenerator {
         b.nextControlFlow("catch (Exception __e)")
             .addStatement("throw new $T(__e)", httpClientUnknownException);
         b.endControlFlow();// try response
+        return b.build();
+    }
+
+    private CodeBlock mapStreamingResponse(TypeSpec.Builder builder, MethodData methodData, TypeMirror returnType) {
+        var b = CodeBlock.builder();
+        var type = TypeName.get(returnType);
+        var either = ClassName.get("io.koraframework.common", "Either");
+        var entity = ClassName.get("io.koraframework.http.common", "HttpResponseEntity");
+        b.addStatement("var _streamResponse = _client.execute(_request)");
+        b.addStatement("$T _result", type);
+        b.addStatement("boolean _hasBody");
+        b.beginControlFlow("try");
+        b.add("$T _mapper = _response -> {\n", ParameterizedTypeName.get(httpClientResponseMapper, type));
+        b.indent().add(mapBlockingResponse(builder, methodData, returnType)).unindent();
+        b.addStatement("}");
+        b.addStatement("_result = _mapper.apply(_streamResponse)");
+        b.addStatement("Object _value = _result");
+        b.beginControlFlow("while (_value instanceof $T<?, ?> || _value instanceof $T<?>)", either, entity);
+        b.addStatement("_value = _value instanceof $T<?, ?> _either ? _either.left() : (($T<?>) _value).body()", either, entity);
+        b.endControlFlow();
+        b.addStatement("_hasBody = _value != null");
+        b.nextControlFlow("catch (Throwable _failure)");
+        b.beginControlFlow("try");
+        b.addStatement("_streamResponse.close()");
+        b.nextControlFlow("catch (Throwable _closeFailure)");
+        b.beginControlFlow("if (_failure != _closeFailure)");
+        b.addStatement("_failure.addSuppressed(_closeFailure)");
+        b.endControlFlow();
+        b.endControlFlow();
+        b.addStatement("throw _failure");
+        b.endControlFlow();
+        b.beginControlFlow("if (!_hasBody)");
+        b.addStatement("_streamResponse.close()");
+        b.endControlFlow();
+        b.addStatement("return _result");
         return b.build();
     }
 

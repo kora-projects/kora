@@ -576,10 +576,14 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         val resolvedReturnType = method.returnType!!.resolveToUnderlying()
         val streaming = resolvedReturnType.isStreamingResponse()
-        val returnStatement = if (streaming) "return@map " else "return "
+        val returnStatement = if (streaming) "return@run " else "return "
         b.add("try {").indent().add("\n")
         if (streaming) {
-            b.add("return %T.map(_client.execute(_request)) { _response ->", ClassName("io.koraframework.http.client.common.response", "HttpClientResponseInputStream")).indent().add("\n")
+            b.addStatement("val _response = _client.execute(_request)")
+            b.addStatement("val _result: %T", methodData.returnType.toTypeName())
+            b.addStatement("val _hasBody: Boolean")
+            b.beginControlFlow("try")
+            b.add("_result = %M {", MemberName("kotlin", "run")).indent().add("\n")
         } else {
             b.add("_client.execute(_request).%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
         }
@@ -641,6 +645,32 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         b.unindent()
         b.add("\n}")
+        if (streaming) {
+            b.add("\n")
+            b.addStatement("var _value: Any? = _result")
+            b.beginControlFlow("while (true)")
+            b.beginControlFlow("_value = when (_value)")
+            b.addStatement("is %T<*, *> -> _value.left()", ClassName("io.koraframework.common", "Either"))
+            b.addStatement("is %T<*> -> _value.body()", ClassName("io.koraframework.http.common", "HttpResponseEntity"))
+            b.addStatement("else -> break")
+            b.endControlFlow()
+            b.endControlFlow()
+            b.addStatement("_hasBody = _value != null")
+            b.nextControlFlow("catch (_failure: Throwable)")
+            b.beginControlFlow("try")
+            b.addStatement("_response.close()")
+            b.nextControlFlow("catch (_closeFailure: Throwable)")
+            b.beginControlFlow("if (_failure !== _closeFailure)")
+            b.addStatement("_failure.addSuppressed(_closeFailure)")
+            b.endControlFlow()
+            b.endControlFlow()
+            b.addStatement("throw _failure")
+            b.endControlFlow()
+            b.beginControlFlow("if (!_hasBody)")
+            b.addStatement("_response.close()")
+            b.endControlFlow()
+            b.addStatement("return _result")
+        }
         b.unindent()
         b.add("\n} catch (_e: %T) {\n", ExecutionException::class.asClassName())
         b.add("  _e.cause?.let {\n")
