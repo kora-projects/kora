@@ -18,7 +18,10 @@ public final class HttpClientResponseInputStream extends FilterInputStream {
     public synchronized void close() throws IOException {
         if (!this.closed) {
             this.closed = true;
-            this.response.close();
+            var stream = this.in;
+            try (stream) {
+                this.response.close();
+            }
         }
     }
 
