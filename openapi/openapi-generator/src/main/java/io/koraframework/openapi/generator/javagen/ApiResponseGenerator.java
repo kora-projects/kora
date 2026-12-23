@@ -80,7 +80,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
         var headerNames = response.headers.stream().map(header -> header.nameInCamelCase).collect(Collectors.toSet());
         for (var header : response.headers) {
             var headerName = header.nameInCamelCase;
-            if (streamingOperation && (headerName.equals("close") || headerName.equals("streamingBody"))) {
+            if (streamingOperation && headerName.equals("streamingBody")) {
                 var base = headerName + "Header";
                 headerName = base;
                 for (int suffix = 2; !headerNames.add(headerName); suffix++) {

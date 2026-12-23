@@ -7,7 +7,6 @@ import io.koraframework.http.client.common.declarative.HttpClientOperationConfig
 import io.koraframework.http.client.common.interceptor.HttpClientInterceptor;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
-import io.koraframework.http.client.common.response.HttpClientStreamingResponse;
 import io.koraframework.http.client.common.response.SimpleHttpClientResponse;
 import io.koraframework.http.client.common.telemetry.HttpClientTelemetryFactory;
 import io.koraframework.http.client.symbol.processor.HttpClientSymbolProcessorProvider;
@@ -45,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
     @ParameterizedTest
     @ValueSource(strings = {"java-client", "kotlin-client"})
-    void rawBodyResponseWrapperKeepsStreamOpenUntilClosed(String mode) throws Exception {
+    void rawBodyResponseStreamClosesUnderlyingResponse(String mode) throws Exception {
         var name = "petstoreV3_streaming_response";
         var files = generate(name, mode, getClass().getResource("/example/" + name + ".yaml").toExternalForm(),
             new SwaggerParams.Options().setRawBodyMode("BODY"));
@@ -109,16 +108,16 @@ public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
         var implementation = classes.loadClass(apiPackage + "$DefaultApi_ClientImpl").getConstructors()[0]
             .newInstance(client, config, telemetry, mapper, interceptor);
 
-        try (var response = (HttpClientStreamingResponse) implementation.getClass().getMethod("download")
-            .invoke(implementation)) {
+        var response = implementation.getClass().getMethod("download").invoke(implementation);
+        assertFalse(response instanceof AutoCloseable);
+        var contentAccessor = mode.equals("java-client") ? "content" : "getContent";
+        try (var content = (InputStream) response.getClass().getMethod(contentAccessor).invoke(response)) {
             assertFalse(responseClosed.get());
             assertFalse(streamClosed.get());
-            var contentAccessor = mode.equals("java-client") ? "content" : "getContent";
-            var content = (InputStream) response.getClass().getMethod(contentAccessor).invoke(response);
             assertArrayEquals(payload, content.readAllBytes());
             var headerAccessor = mode.equals("java-client") ? "xFilename" : "getXFilename";
             assertEquals("test.bin", response.getClass().getMethod(headerAccessor).invoke(response));
-            var closeHeaderAccessor = mode.equals("java-client") ? "closeHeader" : "getClose";
+            var closeHeaderAccessor = mode.equals("java-client") ? "close" : "getClose";
             assertEquals("header-value", response.getClass().getMethod(closeHeaderAccessor).invoke(response));
         }
         assertTrue(responseClosed.get());
