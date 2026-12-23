@@ -1891,6 +1891,17 @@ public class KoraCodegen extends DefaultCodegen {
     @Override
     public CodegenOperation fromOperation(String path, String httpMethod, Operation operation, List<Server> servers) {
         CodegenOperation op = super.fromOperation(path, httpMethod, operation, servers);
+        if (params.codegenMode.isClient() && params.rawBodyMode == CodegenParams.RawBodyMode.BODY
+            && op.responses.stream().anyMatch(AbstractGenerator::isRawResponse)) {
+            var successes = op.responses.stream().filter(AbstractGenerator::isSuccessCode).toList();
+            if (!successes.isEmpty() && successes.stream().allMatch(AbstractGenerator::isRawResponse)) {
+                for (var response : successes) {
+                    response.vendorExtensions.put(AbstractGenerator.STREAMING_BODY, true);
+                }
+            } else {
+                LOGGER.warn("Operation '{}' uses BYTES for raw response bodies because BODY requires all declared 2xx responses to have a raw body", op.operationId);
+            }
+        }
         op.path = sanitizePath(op.path);
         for (var p : op.allParams) {
             if (p.isDeepObject) {

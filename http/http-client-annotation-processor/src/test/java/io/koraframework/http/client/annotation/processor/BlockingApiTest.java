@@ -12,6 +12,7 @@ import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.common.body.HttpBody;
+import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
 import io.koraframework.http.common.header.HttpHeaders;
 import org.assertj.core.api.Assertions;
@@ -585,6 +586,44 @@ public class BlockingApiTest extends AbstractHttpClientTest {
 
         onRequest("POST", "http://test-url:8080/test2", rs -> rs.withCode(200));
         client.invoke("request1");
+    }
+
+    @Test
+    public void testHttpBodyInputTransfersResponse() throws IOException {
+        var mappers = new HttpClientResponseMapperModule() {};
+        var bodyMapper = mappers.httpClientResponseBodyInputMapper();
+        var eitherMapper = mappers.httpClientEitherResponseMapper(bodyMapper, response -> "error");
+        record Variant(String type, HttpClientResponseMapper<?> mapper) {}
+        for (var variant : List.of(
+            new Variant("HttpBodyInput", bodyMapper),
+            new Variant("Either<HttpBodyInput, String>", eitherMapper),
+            new Variant("HttpResponseEntity<Either<HttpBodyInput, String>>", mappers.httpClientResponseEntityResponseMapper(eitherMapper)))) {
+            var client = compileClient(List.of(variant.mapper()), """
+                import io.koraframework.common.Either;
+                import io.koraframework.http.common.HttpResponseEntity;
+                import io.koraframework.http.common.body.HttpBodyInput;
+                @HttpClient
+                public interface TestClient {
+                  @HttpRoute(method = "GET", path = "/download")
+                  %s download();
+                }
+                """.formatted(variant.type()));
+            var payload = "file-content".getBytes();
+            var response = mock(HttpClientResponse.class);
+            when(response.code()).thenReturn(200);
+            when(response.headers()).thenReturn(HttpHeaders.empty());
+            when(response.body()).thenReturn(HttpBody.octetStream(payload));
+            when(httpClient.execute(any())).thenReturn(response);
+            var result = client.<Object>invoke("download");
+            var value = result instanceof HttpResponseEntity<?> entity ? entity.body() : result;
+            try (var body = (HttpBodyInput) (value instanceof Either.Left<?, ?> success ? success.value() : value)) {
+                verify(response, never()).close();
+                assertThat(body.contentType()).isEqualTo("application/octet-stream");
+                assertThat(body.contentLength()).isEqualTo(payload.length);
+                assertThat(body.asInputStream().readAllBytes()).isEqualTo(payload);
+            }
+            verify(response).close();
+        }
     }
 
     @Test

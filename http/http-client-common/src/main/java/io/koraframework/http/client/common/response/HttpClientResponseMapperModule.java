@@ -53,7 +53,7 @@ public interface HttpClientResponseMapperModule {
 
     @DefaultComponent
     default HttpClientResponseMapper<HttpBodyInput> httpClientResponseBodyInputMapper() {
-        return HttpClientResponse::body;
+        return HttpClientResponseBody::new;
     }
 
     @DefaultComponent

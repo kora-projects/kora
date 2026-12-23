@@ -1,28 +1,23 @@
 package io.koraframework.http.client.common.response;
 
+import io.koraframework.common.Either;
 import io.koraframework.http.common.HttpResponseEntity;
+import org.jspecify.annotations.Nullable;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
 public final class HttpClientResponseInputStream extends FilterInputStream {
-    private static final ScopedValue<Mapping> MAPPING = ScopedValue.newInstance();
-
-    private static final class Mapping {
-        private final HttpClientResponse response;
-        private Object result;
-
-        private Mapping(HttpClientResponse response) {
-            this.response = response;
-        }
-    }
-
     private final HttpClientResponse response;
     private boolean closed;
 
     HttpClientResponseInputStream(HttpClientResponse response) {
-        super(response.body().asInputStream());
+        this(response, response.body().asInputStream());
+    }
+
+    HttpClientResponseInputStream(HttpClientResponse response, InputStream input) {
+        super(input);
         this.response = response;
     }
 
@@ -37,25 +32,12 @@ public final class HttpClientResponseInputStream extends FilterInputStream {
         }
     }
 
-    public static <T> T transfer(HttpClientResponse response, InputStream content, T result) {
-        if (content instanceof HttpClientResponseInputStream stream && stream.response == response && MAPPING.isBound()) {
-            var mapping = MAPPING.get();
-            if (mapping.response == response) {
-                mapping.result = result;
-            }
-        }
-        return result;
-    }
-
     public static <T> T map(HttpClientResponse response, HttpClientResponseMapper<T> mapper) throws IOException {
-        var mapping = new Mapping(response);
         T result;
         boolean transferred;
         try {
-            result = ScopedValue.where(MAPPING, mapping).call(() -> mapper.apply(response));
-            var body = result instanceof HttpResponseEntity<?> entity ? entity.body() : result;
-            transferred = (result != null && mapping.result == result)
-                || (body instanceof HttpClientResponseInputStream stream && stream.response == response);
+            result = mapper.apply(response);
+            transferred = ownsResponse(result, response);
         } catch (Throwable failure) {
             try {
                 response.close();
@@ -70,5 +52,15 @@ public final class HttpClientResponseInputStream extends FilterInputStream {
             response.close();
         }
         return result;
+    }
+
+    private static boolean ownsResponse(@Nullable Object result, HttpClientResponse response) {
+        return switch (result) {
+            case HttpClientResponseInputStream stream -> stream.response == response;
+            case HttpClientResponseBody body -> body.response == response;
+            case HttpResponseEntity<?> entity -> ownsResponse(entity.body(), response);
+            case Either.Left<?, ?> success -> ownsResponse(success.value(), response);
+            case null, default -> false;
+        };
     }
 }

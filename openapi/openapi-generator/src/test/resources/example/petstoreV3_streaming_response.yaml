@@ -15,3 +15,4 @@ paths:
           content:
             application/octet-stream:
               schema: {type: object}
+        '400': {description: Bad request}

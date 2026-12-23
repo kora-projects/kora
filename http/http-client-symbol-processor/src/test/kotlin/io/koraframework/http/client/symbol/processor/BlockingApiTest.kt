@@ -11,6 +11,7 @@ import io.koraframework.http.client.common.response.HttpClientResponse
 import io.koraframework.http.client.common.response.HttpClientResponseMapper
 import io.koraframework.http.common.HttpResponseEntity
 import io.koraframework.http.common.body.HttpBody
+import io.koraframework.http.common.body.HttpBodyInput
 import io.koraframework.http.client.common.response.HttpClientResponseMapperModule
 import io.koraframework.http.common.header.HttpHeaders
 import org.assertj.core.api.Assertions
@@ -619,6 +620,49 @@ class BlockingApiTest : AbstractHttpClientTest() {
 
         onRequest("POST", "http://test-url:8080/test2") { rs -> rs.withCode(200) }
         client.invoke<Unit>("request1")
+    }
+
+    @Test
+    fun testHttpBodyInputTransfersResponse() {
+        val mappers = object : HttpClientResponseMapperModule {}
+        val bodyMapper = mappers.httpClientResponseBodyInputMapper()
+        val eitherMapper = mappers.httpClientEitherResponseMapper(bodyMapper) { "error" }
+        for ((type, mapper) in listOf(
+            "Body" to bodyMapper,
+            "Either<Body, String>" to eitherMapper,
+            "HttpResponseEntity<Either<Body, String>>" to mappers.httpClientResponseEntityResponseMapper(eitherMapper)
+        )) {
+            compile(
+                listOf(mapper), """
+                import io.koraframework.common.Either
+                import io.koraframework.http.common.HttpResponseEntity
+                import io.koraframework.http.common.body.HttpBodyInput
+
+                typealias Body = HttpBodyInput
+
+                @HttpClient
+                interface TestClient {
+                  @HttpRoute(method = "GET", path = "/download")
+                  fun download(): $type
+                }
+                """.trimIndent()
+            )
+            val payload = "file-content".toByteArray()
+            val response = Mockito.mock(HttpClientResponse::class.java)
+            whenever(response.code()).thenReturn(200)
+            whenever(response.headers()).thenReturn(HttpHeaders.empty())
+            whenever(response.body()).thenReturn(HttpBody.octetStream(payload))
+            whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+            val result = client.invoke<Any>("download")
+            val value = if (result is HttpResponseEntity<*>) result.body() else result
+            ((if (value is Either.Left<*, *>) value.value() else value) as HttpBodyInput).use { body ->
+                Mockito.verify(response, Mockito.never()).close()
+                Assertions.assertThat(body.contentType()).isEqualTo("application/octet-stream")
+                Assertions.assertThat(body.contentLength()).isEqualTo(payload.size.toLong())
+                Assertions.assertThat(body.asInputStream().readAllBytes()).isEqualTo(payload)
+            }
+            Mockito.verify(response).close()
+        }
     }
 
     @Test

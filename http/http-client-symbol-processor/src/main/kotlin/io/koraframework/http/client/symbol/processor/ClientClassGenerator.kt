@@ -52,7 +52,6 @@ import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
-import java.io.InputStream
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -576,8 +575,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
         val resolvedReturnType = method.returnType!!.resolveToUnderlying()
-        val streaming = resolvedReturnType.responseBodyType().isClass(InputStream::class.asClassName()) ||
-            method.findAnnotation(ClassName("io.koraframework.http.client.common.annotation", "StreamingResponse")) != null
+        val streaming = resolvedReturnType.isStreamingResponse()
         val returnStatement = if (streaming) "return@map " else "return "
         b.add("try {").indent().add("\n")
         if (streaming) {
@@ -658,12 +656,13 @@ class ClientClassGenerator(private val resolver: Resolver) {
         return m.addCode(b.build()).build()
     }
 
-    private fun KSType.responseBodyType(): KSType {
-        if (this.declaration.qualifiedName?.asString() == "io.koraframework.http.common.HttpResponseEntity") {
-            return this.arguments.firstOrNull()?.type?.resolveToUnderlying() ?: this
+    private fun KSType.isStreamingResponse(): Boolean =
+        when (declaration.qualifiedName?.asString()) {
+            "java.io.InputStream", "io.koraframework.http.common.body.HttpBodyInput" -> true
+            "io.koraframework.http.common.HttpResponseEntity", "io.koraframework.common.Either" ->
+                arguments.firstOrNull()?.type?.resolveToUnderlying()?.isStreamingResponse() == true
+            else -> false
         }
-        return this
-    }
 
     private fun CodeBlock.Builder.decodeTry(applyStatement: String, vararg args: Any) {
         controlFlow("try") {
@@ -947,11 +946,6 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     parameters.add(parameter)
                 }
                 val returnType = function.returnType!!.resolve()
-                val bodyType = function.returnType!!.resolveToUnderlying().responseBodyType()
-                val httpBodyInput = resolver.getClassDeclarationByName("io.koraframework.http.common.body.HttpBodyInput")!!.asStarProjectedType()
-                if (httpBodyInput.isAssignableFrom(bodyType.makeNotNullable())) {
-                    throw ProcessingErrorException("HTTP client methods must return InputStream instead of HttpBodyInput", function)
-                }
                 val responseCodeMappers = this.parseMapperData(function)
                 val responseMapper = function.parseMappingData().getMapping(httpClientResponseMapper)
                 result.add(MethodData(function, returnType, responseMapper, responseCodeMappers, parameters))

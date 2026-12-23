@@ -292,9 +292,10 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
             b.addAnnotation(AnnotationSpec.builder(Classes.mapping)
                 .addMember("value", "$T.class", ClassName.bestGuess(clientMapping.type()))
                 .build());
-        } else if (usesSuccessfulResponseMapper(ctx, operation)) {
+        } else if (usesStreamingOperationMapper(operation) || usesSuccessfulResponseMapper(ctx, operation)) {
+            var suffix = params.clientResponseMode == SUCCESSFUL ? "SuccessfulResponseMapper" : "StreamingResponseMapper";
             b.addAnnotation(AnnotationSpec.builder(Classes.mapping)
-                .addMember("value", "$T.class", ClassName.get(apiPackage, ctx.get("classname") + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + "SuccessfulResponseMapper"))
+                .addMember("value", "$T.class", ClassName.get(apiPackage, ctx.get("classname") + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + suffix))
                 .build());
         } else {
             var op = StringUtils.capitalize(operation.operationId);
@@ -341,9 +342,6 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
         }
 
         this.buildInterceptors(ctx, operation, Classes.httpClientInterceptor).forEach(b::addAnnotation);
-        if (rawResponseEntityType(operation) == null && operation.responses.stream().anyMatch(this::hasStreamingBody)) {
-            b.addAnnotation(Classes.streamingResponse);
-        }
         b.returns(clientReturnType(ctx, operation));
         if (operation.hasAuthMethods && params.authAsMethodArgument) {
             for (var param : this.buildAuthParameters(operation)) {
@@ -397,9 +395,9 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
     }
 
     private TypeName clientReturnType(OperationsMap ctx, CodegenOperation operation) {
-        var entityType = rawResponseEntityType(operation);
-        if (entityType != null) {
-            return entityType;
+        var streamingType = streamingClientReturnType(operation, fullResponseType(ctx, operation));
+        if (streamingType != null) {
+            return streamingType;
         }
         var responseClassName = fullResponseType(ctx, operation);
         if (params.clientResponseMode != SUCCESSFUL) {

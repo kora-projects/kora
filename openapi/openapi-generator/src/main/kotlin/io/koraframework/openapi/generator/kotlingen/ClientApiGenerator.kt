@@ -40,10 +40,11 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
                     .addMember("value = %T::class", com.palantir.javapoet.ClassName.bestGuess(clientMapping.type()).asKt())
                     .build()
             )
-        } else if (usesSuccessfulResponseMapper(ctx, operation)) {
+        } else if (usesStreamingOperationMapper(operation) || usesSuccessfulResponseMapper(ctx, operation)) {
+            val suffix = if (params.clientResponseMode == SUCCESSFUL) "SuccessfulResponseMapper" else "StreamingResponseMapper"
             b.addAnnotation(
                 AnnotationSpec.builder(Classes.mapping.asKt())
-                    .addMember("value = %T::class", ClassName(apiPackage, ctx.get("classname").toString() + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + "SuccessfulResponseMapper"))
+                    .addMember("value = %T::class", ClassName(apiPackage, ctx.get("classname").toString() + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + suffix))
                     .build()
             )
         } else {
@@ -105,9 +106,6 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         if (operation.isDeprecated) {
             b.addAnnotation(AnnotationSpec.builder(Deprecated::class.asClassName()).addMember("%S", "deprecated").build())
         }
-        if (rawResponseEntityType(operation) == null && operation.responses.any(::hasStreamingBody)) {
-            b.addAnnotation(Classes.streamingResponse.asKt())
-        }
         b.returns(clientReturnType(ctx, operation))
         if (operation.hasAuthMethods && params.authAsMethodArgument) {
             b.addParameter(this.buildAuthParameter(operation));
@@ -160,7 +158,8 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun clientReturnType(ctx: OperationsMap, operation: CodegenOperation): TypeName {
-        rawResponseEntityType(operation)?.let { return it.asKt() }
+        streamingClientReturnType(operation, com.palantir.javapoet.ClassName.get(apiPackage, ctx["classname"].toString() + "Responses")
+            .nestedClass(capitalize(operation.operationId) + "ApiResponse"))?.let { return it.asKt() }
         val responseClassName = fullResponseType(ctx, operation)
         if (params.clientResponseMode != SUCCESSFUL) {
             return responseClassName
