@@ -1003,11 +1003,11 @@ public class HttpClientKotlinOpenapiTest extends BaseKotlinOpenapiTest {
         assertTrue(containsMultilineStoreInventoryReturn(apiContent));
         assertTrue(responsesContent.contains("public sealed interface StoreInventoryApiResponse"));
         assertTrue(responsesContent.contains("public data class StoreInventory200ApiResponse("));
-        assertTrue(responsesContent.contains("public val content: HttpBodyInput"));
+        assertTrue(responsesContent.contains("public val content: InputStream"));
         assertTrue(responsesContent.contains("public data class StoreInventory400ApiResponse("));
         assertTrue(responsesContent.contains("public val content: ErrorMessage"));
         assertTrue(responsesContent.contains("public data class StoreInventory500ApiResponse("));
-        assertTrue(responsesContent.contains("public val content: HttpBodyInput"));
+        assertTrue(responsesContent.contains("public val content: InputStream"));
         assertTrue(responsesContent.contains("public sealed interface RawObjectApiResponse"));
         assertTrue(responsesContent.contains("public data class RawObject200ApiResponse("));
         assertTrue(responsesContent.contains("public data class RawObject400ApiResponse("));

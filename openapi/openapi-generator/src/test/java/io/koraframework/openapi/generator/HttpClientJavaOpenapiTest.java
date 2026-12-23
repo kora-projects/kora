@@ -1,9 +1,18 @@
 package io.koraframework.openapi.generator;
 
 import io.koraframework.http.client.common.exception.HttpClientResponseException;
+import io.koraframework.http.client.common.HttpClient;
+import io.koraframework.http.client.common.declarative.DeclarativeHttpClientOperationData;
+import io.koraframework.http.client.common.declarative.HttpClientOperationConfig;
+import io.koraframework.http.client.common.interceptor.HttpClientInterceptor;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
+import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
+import io.koraframework.http.client.common.response.HttpClientStreamingResponse;
 import io.koraframework.http.client.common.response.SimpleHttpClientResponse;
+import io.koraframework.http.client.common.telemetry.HttpClientTelemetryFactory;
+import io.koraframework.http.client.symbol.processor.HttpClientSymbolProcessorProvider;
 import io.koraframework.http.common.body.HttpBody;
+import io.koraframework.http.common.body.StreamingHttpBodyInput;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.annotation.processor.common.JavaCompilation;
 import io.koraframework.annotation.processor.common.TestUtils;
@@ -11,6 +20,7 @@ import io.koraframework.aop.annotation.processor.AopAnnotationProcessor;
 import io.koraframework.http.client.annotation.processor.HttpClientAnnotationProcessor;
 import io.koraframework.json.annotation.processor.JsonAnnotationProcessor;
 import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
+import io.koraframework.ksp.common.KotlinCompilation;
 import io.koraframework.validation.annotation.processor.ValidAnnotationProcessor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,15 +28,103 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.tools.Diagnostic;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"java-client", "kotlin-client"})
+    void rawBodyResponseWrapperKeepsStreamOpenUntilClosed(String mode) throws Exception {
+        var name = "petstoreV3_streaming_response";
+        var files = generate(name, mode, getClass().getResource("/example/" + name + ".yaml").toExternalForm(),
+            new SwaggerParams.Options().setRawBodyMode("BODY"));
+        ClassLoader classes;
+        if (mode.equals("java-client")) {
+            classes = new JavaCompilation()
+                .withProcessor(new HttpClientAnnotationProcessor())
+                .withSources(files.stream().map(java.io.File::toPath).filter(path -> path.toString().endsWith(".java")).toList())
+                .withTargetClassesDir(javaClasses)
+                .withGeneratedSourcesDir(javaSourcesDir)
+                .compile();
+        } else {
+            var compilation = new KotlinCompilation();
+            for (var file : files) {
+                if (file.getName().endsWith(".kt")) {
+                    var target = compilation.getBaseDir().resolve("sources").resolve(openapiSourcesDir.relativize(file.toPath()));
+                    Files.createDirectories(target.getParent());
+                    Files.copy(file.toPath(), target);
+                    compilation.withSrc(target);
+                }
+            }
+            classes = compilation.withProcessors(List.of(new HttpClientSymbolProcessorProvider())).compile();
+        }
+
+        var apiPackage = "io.koraframework.openapi.generator." + name + "." + mode.replace('-', '_') + ".api.";
+        var payload = "streamed download".getBytes(StandardCharsets.UTF_8);
+        var responseClosed = new AtomicBoolean();
+        var streamClosed = new AtomicBoolean();
+        var stream = new InputStream() {
+            private final ByteArrayInputStream delegate = new ByteArrayInputStream(payload);
+
+            @Override
+            public int read() throws IOException {
+                if (streamClosed.get() || responseClosed.get()) {
+                    throw new IOException("stream closed");
+                }
+                return delegate.read();
+            }
+
+            @Override
+            public void close() {
+                streamClosed.set(true);
+            }
+        };
+        HttpClient client = request -> new SimpleHttpClientResponse(200, HttpHeaders.of("x-filename", "test.bin", "close", "header-value"),
+            new StreamingHttpBodyInput("application/octet-stream", payload.length, stream), () -> responseClosed.set(true));
+        var configType = classes.loadClass(apiPackage + "$DefaultApi_Config");
+        var operationConfig = Proxy.newProxyInstance(classes, new Class<?>[]{HttpClientOperationConfig.class},
+            (proxy, method, args) -> null);
+        var config = Proxy.newProxyInstance(classes, new Class<?>[]{configType}, (proxy, method, args) -> switch (method.getName()) {
+            case "url" -> "http://localhost";
+            case "apply" -> new DeclarativeHttpClientOperationData(client, "http://localhost/download", null);
+            case "download" -> operationConfig;
+            default -> null;
+        });
+        var delegate = new HttpClientResponseMapperModule() {}.httpClientResponseInputStreamMapper();
+        var mapper = classes.loadClass(apiPackage + "DefaultApiClientResponseMappers$Download200ApiResponseMapper")
+            .getConstructors()[0].newInstance(delegate);
+        HttpClientTelemetryFactory telemetry = (nameArg, operation, telemetryConfig) -> null;
+        HttpClientInterceptor interceptor = (chain, request) -> chain.process(request);
+        var implementation = classes.loadClass(apiPackage + "$DefaultApi_ClientImpl").getConstructors()[0]
+            .newInstance(client, config, telemetry, mapper, interceptor);
+
+        try (var response = (HttpClientStreamingResponse) implementation.getClass().getMethod("download")
+            .invoke(implementation)) {
+            assertFalse(responseClosed.get());
+            assertFalse(streamClosed.get());
+            var contentAccessor = mode.equals("java-client") ? "content" : "getContent";
+            var content = (InputStream) response.getClass().getMethod(contentAccessor).invoke(response);
+            assertArrayEquals(payload, content.readAllBytes());
+            var headerAccessor = mode.equals("java-client") ? "xFilename" : "getXFilename";
+            assertEquals("test.bin", response.getClass().getMethod(headerAccessor).invoke(response));
+            var closeHeaderAccessor = mode.equals("java-client") ? "closeHeader" : "getClose";
+            assertEquals("header-value", response.getClass().getMethod(closeHeaderAccessor).invoke(response));
+        }
+        assertTrue(responseClosed.get());
+        assertTrue(streamClosed.get());
+    }
+
     @Test
     void mapResponseWithTypedValuesIsAJsonMap() throws Exception {
         var files = generate(
@@ -1642,20 +1740,20 @@ public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
         assertTrue(containsMultilineStoreInventoryReturn(apiContent));
         assertTrue(responsesContent.contains("sealed interface StoreInventoryApiResponse"));
         assertTrue(responsesContent.contains("record StoreInventory200ApiResponse("));
-        assertTrue(responsesContent.contains("HttpBodyInput content) implements StoreInventoryObjectApiResponse"));
+        assertTrue(responsesContent.contains("InputStream content) implements StoreInventoryObjectApiResponse"));
         assertTrue(responsesContent.contains("StoreInventory400ApiResponse"));
         assertTrue(responsesContent.contains("ErrorMessage"));
         assertTrue(responsesContent.contains("implements StoreInventory"));
         assertTrue(responsesContent.contains("record StoreInventory500ApiResponse("));
-        assertTrue(responsesContent.contains("HttpBodyInput content) implements StoreInventoryObjectApiResponse"));
+        assertTrue(responsesContent.contains("InputStream content) implements StoreInventoryObjectApiResponse"));
         assertTrue(responsesContent.contains("sealed interface RawObjectApiResponse"));
         assertTrue(responsesContent.contains("record RawObject200ApiResponse("));
-        assertTrue(responsesContent.contains("HttpBodyInput content) implements RawObjectObjectApiResponse"));
+        assertTrue(responsesContent.contains("InputStream content) implements RawObjectObjectApiResponse"));
         assertTrue(responsesContent.contains("record RawObject400ApiResponse("));
         assertTrue(responsesContent.contains("record RawObject500ApiResponse("));
-        assertTrue(responseMapperContent.contains("private final HttpClientResponseMapper<HttpBodyInput> delegate"));
+        assertTrue(responseMapperContent.contains("private final HttpClientResponseMapper<InputStream> delegate"));
         assertTrue(responseMapperContent.contains("private final HttpClientResponseMapper<ErrorMessage> delegate"));
-        assertFalse(responseMapperContent.contains("@Json HttpClientResponseMapper<HttpBodyInput>"));
+        assertFalse(responseMapperContent.contains("@Json HttpClientResponseMapper<InputStream>"));
         assertTrue(responseMapperContent.contains("@DefaultComponent"));
         assertTrue(responseMapperContent.contains("class StoreInventory200ApiResponseMapper"));
         assertFalse(responseMapperContent.contains("public static final class StoreInventory200ApiResponseMapper"));

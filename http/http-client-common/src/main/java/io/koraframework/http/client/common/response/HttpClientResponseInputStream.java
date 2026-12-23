@@ -30,7 +30,11 @@ public final class HttpClientResponseInputStream extends FilterInputStream {
         boolean transferred;
         try {
             result = mapper.apply(response);
-            var body = result instanceof HttpResponseEntity<?> entity ? entity.body() : result;
+            var body = switch (result) {
+                case HttpResponseEntity<?> entity -> entity.body();
+                case HttpClientStreamingResponse streaming -> streaming.streamingBody();
+                case null, default -> result;
+            };
             transferred = body instanceof HttpClientResponseInputStream stream && stream.response == response;
         } catch (Throwable failure) {
             try {

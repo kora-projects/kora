@@ -575,7 +575,10 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
-        val streaming = method.returnType!!.resolveToUnderlying().responseBodyType().isClass(InputStream::class.asClassName())
+        val resolvedReturnType = method.returnType!!.resolveToUnderlying()
+        val streamingResponse = resolver.getClassDeclarationByName("io.koraframework.http.client.common.response.HttpClientStreamingResponse")!!.asStarProjectedType()
+        val streaming = streamingResponse.isAssignableFrom(resolvedReturnType.makeNotNullable()) ||
+            resolvedReturnType.responseBodyType().isClass(InputStream::class.asClassName())
         val returnStatement = if (streaming) "return@map " else "return "
         b.add("try {").indent().add("\n")
         if (streaming) {
@@ -583,7 +586,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         } else {
             b.add("_client.execute(_request).%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
         }
-        val isNullableResult = method.returnType?.resolveToUnderlying()?.isMarkedNullable == true
+        val isNullableResult = resolvedReturnType.isMarkedNullable
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
             b.add(returnStatement)

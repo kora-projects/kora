@@ -1132,7 +1132,7 @@ public abstract class AbstractGenerator<C, R> {
             return ClassName.get(Object.class);
         }
         return params.codegenMode.isClient()
-            ? Classes.httpBodyInput
+            ? ClassName.get(java.io.InputStream.class)
             : Classes.httpBodyOutput;
     }
 

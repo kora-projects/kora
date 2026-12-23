@@ -3,8 +3,11 @@ package io.koraframework.openapi.generator.kotlingen
 import com.squareup.kotlinpoet.*
 import org.openapitools.codegen.CodegenResponse
 import org.openapitools.codegen.model.OperationsMap
+import java.io.InputStream
 
 class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
+    private val streamingResponse = ClassName("io.koraframework.http.client.common.response", "HttpClientStreamingResponse")
+
     override fun generate(ctx: OperationsMap): FileSpec {
         val className = ClassName(apiPackage, ctx["classname"].toString() + "Responses")
         val b = TypeSpec.interfaceBuilder(className)
@@ -17,6 +20,9 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 val t = TypeSpec.interfaceBuilder(responseClassName)
                     .addAnnotation(generated())
                     .addModifiers(KModifier.SEALED)
+                if (operation.responses.any(::hasStreamingBody)) {
+                    t.addSuperinterface(streamingResponse)
+                }
                 val sharedResponses = if (params.codegenMode.isClient) sharedResponses(responseClassName, operation.responses) else emptyMap()
                 sharedResponses.values.forEach { t.addType(it.type) }
                 for (response in operation.responses) {
@@ -63,6 +69,16 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
             }
             t.addProperty(contentProperty.build())
         }
+        if (hasStreamingBody(response)) {
+            if (name.enclosingClassName()?.enclosingClassName() == null) {
+                t.addSuperinterface(streamingResponse)
+            }
+            t.addFunction(FunSpec.builder("streamingBody")
+                .addModifiers(KModifier.OVERRIDE)
+                .returns(InputStream::class.asClassName())
+                .addStatement("return content")
+                .build())
+        }
         for (header in response.headers) {
             var type: TypeName = String::class.asClassName() // todo Some header decoding maybe? We can do it
             if (!header.required) {
@@ -84,6 +100,9 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
         }
         return t.primaryConstructor(c.build()).build()
     }
+
+    private fun hasStreamingBody(response: CodegenResponse): Boolean =
+        params.codegenMode.isClient && response.dataType != null && asType(response).asKt() == InputStream::class.asClassName()
 
     private fun sharedResponses(responseClassName: ClassName, responses: List<CodegenResponse>): Map<String, SharedResponse> {
         return responses.asSequence()

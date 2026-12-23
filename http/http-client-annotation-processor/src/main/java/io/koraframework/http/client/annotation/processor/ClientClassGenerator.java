@@ -815,7 +815,9 @@ public class ClientClassGenerator {
     }
 
     private boolean isInputStreamResponse(TypeMirror resultType) {
-        return types.isSameType(responseBodyType(resultType), elements.getTypeElement(InputStream.class.getCanonicalName()).asType());
+        var streamingResponse = elements.getTypeElement("io.koraframework.http.client.common.response.HttpClientStreamingResponse").asType();
+        return types.isAssignable(resultType, streamingResponse)
+            || types.isSameType(responseBodyType(resultType), elements.getTypeElement(InputStream.class.getCanonicalName()).asType());
     }
 
     private boolean isEitherResponse(TypeMirror resultType) {
