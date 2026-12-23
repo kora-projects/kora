@@ -62,6 +62,8 @@ public abstract class AbstractGenerator<C, R> {
         public static final ClassName cookie = ClassName.get("io.koraframework.http.common.annotation", "Cookie");
 
         public static final ClassName tag = ClassName.get("io.koraframework.common.annotation", "Tag");
+        public static final ClassName streamingResponse = ClassName.get("io.koraframework.http.client.common.annotation", "StreamingResponse");
+        public static final ClassName responseInputStream = ClassName.get("io.koraframework.http.client.common.response", "HttpClientResponseInputStream");
         public static final ClassName component = ClassName.get("io.koraframework.common.annotation", "Component");
         public static final ClassName defaultComponent = ClassName.get("io.koraframework.common.annotation", "DefaultComponent");
         public static final ClassName module = ClassName.get("io.koraframework.common.annotation", "Module");
@@ -1157,6 +1159,27 @@ public abstract class AbstractGenerator<C, R> {
 
     protected boolean requiresJsonMapper(IJsonSchemaValidationProperties schema) {
         return !isBareObject(schema) || params.rawBodyMode == CodegenParams.RawBodyMode.OBJECT;
+    }
+
+    protected boolean usesOperationObjectMapper(CodegenResponse response) {
+        return params.rawBodyMode == CodegenParams.RawBodyMode.OBJECT && isRawResponse(response)
+            && asType(response).equals(ClassName.get(Object.class));
+    }
+
+    @Nullable
+    protected ParameterizedTypeName rawResponseEntityType(CodegenOperation operation) {
+        if (operation.responses.isEmpty() || !operation.responses.stream().allMatch(this::hasStreamingBody)) {
+            return null;
+        }
+        return ParameterizedTypeName.get(Classes.httpResponseEntity, responseBodyType());
+    }
+
+    protected boolean hasStreamingBody(CodegenResponse response) {
+        return params.codegenMode.isClient() && params.rawBodyMode == CodegenParams.RawBodyMode.BODY && isRawResponse(response);
+    }
+
+    private boolean isRawResponse(CodegenResponse response) {
+        return response.dataType != null && !response.isFile && isBareObject(response);
     }
 
     /**

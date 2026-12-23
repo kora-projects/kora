@@ -105,6 +105,9 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         if (operation.isDeprecated) {
             b.addAnnotation(AnnotationSpec.builder(Deprecated::class.asClassName()).addMember("%S", "deprecated").build())
         }
+        if (rawResponseEntityType(operation) == null && operation.responses.any(::hasStreamingBody)) {
+            b.addAnnotation(Classes.streamingResponse.asKt())
+        }
         b.returns(clientReturnType(ctx, operation))
         if (operation.hasAuthMethods && params.authAsMethodArgument) {
             b.addParameter(this.buildAuthParameter(operation));
@@ -157,6 +160,7 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun clientReturnType(ctx: OperationsMap, operation: CodegenOperation): TypeName {
+        rawResponseEntityType(operation)?.let { return it.asKt() }
         val responseClassName = fullResponseType(ctx, operation)
         if (params.clientResponseMode != SUCCESSFUL) {
             return responseClassName
@@ -180,7 +184,8 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun usesSuccessfulResponseMapper(ctx: OperationsMap, operation: CodegenOperation): Boolean {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) || clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
+        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) ||
+            rawResponseEntityType(operation) == null && clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
     }
 
     private fun hasErrorResponses(operation: CodegenOperation): Boolean {

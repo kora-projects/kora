@@ -4,8 +4,20 @@ import io.koraframework.http.common.HttpResponseEntity;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 
 public final class HttpClientResponseInputStream extends FilterInputStream {
+    private static final ScopedValue<Mapping> MAPPING = ScopedValue.newInstance();
+
+    private static final class Mapping {
+        private final HttpClientResponse response;
+        private Object result;
+
+        private Mapping(HttpClientResponse response) {
+            this.response = response;
+        }
+    }
+
     private final HttpClientResponse response;
     private boolean closed;
 
@@ -25,17 +37,25 @@ public final class HttpClientResponseInputStream extends FilterInputStream {
         }
     }
 
+    public static <T> T transfer(HttpClientResponse response, InputStream content, T result) {
+        if (content instanceof HttpClientResponseInputStream stream && stream.response == response && MAPPING.isBound()) {
+            var mapping = MAPPING.get();
+            if (mapping.response == response) {
+                mapping.result = result;
+            }
+        }
+        return result;
+    }
+
     public static <T> T map(HttpClientResponse response, HttpClientResponseMapper<T> mapper) throws IOException {
+        var mapping = new Mapping(response);
         T result;
         boolean transferred;
         try {
-            result = mapper.apply(response);
-            var body = switch (result) {
-                case HttpResponseEntity<?> entity -> entity.body();
-                case HttpClientStreamingResponse streaming -> streaming.streamingBody();
-                case null, default -> result;
-            };
-            transferred = body instanceof HttpClientResponseInputStream stream && stream.response == response;
+            result = ScopedValue.where(MAPPING, mapping).call(() -> mapper.apply(response));
+            var body = result instanceof HttpResponseEntity<?> entity ? entity.body() : result;
+            transferred = (result != null && mapping.result == result)
+                || (body instanceof HttpClientResponseInputStream stream && stream.response == response);
         } catch (Throwable failure) {
             try {
                 response.close();

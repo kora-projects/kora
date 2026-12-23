@@ -576,9 +576,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
         val resolvedReturnType = method.returnType!!.resolveToUnderlying()
-        val streamingResponse = resolver.getClassDeclarationByName("io.koraframework.http.client.common.response.HttpClientStreamingResponse")!!.asStarProjectedType()
-        val streaming = streamingResponse.isAssignableFrom(resolvedReturnType.makeNotNullable()) ||
-            resolvedReturnType.responseBodyType().isClass(InputStream::class.asClassName())
+        val streaming = resolvedReturnType.responseBodyType().isClass(InputStream::class.asClassName()) ||
+            method.findAnnotation(ClassName("io.koraframework.http.client.common.annotation", "StreamingResponse")) != null
         val returnStatement = if (streaming) "return@map " else "return "
         b.add("try {").indent().add("\n")
         if (streaming) {

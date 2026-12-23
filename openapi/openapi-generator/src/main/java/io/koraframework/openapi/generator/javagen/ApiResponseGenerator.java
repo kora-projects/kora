@@ -5,13 +5,10 @@ import org.openapitools.codegen.CodegenResponse;
 import org.openapitools.codegen.model.OperationsMap;
 
 import javax.lang.model.element.Modifier;
-import java.io.InputStream;
 import java.util.*;
 import java.util.stream.Collectors;
 
 public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
-    private static final ClassName STREAMING_RESPONSE = ClassName.get("io.koraframework.http.client.common.response", "HttpClientStreamingResponse");
-
     @Override
     public JavaFile generate(OperationsMap ctx) {
         var className = ClassName.get(apiPackage, ctx.get("classname") + "Responses");
@@ -19,17 +16,16 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
             .addAnnotation(generated())
             .addModifiers(Modifier.PUBLIC);
         for (var operation : ctx.getOperations().getOperation()) {
+            if (rawResponseEntityType(operation) != null) {
+                continue;
+            }
             var responseClassName = className.nestedClass(capitalize(operation.operationId) + "ApiResponse");
-            var streamingOperation = operation.responses.stream().anyMatch(this::hasStreamingBody);
             if (operation.responses.size() == 1) {
-                b.addType(response(responseClassName, operation.responses.getFirst(), null, streamingOperation));
+                b.addType(response(ctx, responseClassName, operation.responses.getFirst(), null));
             } else {
                 var t = TypeSpec.interfaceBuilder(responseClassName)
                     .addAnnotation(generated())
                     .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.SEALED);
-                if (streamingOperation) {
-                    t.addSuperinterface(STREAMING_RESPONSE);
-                }
                 var sharedResponses = params.codegenMode.isClient()
                     ? sharedResponses(ctx, responseClassName, operation.responses)
                     : Map.<String, SharedResponse>of();
@@ -41,7 +37,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
                     var sharedResponse = response.dataType == null
                         ? null
                         : sharedResponses.get(response.dataType);
-                    t.addType(response(codeResponseName, response, sharedResponse, streamingOperation));
+                    t.addType(response(ctx, codeResponseName, response, sharedResponse));
                 }
                 b.addType(t.build());
             }
@@ -50,7 +46,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
         return JavaFile.builder(apiPackage, b.build()).build();
     }
 
-    private TypeSpec response(ClassName name, CodegenResponse response, SharedResponse sharedResponse, boolean streamingOperation) {
+    private TypeSpec response(OperationsMap ctx, ClassName name, CodegenResponse response, SharedResponse sharedResponse) {
         var t = TypeSpec.recordBuilder(name)
             .addAnnotation(generated())
             .addJavadoc("$L (status code $L)", response.message, response.code)
@@ -66,28 +62,9 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
         if (response.dataType != null) {
             c.addParameter(asType(response), "content");
         }
-        if (hasStreamingBody(response)) {
-            if (name.enclosingClassName().enclosingClassName() == null) {
-                t.addSuperinterface(STREAMING_RESPONSE);
-            }
-            t.addMethod(MethodSpec.methodBuilder("streamingBody")
-                .addAnnotation(Override.class)
-                .addModifiers(Modifier.PUBLIC)
-                .returns(InputStream.class)
-                .addStatement("return this.content")
-                .build());
-        }
-        var headerNames = response.headers.stream().map(header -> header.nameInCamelCase).collect(Collectors.toSet());
         for (var header : response.headers) {
-            var headerName = header.nameInCamelCase;
-            if (streamingOperation && headerName.equals("streamingBody")) {
-                var base = headerName + "Header";
-                headerName = base;
-                for (int suffix = 2; !headerNames.add(headerName); suffix++) {
-                    headerName = base + suffix;
-                }
-            }
-            c.addParameter(ClassName.get(String.class), headerName);
+            var type = asType(header); // todo Some header decoding maybe? We can do it
+            c.addParameter(ClassName.get(String.class), header.nameInCamelCase);
         }
 
         if (sharedResponse != null && sharedResponse.statusCodeMethod != null && (!hasDynamicStatusCode(response) || !"statusCode".equals(sharedResponse.statusCodeMethod))) {
@@ -103,10 +80,6 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
             t.addMethod(method.build());
         }
         return t.recordConstructor(c.build()).build();
-    }
-
-    private boolean hasStreamingBody(CodegenResponse response) {
-        return params.codegenMode.isClient() && response.dataType != null && asType(response).equals(ClassName.get(InputStream.class));
     }
 
     private Map<String, SharedResponse> sharedResponses(OperationsMap ctx, ClassName responseClassName, List<CodegenResponse> responses) {

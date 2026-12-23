@@ -364,7 +364,7 @@ public class ClientClassGenerator {
         if (CommonUtils.isMono(returnType) || CommonUtils.isCompletionStage(returnType)) {
             this.processingEnv.getMessager().printWarning("Method has async signature, this might not work correctly", method);
         }
-        if (isInputStreamResponse(returnType)) {
+        if (isInputStreamResponse(returnType) || AnnotationUtils.findAnnotation(method, ClassName.get("io.koraframework.http.client.common.annotation", "StreamingResponse")) != null) {
             b.beginControlFlow("try");
             b.beginControlFlow("return $T.map(_client.execute(_request), _response ->", ClassName.get("io.koraframework.http.client.common.response", "HttpClientResponseInputStream"));
             b.addCode(mapBlockingResponse(builder, methodData, returnType));
@@ -815,9 +815,7 @@ public class ClientClassGenerator {
     }
 
     private boolean isInputStreamResponse(TypeMirror resultType) {
-        var streamingResponse = elements.getTypeElement("io.koraframework.http.client.common.response.HttpClientStreamingResponse").asType();
-        return types.isAssignable(resultType, streamingResponse)
-            || types.isSameType(responseBodyType(resultType), elements.getTypeElement(InputStream.class.getCanonicalName()).asType());
+        return types.isSameType(responseBodyType(resultType), elements.getTypeElement(InputStream.class.getCanonicalName()).asType());
     }
 
     private boolean isEitherResponse(TypeMirror resultType) {
