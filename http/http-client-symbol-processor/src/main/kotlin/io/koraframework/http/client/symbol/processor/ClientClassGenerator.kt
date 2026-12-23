@@ -52,7 +52,7 @@ import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
-import java.io.Closeable
+import java.io.InputStream
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -575,18 +575,18 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
-        val ownsResponse = methodData.returnType.isCloseableResponse()
+        val streaming = method.returnType!!.resolveToUnderlying().responseBodyType().isClass(InputStream::class.asClassName())
+        val returnStatement = if (streaming) "return@map " else "return "
         b.add("try {").indent().add("\n")
-        if (ownsResponse) {
-            b.addStatement("val _response = _client.execute(_request)")
-            b.add("try {").indent().add("\n")
+        if (streaming) {
+            b.add("return %T.map(_client.execute(_request)) { _response ->", ClassName("io.koraframework.http.client.common.response", "HttpClientResponseInputStream")).indent().add("\n")
         } else {
             b.add("_client.execute(_request).%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
         }
         val isNullableResult = method.returnType?.resolveToUnderlying()?.isMarkedNullable == true
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-            b.add("return ")
+            b.add(returnStatement)
             b.decodeTry("%N.apply(_response)%L", responseMapperName, if (isNullableResult) "" else notNullAssertion(methodData.responseMapper.mapper))
         } else if (methodData.codeMappers.isEmpty()) {
             b.addStatement("val _code = _response.code()")
@@ -598,7 +598,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.add("return\n")
             } else {
                 val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-                b.add("return ")
+                b.add(returnStatement)
                 b.decodeTry(if (isNullableResult) "%N.apply(_response)" else "%N.apply(_response)!!", responseMapperName)
             }
             if (!mapWithoutStatusCheck) {
@@ -608,7 +608,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             }
         } else {
             b.add("val _code = _response.code()\n")
-            b.controlFlow("return when (_code)") {
+            b.controlFlow(returnStatement + "when (_code)") {
                 var defaultMapper: ResponseCodeMapperData? = null
                 methodData.codeMappers.forEach { codeMapper ->
                     if (codeMapper.code == -1) {
@@ -640,15 +640,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
         }
 
         b.unindent()
-        if (ownsResponse) {
-            b.add("\n} catch (_t: Throwable) {\n")
-            b.add("  try {\n")
-            b.add("    _response.close()\n")
-            b.add("  } catch (_s: Throwable) {\n")
-            b.add("    _t.addSuppressed(_s)\n")
-            b.add("  }\n")
-            b.add("  throw _t\n")
-            b.add("}")
+        if (streaming) {
+            b.add("return %T.map(_client.execute(_request)) { _response ->", ClassName("io.koraframework.http.client.common.response", "HttpClientResponseInputStream")).indent().add("\n")
         } else {
             b.add("\n}")// use
         }
@@ -667,14 +660,11 @@ class ClientClassGenerator(private val resolver: Resolver) {
         return m.addCode(b.build()).build()
     }
 
-    private fun KSType.isCloseableResponse(): Boolean {
-        val bodyType = if (this.declaration.qualifiedName?.asString() == "io.koraframework.http.common.HttpResponseEntity") {
-            this.arguments.firstOrNull()?.type?.resolve() ?: return false
-        } else {
-            this
+    private fun KSType.responseBodyType(): KSType {
+        if (this.declaration.qualifiedName?.asString() == "io.koraframework.http.common.HttpResponseEntity") {
+            return this.arguments.firstOrNull()?.type?.resolveToUnderlying() ?: this
         }
-        val closeable = resolver.getClassDeclarationByName(Closeable::class.qualifiedName!!)!!.asStarProjectedType()
-        return closeable.isAssignableFrom(bodyType.makeNotNullable())
+        return this
     }
 
     private fun CodeBlock.Builder.decodeTry(applyStatement: String, vararg args: Any) {
@@ -959,6 +949,11 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     parameters.add(parameter)
                 }
                 val returnType = function.returnType!!.resolve()
+                val bodyType = function.returnType!!.resolveToUnderlying().responseBodyType()
+                val httpBodyInput = resolver.getClassDeclarationByName("io.koraframework.http.common.body.HttpBodyInput")!!.asStarProjectedType()
+                if (httpBodyInput.isAssignableFrom(bodyType.makeNotNullable())) {
+                    throw ProcessingErrorException("HTTP client methods must return InputStream instead of HttpBodyInput", function)
+                }
                 val responseCodeMappers = this.parseMapperData(function)
                 val responseMapper = function.parseMappingData().getMapping(httpClientResponseMapper)
                 result.add(MethodData(function, returnType, responseMapper, responseCodeMappers, parameters))

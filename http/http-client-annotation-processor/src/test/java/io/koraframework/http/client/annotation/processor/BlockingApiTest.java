@@ -12,7 +12,7 @@ import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.common.body.HttpBody;
-import io.koraframework.http.common.body.HttpBodyInput;
+import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
 import io.koraframework.http.common.header.HttpHeaders;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -588,14 +588,14 @@ public class BlockingApiTest extends AbstractHttpClientTest {
     }
 
     @Test
-    public void testBlockingHttpBodyInputIsNotClosed() throws IOException {
-        HttpClientResponseMapper<HttpBodyInput> mapper = HttpClientResponse::body;
+    public void testBlockingInputStreamTransfersResponse() throws IOException {
+        var mapper = new HttpClientResponseMapperModule() {}.httpClientResponseInputStreamMapper();
         var client = compileClient(List.of(mapper), """
-            import io.koraframework.http.common.body.HttpBodyInput;
+            import java.io.InputStream;
             @HttpClient
             public interface TestClient {
               @HttpRoute(method = "GET", path = "/download")
-              HttpBodyInput download();
+              InputStream download();
             }
             """);
 
@@ -605,8 +605,11 @@ public class BlockingApiTest extends AbstractHttpClientTest {
         when(response.headers()).thenReturn(HttpHeaders.of());
         when(response.body()).thenReturn(body);
         when(httpClient.execute(any())).thenReturn(response);
-        assertThat(client.<HttpBodyInput>invoke("download")).isSameAs(body);
-        verify(response, never()).close();
+        try (var stream = client.<InputStream>invoke("download")) {
+            verify(response, never()).close();
+            assertThat(stream.readAllBytes()).isEqualTo("file-content".getBytes());
+        }
+        verify(response).close();
 
         reset(httpClient, response);
         when(response.code()).thenReturn(500);
@@ -618,28 +621,37 @@ public class BlockingApiTest extends AbstractHttpClientTest {
     }
 
     @Test
-    public void testBlockingHttpResponseEntityHttpBodyInputIsNotClosed() throws IOException {
-        var mapper = mock(HttpClientResponseMapper.class);
+    public void testBlockingEntityInputStreamTransfersResponse() throws IOException {
+        var module = new HttpClientResponseMapperModule() {};
+        var mapper = module.httpClientResponseEntityResponseMapper(module.httpClientResponseInputStreamMapper());
         var client = compileClient(List.of(mapper), """
             import io.koraframework.http.common.HttpResponseEntity;
-            import io.koraframework.http.common.body.HttpBodyInput;
+            import java.io.InputStream;
             @HttpClient
             public interface TestClient {
               @HttpRoute(method = "GET", path = "/download")
-              HttpResponseEntity<HttpBodyInput> download();
+              HttpResponseEntity<InputStream> download();
             }
             """);
 
         var response = mock(HttpClientResponse.class);
         when(response.code()).thenReturn(200);
         when(httpClient.execute(any())).thenReturn(response);
-        when(mapper.apply(any())).thenReturn(HttpResponseEntity.of(200, HttpHeaders.of(), HttpBody.octetStream("file-content".getBytes())));
-        assertThat(client.<HttpResponseEntity<HttpBodyInput>>invoke("download").code()).isEqualTo(200);
-        verify(response, never()).close();
+        var headers = HttpHeaders.of("content-type", "application/octet-stream");
+        when(response.headers()).thenReturn(headers);
+        when(response.body()).thenReturn(HttpBody.octetStream("file-content".getBytes()));
+        var entity = client.<HttpResponseEntity<InputStream>>invoke("download");
+        assertThat(entity.code()).isEqualTo(200);
+        assertThat(entity.headers()).isSameAs(headers);
+        try (var stream = entity.body()) {
+            verify(response, never()).close();
+            assertThat(stream.readAllBytes()).isEqualTo("file-content".getBytes());
+        }
+        verify(response).close();
     }
 
     @Test
-    public void testBlockingCloseableReturnIsNotClosed() throws IOException {
+    public void testBlockingDetachedInputStreamClosesResponse() throws IOException {
         var mapper = mock(HttpClientResponseMapper.class);
         var client = compileClient(List.of(mapper), """
             import java.io.InputStream;
@@ -655,7 +667,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
         when(httpClient.execute(any())).thenReturn(response);
         when(mapper.apply(any())).thenReturn(new ByteArrayInputStream("file-content".getBytes()));
         assertThat(client.<InputStream>invoke("download").readAllBytes()).isEqualTo("file-content".getBytes());
-        verify(response, never()).close();
+        verify(response).close();
 
         reset(mapper, response);
         when(response.code()).thenReturn(200);

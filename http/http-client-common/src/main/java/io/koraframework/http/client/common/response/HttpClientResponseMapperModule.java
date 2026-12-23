@@ -10,6 +10,7 @@ import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.json.common.JsonReader;
 import io.koraframework.json.common.annotation.Json;
 
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 
 public interface HttpClientResponseMapperModule {
@@ -43,6 +44,11 @@ public interface HttpClientResponseMapperModule {
                 return ByteBuffer.wrap(body.asInputStream().readAllBytes());
             }
         };
+    }
+
+    @DefaultComponent
+    default HttpClientResponseMapper<InputStream> httpClientResponseInputStreamMapper() {
+        return HttpClientResponseInputStream::new;
     }
 
     @DefaultComponent

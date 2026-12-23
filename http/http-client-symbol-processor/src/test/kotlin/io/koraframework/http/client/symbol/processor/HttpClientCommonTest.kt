@@ -125,6 +125,29 @@ class HttpClientCommonTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testHttpBodyInputReturnTypesAreRejected() {
+        for (type in listOf("Body", "HttpResponseEntity<Body>")) {
+            val result = compile0(
+                listOf(HttpClientSymbolProcessorProvider()), """
+                import io.koraframework.http.common.HttpResponseEntity
+                import io.koraframework.http.common.body.HttpBodyInput
+
+                typealias Body = HttpBodyInput
+
+                @HttpClient
+                interface TestClient {
+                  @HttpRoute(method = "GET", path = "/download")
+                  fun download(): $type
+                }
+                """.trimIndent()
+            ).assertFailure()
+            assertThat(result.messages).anySatisfy {
+                assertThat(it).contains("must return InputStream instead of HttpBodyInput")
+            }
+        }
+    }
+
+    @Test
     fun testParameterConverterNamesDoNotCollide() {
         val writer = HttpClientParameterWriter<Any> { it.toString() }
         val client = compile(

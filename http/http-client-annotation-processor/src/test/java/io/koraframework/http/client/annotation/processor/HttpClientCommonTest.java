@@ -121,6 +121,25 @@ public class HttpClientCommonTest extends AbstractHttpClientTest {
     }
 
     @Test
+    public void testHttpBodyInputReturnTypesAreRejected() {
+        for (var type : List.of("HttpBodyInput", "HttpResponseEntity<HttpBodyInput>")) {
+            var result = compile(List.of(new HttpClientAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
+                import io.koraframework.http.common.HttpResponseEntity;
+                import io.koraframework.http.common.body.HttpBodyInput;
+                @HttpClient
+                public interface TestClient {
+                  @HttpRoute(method = "GET", path = "/download")
+                  %s download();
+                }
+                """.formatted(type));
+            assertThat(result.isFailed()).as(type).isTrue();
+            assertThat(result.errors())
+                .extracting(diagnostic -> diagnostic.getMessage(Locale.US))
+                .anySatisfy(message -> assertThat(message).contains("must return InputStream instead of HttpBodyInput"));
+        }
+    }
+
+    @Test
     public void testParameterConverterNamesDoNotCollide() {
         HttpClientParameterWriter<Object> writer = Object::toString;
         var client = compileClient(List.of(writer, writer), """

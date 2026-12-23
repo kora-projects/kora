@@ -12,7 +12,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import java.io.Closeable;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -364,19 +364,11 @@ public class ClientClassGenerator {
         if (CommonUtils.isMono(returnType) || CommonUtils.isCompletionStage(returnType)) {
             this.processingEnv.getMessager().printWarning("Method has async signature, this might not work correctly", method);
         }
-        if (isCloseableResponse(returnType)) {
+        if (isInputStreamResponse(returnType)) {
             b.beginControlFlow("try");
-            b.addStatement("var _response = _client.execute(_request)");
-            b.beginControlFlow("try");
+            b.beginControlFlow("return $T.map(_client.execute(_request), _response ->", ClassName.get("io.koraframework.http.client.common.response", "HttpClientResponseInputStream"));
             b.addCode(mapBlockingResponse(builder, methodData, returnType));
-            b.nextControlFlow("catch ($T _t)", Throwable.class);
-            b.beginControlFlow("try");
-            b.addStatement("_response.close()");
-            b.nextControlFlow("catch ($T _s)", Throwable.class);
-            b.addStatement("_t.addSuppressed(_s)");
-            b.endControlFlow();
-            b.addStatement("throw _t");
-            b.endControlFlow();
+            b.endControlFlow(")");
         } else {
             b.beginControlFlow("try (var _response = _client.execute(_request))");
             b.addCode(mapBlockingResponse(builder, methodData, returnType));
@@ -814,12 +806,16 @@ public class ClientClassGenerator {
         return typeArg.getKind() == TypeKind.TYPEVAR || types.isAssignable(resultType, typeArg);
     }
 
-    private boolean isCloseableResponse(TypeMirror resultType) {
-        if (resultType instanceof DeclaredType dt && dt.asElement().toString().equals("io.koraframework.http.common.HttpResponseEntity")) {
-            resultType = dt.getTypeArguments().getFirst();
+    private TypeMirror responseBodyType(TypeMirror resultType) {
+        if (resultType instanceof DeclaredType type && type.asElement().toString().equals("io.koraframework.http.common.HttpResponseEntity")
+            && !type.getTypeArguments().isEmpty()) {
+            return type.getTypeArguments().getFirst();
         }
-        var closeable = elements.getTypeElement(Closeable.class.getCanonicalName()).asType();
-        return resultType.getKind() == TypeKind.DECLARED && types.isAssignable(resultType, closeable);
+        return resultType;
+    }
+
+    private boolean isInputStreamResponse(TypeMirror resultType) {
+        return types.isSameType(responseBodyType(resultType), elements.getTypeElement(InputStream.class.getCanonicalName()).asType());
     }
 
     private boolean isEitherResponse(TypeMirror resultType) {
@@ -931,6 +927,11 @@ public class ClientClassGenerator {
             for (int i = 0; i < method.getParameters().size(); i++) {
                 var parameter = Parameter.parse(method, i);
                 parameters.add(parameter);
+            }
+            var bodyType = responseBodyType(methodType.getReturnType());
+            var httpBodyInput = elements.getTypeElement("io.koraframework.http.common.body.HttpBodyInput").asType();
+            if (types.isAssignable(bodyType, httpBodyInput)) {
+                throw new ProcessingErrorException("HTTP client methods must return InputStream instead of HttpBodyInput", method);
             }
             var returnType = TypeName.get(methodType.getReturnType());
             var responseCodeMappers = this.parseMapperData(method);
