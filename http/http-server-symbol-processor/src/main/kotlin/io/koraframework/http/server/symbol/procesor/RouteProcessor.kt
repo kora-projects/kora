@@ -138,7 +138,9 @@ class RouteProcessor {
             // request mappers are cast to a nullable type argument below
             suppressions.add("UNCHECKED_CAST")
         }
-        if (function.isAnnotationPresent(DEPRECATED) || parent.isAnnotationPresent(DEPRECATED)) {
+        if (function.findAnnotation(DEPRECATED) != null || declaration.findAnnotation(DEPRECATED) != null ||
+            function.parentDeclaration?.findAnnotation(DEPRECATED) != null
+        ) {
             suppressions.add("DEPRECATION")
         }
         if (suppressions.isNotEmpty()) {
