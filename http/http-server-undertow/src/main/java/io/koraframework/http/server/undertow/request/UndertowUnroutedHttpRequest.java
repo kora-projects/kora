@@ -6,6 +6,8 @@ import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.router.UnroutedHttpRequest;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.*;
@@ -22,7 +24,7 @@ public final class UndertowUnroutedHttpRequest implements UnroutedHttpRequest {
     public UndertowUnroutedHttpRequest(HttpServerExchange exchange) {
         this.exchange = exchange;
         this.method = exchange.getRequestMethod().toString();
-        this.path = reencodePercent(exchange.getRelativePath(), exchange.getRequestURI());
+        this.path = exchange.getRelativePath();
         this.headers = new UndertowHttpHeaders(exchange.getRequestHeaders());
     }
 
@@ -78,14 +80,18 @@ public final class UndertowUnroutedHttpRequest implements UnroutedHttpRequest {
     /**
      * Undertow decodes the path but leaves {@code %2F}/{@code %2f} encoded, while {@code %25} becomes a plain {@code '%'}.
      * After that an encoded slash and an escaped literal {@code "%2f"} ({@code %252f} on the wire) look the same.
-     * Here every {@code '%'} that came from {@code %25} is written back as {@code "%25"}, so the path contains only
-     * {@code %2F}/{@code %2f} and {@code %25} escapes and path parameters can be decoded exactly once
+     * Restore {@code %25} only in captured parameter values, using offsets in the original routing path.
+     * This lets path parameters be decoded exactly once
      * (see {@code HttpRequestHandlerUtils.parsePathString}).
      */
-    static String reencodePercent(String decodedPath, String rawUri) {
+    @Override
+    @Nullable
+    public PathParameterExtractor pathParameterExtractor() {
+        var decodedPath = this.path;
         if (decodedPath.indexOf('%') == -1) {
-            return decodedPath;
+            return null;
         }
+        var rawUri = this.exchange.getRequestURI();
 
         // for every %25, %2F and %2f escape of the raw path: true if it is %25
         var escapes = new ArrayList<Boolean>();
@@ -118,20 +124,35 @@ public final class UndertowUnroutedHttpRequest implements UnroutedHttpRequest {
             }
         }
         if (percents > escapes.size()) {
-            return decodedPath;
+            return null;
         }
 
-        // the relative path is the tail of the raw path, so its '%' match the last escapes
+        // The relative path is the tail of the raw path, so its '%' match the last escapes.
         var escapeIndex = escapes.size() - percents;
-        var builder = new StringBuilder(decodedPath.length() + 2 * percents);
+        var literalPercents = new BitSet();
         for (int i = 0; i < decodedPath.length(); i++) {
-            var c = decodedPath.charAt(i);
-            builder.append(c);
-            if (c == '%' && escapes.get(escapeIndex++)) {
-                builder.append("25");
+            if (decodedPath.charAt(i) == '%' && escapes.get(escapeIndex++)) {
+                literalPercents.set(i);
             }
         }
-        return builder.toString();
+        if (literalPercents.isEmpty()) {
+            return null;
+        }
+
+        return (start, end) -> {
+            int percent = literalPercents.nextSetBit(start);
+            if (percent < 0 || percent >= end) {
+                return decodedPath.substring(start, end);
+            }
+            var value = new StringBuilder(end - start + 2);
+            int position = start;
+            while (percent >= 0 && percent < end) {
+                value.append(decodedPath, position, percent + 1).append("25");
+                position = percent + 1;
+                percent = literalPercents.nextSetBit(position);
+            }
+            return value.append(decodedPath, position, end).toString();
+        };
     }
 
     private static Map<String, List<String>> queryParams(HttpServerExchange httpServerExchange) {

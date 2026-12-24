@@ -436,6 +436,11 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
     }
 
     boolean matches(final String path, final Map<String, String> pathParameters, boolean baseMatched) {
+        return this.matches(path, pathParameters, baseMatched, path::substring);
+    }
+
+    boolean matches(String path, Map<String, String> pathParameters, boolean baseMatched,
+                    UnroutedHttpRequest.PathParameterExtractor extractor) {
         var wildcardPrefix = this.wildcardPrefix;
         if (wildcardPrefix != null) {
             if (!baseMatched && !path.startsWith(wildcardPrefix)) {
@@ -445,7 +450,7 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
             if (wildcardEnd < 0) {
                 return false;
             }
-            pathParameters.put("*", path.substring(wildcardPrefix.length(), wildcardEnd));
+            pathParameters.put("*", extractor.extract(wildcardPrefix.length(), wildcardEnd));
             return true;
         }
 
@@ -470,7 +475,7 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
             }
             if (path.charAt(i) == '/') {
                 if (current.parameter) {
-                    pathParameters.put(current.value, path.substring(stringStart, i));
+                    pathParameters.put(current.value, extractor.extract(stringStart, i));
                 } else if (segmentNotEquals(path, stringStart, i, current.value)) {
                     pathParameters.clear();
                     return false;
@@ -494,7 +499,7 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
                 pathParameters.clear();
                 return false;
             }
-            pathParameters.put("*", path.substring(rangeStart(wildcardRange), rangeEnd(wildcardRange)));
+            pathParameters.put("*", extractor.extract(rangeStart(wildcardRange), rangeEnd(wildcardRange)));
             return true;
         }
         if (current.parameter) {
@@ -502,7 +507,7 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
                 pathParameters.clear();
                 return false;
             }
-            pathParameters.put(current.value, path.substring(stringStart, i));
+            pathParameters.put(current.value, extractor.extract(stringStart, i));
             return true;
         }
         if (segmentNotEquals(path, stringStart, i, current.value)) {

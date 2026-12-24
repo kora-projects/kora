@@ -130,6 +130,10 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
         return this.delegate.matches(path, pathParameters, true);
     }
 
+    boolean matches(String path, Map<String, String> pathParameters, UnroutedHttpRequest.PathParameterExtractor extractor) {
+        return this.delegate.matches(path, pathParameters, true, extractor);
+    }
+
     @Nullable
     Map<String, String> materializeCaptured(String path, long first, long second, int captured) {
         if (captured != this.captureNames.length) {

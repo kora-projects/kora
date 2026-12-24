@@ -55,6 +55,21 @@ class UndertowHttpServerTest extends HttpServerTestKit {
     }
 
     @Test
+    void encodedPercentMatchesLiteralRoute() throws Exception {
+        startServer(
+            HttpServerRequestHandlerImpl.get("/offers/100%", request ->
+                HttpServerResponse.of(200, HttpBody.plaintext("literal"))),
+            HttpServerRequestHandlerImpl.get("/offers/{id}", request ->
+                HttpServerResponse.of(200, HttpBody.plaintext("parameterized")))
+        );
+        try (var raw = new RawHttpClient(port())) {
+            var response = raw.exchange("GET", "/offers/100%25");
+            assertThat(response.code()).isEqualTo(200);
+            assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("literal");
+        }
+    }
+
+    @Test
     void requestStartTimeIsOnTheNanoTimeClock() throws Exception {
         var seen = new AtomicLong();
         startServer(HttpServerRequestHandlerImpl.get("/start-time", request -> {
