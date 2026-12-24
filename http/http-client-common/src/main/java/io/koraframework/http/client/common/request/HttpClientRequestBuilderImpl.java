@@ -54,7 +54,9 @@ public class HttpClientRequestBuilderImpl implements HttpClientRequestBuilder {
                     : new QueryParam(pair.substring(0, eq), pair.substring(eq + 1), true));
             }
             var uriString = uri.toString();
-            uri = URI.create(uriString.substring(0, uriString.indexOf('?')));
+            var fragmentStart = uriString.indexOf('#');
+            var fragment = fragmentStart < 0 ? "" : uriString.substring(fragmentStart);
+            uri = URI.create(uriString.substring(0, uriString.indexOf('?')) + fragment);
         }
         this.fromUri = uri;
         this.headers = httpClientRequest.headers();
@@ -190,9 +192,12 @@ public class HttpClientRequestBuilderImpl implements HttpClientRequestBuilder {
             return buildResolvedUri(fromUri, uriTemplate, template, URI.create(template));
         }
 
-        var qMark = template.indexOf('?');
+        var fragmentStart = template.indexOf('#');
+        var fragment = fragmentStart < 0 ? "" : template.substring(fragmentStart);
+        var beforeFragment = fragmentStart < 0 ? template : template.substring(0, fragmentStart);
+        var qMark = beforeFragment.indexOf('?');
         var hasQMark = qMark >= 0;
-        var hasFirstParam = hasQMark && qMark < template.length() - 1 && template.charAt(template.length() - 1) != '&';
+        var hasFirstParam = hasQMark && qMark < beforeFragment.length() - 1 && beforeFragment.charAt(beforeFragment.length() - 1) != '&';
         var b = new UriQueryBuilder(!hasQMark, hasFirstParam);
         for (var entry : queryParams) {
             if (entry.encoded()) {
@@ -207,7 +212,7 @@ public class HttpClientRequestBuilderImpl implements HttpClientRequestBuilder {
                 b.add(entry.name(), entry.value);
             }
         }
-        URI uri = URI.create(template + b.build());
+        URI uri = URI.create(beforeFragment + b.build() + fragment);
         return buildResolvedUri(fromUri, uriTemplate, template, uri);
     }
 

@@ -109,4 +109,19 @@ class HttpClientRequestBuilderImplTest {
 
         assertEquals(URI.create("http://localhost/items?page=1&size=10"), result.uri());
     }
+
+    @Test
+    void toBuilderPreservesFragmentWhenQueryChanges() {
+        var uri = URI.create("http://localhost/items?page=1#section%20one?tab");
+        var original = HttpClientRequest.of("GET", uri, "/items", HttpHeaders.empty(), HttpBody.empty(), null);
+
+        assertAll(
+            () -> assertEquals(uri, original.toBuilder().build().uri()),
+            () -> assertEquals(URI.create("http://localhost/items#section%20one?tab"),
+                original.toBuilder().queryParamRemove("page").build().uri()),
+            () -> assertEquals(URI.create("http://localhost/items?page=1&size=10#section%20one?tab"),
+                original.toBuilder().queryParam("size", "10").build().uri())
+        );
+    }
+
 }
