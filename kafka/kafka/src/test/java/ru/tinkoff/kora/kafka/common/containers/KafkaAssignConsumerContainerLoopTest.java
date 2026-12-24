@@ -111,8 +111,32 @@ class KafkaAssignConsumerContainerLoopTest {
         try (var metadata = metadata(0)) {
             container.launchPollLoop(consumer, 0, System.nanoTime());
             assertThat(values).containsExactly(1, 2);
+            verify(telemetry).reportNextOffset(partition, 2L);
+            verify(telemetry, never()).reportLag(any(), anyLong());
             verify(consumer, times(2)).poll(any(Duration.class));
             verify(consumer, times(1)).assign(anyCollection());
+        } finally {
+            container.release();
+        }
+    }
+
+    @Test
+    void periodicLagRefreshMeasuresEmptyTopic() {
+        var consumer = consumer();
+        var telemetry = mockTelemetry();
+        when(consumer.poll(any(Duration.class))).thenReturn(ConsumerRecords.empty());
+        var ref = new AtomicReference<KafkaAssignConsumerContainer<String, Integer>>();
+        doAnswer(invocation -> {
+            ref.get().release();
+            return Map.of(partition, 0L);
+        }).when(consumer).endOffsets(List.of(partition), Duration.ofSeconds(1));
+        var container = container(config(), telemetry, (records, c, allowed) -> {});
+        ref.set(container);
+        try (var metadata = metadata(0)) {
+            container.launchPollLoop(consumer, 0, System.nanoTime());
+            verify(telemetry).reportNextOffset(partition, 0L);
+            verify(telemetry).reportLag(partition, 0L);
+            verify(consumer).endOffsets(List.of(partition), Duration.ofSeconds(1));
         } finally {
             container.release();
         }

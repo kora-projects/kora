@@ -43,6 +43,8 @@ public interface KafkaConsumerMetrics {
         reportLag(partition, lag);
     }
 
+    default void reportNextOffset(String consumerName, TopicPartition partition, long nextOffset) {}
+
     interface KafkaConsumerMetricsContext extends AutoCloseable {
         @Override
         void close();
