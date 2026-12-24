@@ -1,5 +1,6 @@
 package io.koraframework.http.client.apache;
 
+import io.koraframework.common.util.ByteBufferInputStream;
 import io.koraframework.http.client.common.exception.HttpClientConnectionException;
 import io.koraframework.http.client.common.exception.HttpClientEncoderException;
 import io.koraframework.http.client.common.request.HttpClientRequest;
@@ -40,9 +41,7 @@ public class ApacheHttpRequestBody implements HttpEntity {
             if (full.hasArray()) {
                 return new ByteArrayInputStream(full.array(), full.arrayOffset() + full.position(), full.remaining());
             }
-            var bytes = new byte[full.remaining()];
-            full.duplicate().get(bytes);
-            return new ByteArrayInputStream(bytes);
+            return new ByteBufferInputStream(full.duplicate());
         }
         var baos = new ByteArrayOutputStream();
         this.body.write(baos);
