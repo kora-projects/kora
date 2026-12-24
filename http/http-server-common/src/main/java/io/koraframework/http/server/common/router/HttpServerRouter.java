@@ -158,7 +158,7 @@ public class HttpServerRouter {
             }
             templateParameters = Map.of();
         } else {
-            templateParameters = pathTemplateMatch.parameters();
+            templateParameters = pathTemplateMatch.parameters(unroutedHttpRequest);
             pathTemplate = pathTemplateMatch.matchedTemplate();
             handlerFunction = pathTemplateMatch.value();
         }
