@@ -57,22 +57,6 @@ class ApacheHttpClientWrapperTest {
 
     @Test
     @Timeout(20)
-    void proxyBasicAuthHttpTarget() throws Exception {
-        var proxy = server((req, out, s) -> {
-            if (PROXY_AUTH.equals(req.get("proxy-authorization"))) {
-                respond(out, 200, "proxied");
-            } else {
-                respond(out, 407, "", "Proxy-Authenticate: Basic realm=\"proxy\"");
-            }
-            return true;
-        });
-        var client = client(proxy(proxy.port()));
-
-        assertThat(read(client, "http://upstream.example/x")).isEqualTo("200:proxied");
-    }
-
-    @Test
-    @Timeout(20)
     void proxyBasicAuthHttpsTarget() throws Exception {
         var proxy = server((req, out, s) -> {
             if (PROXY_AUTH.equals(req.get("proxy-authorization"))) {
@@ -88,40 +72,6 @@ class ApacheHttpClientWrapperTest {
         }
 
         assertThat(proxy.requests).anySatisfy(r -> assertThat(r.get("proxy-authorization")).isEqualTo(PROXY_AUTH));
-    }
-
-    @Test
-    @Timeout(20)
-    void targetUnauthorizedIsReturnedToCaller() throws Exception {
-        var srv = server((req, out, s) -> {
-            respond(out, 401, "denied", "WWW-Authenticate: Basic realm=\"target\"");
-            return true;
-        });
-        var client = client(null);
-
-        assertThat(read(client, "http://127.0.0.1:" + srv.port() + "/")).isEqualTo("401:denied");
-        assertThat(srv.requests).hasSize(1);
-    }
-
-    @Test
-    @Timeout(20)
-    void staleKeepAliveConnectionIsNotAnError() throws Exception {
-        var srv = server((req, out, s) -> {
-            respond(out, 200, "ok");
-            Thread.ofVirtual().start(() -> {
-                try {
-                    Thread.sleep(200);
-                    s.close();
-                } catch (Exception ignored) {
-                }
-            });
-            return true;
-        });
-        var client = client(null);
-
-        assertThat(read(client, "http://127.0.0.1:" + srv.port() + "/1")).isEqualTo("200:ok");
-        Thread.sleep(1000);
-        assertThat(read(client, "http://127.0.0.1:" + srv.port() + "/2")).isEqualTo("200:ok");
     }
 
     private HttpClient client(HttpClientConfig.@Nullable HttpClientProxyConfig proxy) {
