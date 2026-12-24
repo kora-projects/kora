@@ -1176,4 +1176,48 @@ public class HttpServerJavaOpenapiTest extends BaseJavaOpenapiTest {
             .withGeneratedSourcesDir(javaSourcesDir.resolve("generated"))
             .compile());
     }
+
+    @Test
+    void rawRequestBodyControllersBuildIntoAGraph() throws Exception {
+        var name = "petstoreV3_raw_body_server_graph";
+        var files = generate(
+            name,
+            "java-server",
+            getClass().getResource("/example/petstoreV3_raw_body_server.yaml").toExternalForm(),
+            new SwaggerParams.Options().setDefaultDelegate(true)
+        );
+        var sources = new ArrayList<Path>();
+        for (var file : files) {
+            if (file.getName().endsWith(".java")) {
+                sources.add(file.toPath().toAbsolutePath());
+            }
+        }
+        var apiPackage = "io.koraframework.openapi.generator." + name + ".java_server.api";
+        var app = javaSourcesDir.resolve("app").resolve("TestApp.java");
+        Files.createDirectories(app.getParent());
+        Files.writeString(app, """
+            package %s;
+
+            @io.koraframework.common.annotation.KoraApp
+            public interface TestApp extends io.koraframework.http.server.common.HttpServerModule, io.koraframework.json.common.JsonModule {
+                @io.koraframework.common.annotation.Root
+                default String root(io.koraframework.application.graph.All<io.koraframework.http.server.common.request.HttpServerRequestHandler> handlers) {
+                    return "";
+                }
+
+                @io.koraframework.common.annotation.Tag(String.class)
+                default io.koraframework.http.server.common.interceptor.HttpServerInterceptor interceptor() {
+                    return (request, chain) -> chain.process(request);
+                }
+            }
+            """.formatted(apiPackage));
+        sources.add(app);
+
+        assertDoesNotThrow(() -> new JavaCompilation()
+            .withProcessor(new JsonAnnotationProcessor(), new HttpControllerProcessor(), new ValidAnnotationProcessor(), new AopAnnotationProcessor(), new KoraAppProcessor())
+            .withSources(sources)
+            .withTargetClassesDir(javaClasses)
+            .withGeneratedSourcesDir(javaSourcesDir.resolve("generated"))
+            .compile());
+    }
 }
