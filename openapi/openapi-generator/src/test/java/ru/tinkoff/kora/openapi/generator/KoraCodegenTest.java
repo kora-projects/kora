@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler;
 import org.jetbrains.kotlin.config.Services;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.openapitools.codegen.CliOption;
 import org.openapitools.codegen.DefaultGenerator;
@@ -223,6 +224,25 @@ class KoraCodegenTest {
             "build/out/%s/%s".formatted(params.name(), params.mode().replace('_', '/')),
             params.options()
         );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = KoraCodegen.Mode.class, names = {"JAVA_SERVER", "KOTLIN_SERVER"})
+    void annotatesSealedModelsWhenValidationIsEnabled(KoraCodegen.Mode mode) throws Exception {
+        var spec = "/example/petstoreV3_validation.yaml";
+        var extension = mode == KoraCodegen.Mode.JAVA_SERVER ? ".java" : ".kt";
+        for (var enabled : List.of(true, false)) {
+            var name = enabled ? "sealed_validation" : "sealed_plain";
+            var dir = "build/out/" + name + "/" + mode.getMode().replace('-', '_');
+            generate(name, mode.getMode(), spec, dir, new SwaggerParams.Options());
+            try (var files = Files.walk(Path.of(dir))) {
+                var model = files.filter(path -> path.getFileName().toString().equals("ActionArgument" + extension))
+                    .findFirst().orElseThrow();
+                var source = Files.readString(model);
+                assertTrue(source.contains("sealed interface ActionArgument"));
+                assertEquals(enabled, source.contains("@ru.tinkoff.kora.validation.common.annotation.Valid"));
+            }
+        }
     }
 
     @Test

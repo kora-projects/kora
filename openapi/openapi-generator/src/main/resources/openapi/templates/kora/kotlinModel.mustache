@@ -19,7 +19,8 @@ package {{package}}
 @ru.tinkoff.kora.common.annotation.Generated("openapi generator kora kotlin")
 @ru.tinkoff.kora.json.common.annotation.Json
 @ru.tinkoff.kora.json.common.annotation.JsonDiscriminatorField("{{{propertyBaseName}}}")
-sealed interface {{classname}} {
+{{#vendorExtensions.x-enable-validation}}@ru.tinkoff.kora.validation.common.annotation.Valid
+{{/vendorExtensions.x-enable-validation}}sealed interface {{classname}} {
 {{#vendorExtensions.x-discriminator-property}}
 
   /** {{#description}}{{.}}{{/description}}{{^description}}{{name}}{{/description}}{{#example}} (example: {{.}}){{/example}} */
