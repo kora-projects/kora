@@ -318,6 +318,13 @@ public interface CassandraConfig {
                  * @return Maximum number of remote datacenter nodes that can be used for failover.
                  */
                 @Nullable
+                Integer maxNodesPerRemoteDc();
+
+                /**
+                 * @deprecated Use {@link #maxNodesPerRemoteDc()}.
+                 */
+                @Deprecated
+                @Nullable
                 Integer maxNodesPerRemoveDc();
 
                 /**
