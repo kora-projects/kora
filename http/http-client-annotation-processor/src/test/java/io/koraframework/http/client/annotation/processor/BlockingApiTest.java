@@ -741,4 +741,64 @@ public class BlockingApiTest extends AbstractHttpClientTest {
         assertThat(client.<String>invoke("request")).isEqualTo("result");
         verify(response).close();
     }
+
+    @Test
+    public void testBlockingCustomMapperHttpClientExceptionIsNotWrapped() {
+        compileClient(List.of(), """
+            @HttpClient
+            public interface TestClient {
+              @Mapping(TestMapper.class)
+              @HttpRoute(method = "GET", path = "/test")
+              String request();
+            }
+            """, """
+            import io.koraframework.http.client.common.exception.HttpClientResponseException;
+            public final class TestMapper implements HttpClientResponseMapper<String> {
+              public String apply(HttpClientResponse rs) {
+                  throw new HttpClientResponseException(rs.code(), rs.headers(), new byte[0]);
+              }
+            }
+            """);
+
+        onRequest("GET", "http://test-url:8080/test", rs -> rs.withCode(400));
+        assertThatThrownBy(() -> client.invoke("request")).isExactlyInstanceOf(HttpClientResponseException.class);
+    }
+
+    @Test
+    public void testBlockingResponseMapperHttpClientExceptionIsNotWrapped() throws IOException {
+        var mapper = mock(HttpClientResponseMapper.class);
+        compileClient(List.of(mapper), """
+            @HttpClient
+            public interface TestClient {
+              @HttpRoute(method = "GET", path = "/test")
+              String request();
+            }
+            """);
+
+        when(mapper.apply(any())).thenThrow(new HttpClientResponseException(200, HttpHeaders.of(), new byte[0]));
+        onRequest("GET", "http://test-url:8080/test", rs -> rs.withCode(200));
+        assertThatThrownBy(() -> client.invoke("request")).isExactlyInstanceOf(HttpClientResponseException.class);
+    }
+
+    @Test
+    public void testBlockingCodeMapperHttpClientExceptionIsNotWrapped() {
+        compileClient(List.of(), """
+            @HttpClient
+            public interface TestClient {
+              @ResponseCodeMapper(code = 400, mapper = TestMapper.class)
+              @HttpRoute(method = "GET", path = "/test")
+              String request();
+            }
+            """, """
+            import io.koraframework.http.client.common.exception.HttpClientResponseException;
+            public final class TestMapper implements HttpClientResponseMapper<String> {
+              public String apply(HttpClientResponse rs) {
+                  throw new HttpClientResponseException(rs.code(), rs.headers(), new byte[0]);
+              }
+            }
+            """);
+
+        onRequest("GET", "http://test-url:8080/test", rs -> rs.withCode(400));
+        assertThatThrownBy(() -> client.invoke("request")).isExactlyInstanceOf(HttpClientResponseException.class);
+    }
 }

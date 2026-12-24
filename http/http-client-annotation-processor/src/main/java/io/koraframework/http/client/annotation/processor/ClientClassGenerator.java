@@ -541,6 +541,8 @@ public class ClientClassGenerator {
                     : CodeBlock.of("this");
                 b.beginControlFlow("try");
                 b.addStatement("return $L.$N.apply(_response)", ref, responseMapperName);
+                b.nextControlFlow("catch ($T __e)", httpClientException);
+                b.addStatement("throw __e");
                 b.nextControlFlow("catch ($T __e)", Exception.class);
                 b.addStatement("throw new $T(__e)", httpClientDecoderException);
                 b.endControlFlow();
@@ -601,6 +603,8 @@ public class ClientClassGenerator {
         } else {
             b.add("      yield $L;\n", applyExpr);
         }
+        b.add("    } catch ($T __e) {\n", httpClientException);
+        b.add("      throw __e;\n");
         b.add("    } catch ($T __e) {\n", Exception.class);
         b.add("      throw new $T(__e);\n", httpClientDecoderException);
         b.add("    }\n");
