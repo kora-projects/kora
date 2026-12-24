@@ -1,5 +1,6 @@
 package io.koraframework.http.client.apache;
 
+import io.koraframework.common.util.ByteBufferInputStream;
 import io.koraframework.http.client.common.exception.HttpClientConnectionException;
 import io.koraframework.http.client.common.exception.HttpClientEncoderException;
 import io.koraframework.http.client.common.request.HttpClientRequest;
@@ -16,6 +17,7 @@ import java.util.Set;
 public class ApacheHttpRequestBody implements HttpEntity {
 
     private final HttpBodyOutput body;
+    @Nullable
     private final String contentEncoding;
 
     public ApacheHttpRequestBody(HttpClientRequest request) {
@@ -24,30 +26,23 @@ public class ApacheHttpRequestBody implements HttpEntity {
 
     public ApacheHttpRequestBody(HttpBodyOutput body, @Nullable String contentEncoding) {
         this.body = body;
-        if (contentEncoding != null) {
-            this.contentEncoding = contentEncoding;
-        } else {
-            var type = body.contentType();
-            if (type != null) {
-                var encoding = type.split(";");
-                if (encoding.length > 1) {
-                    this.contentEncoding = encoding[1].strip();
-                } else {
-                    this.contentEncoding = null;
-                }
-            } else {
-                this.contentEncoding = null;
-            }
-        }
+        this.contentEncoding = contentEncoding;
     }
 
     @Override
     public boolean isRepeatable() {
-        return false;
+        return this.body.getFullContentIfAvailable() != null;
     }
 
     @Override
     public InputStream getContent() throws IOException, UnsupportedOperationException {
+        var full = this.body.getFullContentIfAvailable();
+        if (full != null) {
+            if (full.hasArray()) {
+                return new ByteArrayInputStream(full.array(), full.arrayOffset() + full.position(), full.remaining());
+            }
+            return new ByteBufferInputStream(full.duplicate());
+        }
         var baos = new ByteArrayOutputStream();
         this.body.write(baos);
         return new BufferedInputStream(new ByteArrayInputStream(baos.toByteArray()));
@@ -56,6 +51,11 @@ public class ApacheHttpRequestBody implements HttpEntity {
     @Override
     public void writeTo(OutputStream outStream) {
         try {
+            var full = this.body.getFullContentIfAvailable();
+            if (full != null && full.hasArray()) {
+                outStream.write(full.array(), full.arrayOffset() + full.position(), full.remaining());
+                return;
+            }
             this.body.write(outStream);
         } catch (IOException e) {
             throw new HttpClientConnectionException(e);
@@ -66,7 +66,7 @@ public class ApacheHttpRequestBody implements HttpEntity {
 
     @Override
     public boolean isStreaming() {
-        return true;
+        return this.body.getFullContentIfAvailable() == null;
     }
 
     @Override
