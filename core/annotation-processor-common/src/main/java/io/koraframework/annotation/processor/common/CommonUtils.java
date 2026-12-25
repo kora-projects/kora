@@ -81,9 +81,17 @@ public class CommonUtils {
     }
 
     public static List<ExecutableElement> findConstructors(TypeElement typeElement, Predicate<Set<Modifier>> modifiersFilter) {
+        return findExecutables(typeElement, ElementKind.CONSTRUCTOR, modifiersFilter);
+    }
+
+    public static List<ExecutableElement> findMethods(TypeElement typeElement, Predicate<Set<Modifier>> modifiersFilter) {
+        return findExecutables(typeElement, ElementKind.METHOD, modifiersFilter);
+    }
+
+    private static List<ExecutableElement> findExecutables(TypeElement typeElement, ElementKind kind, Predicate<Set<Modifier>> modifiersFilter) {
         var result = new ArrayList<ExecutableElement>();
         for (var element : typeElement.getEnclosedElements()) {
-            if (element.getKind() != ElementKind.CONSTRUCTOR) {
+            if (element.getKind() != kind) {
                 continue;
             }
             if (!modifiersFilter.test(element.getModifiers())) {
@@ -122,20 +130,6 @@ public class CommonUtils {
         return false;
     }
 
-    public static List<ExecutableElement> findMethods(TypeElement typeElement, Predicate<Set<Modifier>> modifiersFilter) {
-        var result = new ArrayList<ExecutableElement>();
-        for (var element : typeElement.getEnclosedElements()) {
-            if (element.getKind() != ElementKind.METHOD) {
-                continue;
-            }
-            if (!modifiersFilter.test(element.getModifiers())) {
-                continue;
-            }
-            result.add((ExecutableElement) element);
-        }
-        return result;
-    }
-
     public static List<ExecutableElement> findAllMethods(Elements elements, TypeElement typeElement, Predicate<Set<Modifier>> modifiersFilter) {
         var result = new ArrayList<ExecutableElement>();
         for (var enclosedElement : elements.getAllMembers(typeElement)) {
@@ -165,27 +159,21 @@ public class CommonUtils {
     public record MappersData(@Nullable List<TypeMirror> mapperClasses, @Nullable String tag) {
         @Nullable
         public MappingData getMapping(Types types, TypeMirror type) {
-            if (this.mapperClasses == null && this.tag == null) {
-                return null;
-            }
-            for (var mapperClass : Objects.requireNonNullElse(mapperClasses, List.<TypeMirror>of())) {
-                if (types.isAssignable(mapperClass, type)) {
-                    return new MappingData(mapperClass, this.tag);
-                }
-            }
-            if (this.tag == null) {
-                return null;
-            }
-            return new MappingData(null, this.tag);
+            return this.getMapping(mapperClass -> types.isAssignable(mapperClass, type));
         }
 
         @Nullable
         public MappingData getMapping(ClassName type) {
+            return this.getMapping(mapperClass -> doesImplement(mapperClass, type));
+        }
+
+        @Nullable
+        private MappingData getMapping(Predicate<TypeMirror> mapperFilter) {
             if (this.mapperClasses == null && this.tag == null) {
                 return null;
             }
             for (var mapperClass : Objects.requireNonNullElse(mapperClasses, List.<TypeMirror>of())) {
-                if (doesImplement(mapperClass, type)) {
+                if (mapperFilter.test(mapperClass)) {
                     return new MappingData(mapperClass, this.tag);
                 }
             }
@@ -582,21 +570,21 @@ public class CommonUtils {
     }
 
     public static boolean isOptional(TypeMirror type) {
-        return type.getKind() == TypeKind.DECLARED
-            && type instanceof DeclaredType dt
-            && dt.asElement().toString().equals(Optional.class.getCanonicalName());
+        return isDeclared(type, ClassName.get(Optional.class));
     }
 
     public static boolean isMono(TypeMirror type) {
-        return type.getKind() == TypeKind.DECLARED
-            && type instanceof DeclaredType dt
-            && dt.asElement().toString().equals(CommonClassNames.mono.canonicalName());
+        return isDeclared(type, CommonClassNames.mono);
     }
 
     public static boolean isFlux(TypeMirror type) {
+        return isDeclared(type, CommonClassNames.flux);
+    }
+
+    private static boolean isDeclared(TypeMirror type, ClassName name) {
         return type.getKind() == TypeKind.DECLARED
             && type instanceof DeclaredType dt
-            && dt.asElement().toString().equals(CommonClassNames.flux.canonicalName());
+            && dt.asElement().toString().equals(name.canonicalName());
     }
 
     public static boolean isPublisher(TypeMirror type) {
@@ -623,12 +611,7 @@ public class CommonUtils {
 
     public static CodeBlock observe(String observationName, String observationMethod, Consumer<CodeBlock.Builder> body) {
         var b = CodeBlock.builder();
-        b.add("$T.where($T.VALUE, $N)$>\n", ScopedValue.class, CommonClassNames.observation, observationName)
-            .add(".where($T.VALUE, $T.current().with($N.span()))\n", CommonClassNames.opentelemetryContext, CommonClassNames.contextOpentelemetry, observationName)
-            .add(".$N(() -> {$>\n", observationMethod);
-        body.accept(b);
-        b.add("$<\n})$<\n");
-
+        observe(b, observationName, observationMethod, body);
         return b.build();
     }
 

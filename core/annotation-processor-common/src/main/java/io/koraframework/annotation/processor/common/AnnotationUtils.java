@@ -69,26 +69,16 @@ public class AnnotationUtils {
     }
 
     public static List<AnnotationMirror> findAnnotations(Element element, ClassName name, @Nullable ClassName containerName) {
-        var result = new ArrayList<AnnotationMirror>();
-        for (var annotationMirror : element.getAnnotationMirrors()) {
-            var annotationType = (TypeElement) annotationMirror.getAnnotationType().asElement();
-            if (annotationType.getQualifiedName().contentEquals(name.canonicalName())) {
-                result.add(annotationMirror);
-            }
-            if (containerName != null && annotationType.getQualifiedName().contentEquals(containerName.canonicalName())) {
-                var value = AnnotationUtils.<List<AnnotationValue>>parseAnnotationValueWithoutDefault(annotationMirror, "value");
-                for (var annotationValue : value) {
-                    var am = (AnnotationMirror) annotationValue.getValue();
-                    result.add(am);
-                }
-            }
-        }
-        return result;
+        return findAnnotations(element.getAnnotationMirrors(), name, containerName);
     }
 
     public static List<AnnotationMirror> findAnnotations(Elements elements, Element element, ClassName name, @Nullable ClassName containerName) {
+        return findAnnotations(elements.getAllAnnotationMirrors(element), name, containerName);
+    }
+
+    private static List<AnnotationMirror> findAnnotations(List<? extends AnnotationMirror> annotationMirrors, ClassName name, @Nullable ClassName containerName) {
         var result = new ArrayList<AnnotationMirror>();
-        for (var annotationMirror : elements.getAllAnnotationMirrors(element)) {
+        for (var annotationMirror : annotationMirrors) {
             var annotationType = (TypeElement) annotationMirror.getAnnotationType().asElement();
             if (annotationType.getQualifiedName().contentEquals(name.canonicalName())) {
                 result.add(annotationMirror);

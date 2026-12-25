@@ -304,31 +304,11 @@ fun <T> KSAnnotated.visitFunction(visitor: (KSFunctionDeclaration) -> T) = this.
 inline fun <reified T> parseAnnotationValue(target: KSAnnotation, name: String) = target.findValue<T>(name)
 
 fun findMethods(ksAnnotated: KSAnnotated, functionFilter: (KSFunctionDeclaration) -> Boolean): List<KSFunctionDeclaration> {
-    if (ksAnnotated !is KSClassDeclaration) {
-        return emptyList()
-    }
-    val result = ArrayList<KSFunctionDeclaration>()
-    for (function in ksAnnotated.getDeclaredFunctions().toList()) {
-        if (!functionFilter(function)) {
-            continue
-        }
-        result.add(function)
-    }
-    return result
+    return (ksAnnotated as? KSClassDeclaration)?.getDeclaredFunctions()?.filter(functionFilter)?.toList().orEmpty()
 }
 
 fun findAllMethods(ksAnnotated: KSAnnotated, functionFilter: (KSFunctionDeclaration) -> Boolean): List<KSFunctionDeclaration> {
-    if (ksAnnotated !is KSClassDeclaration) {
-        return emptyList()
-    }
-    val result = ArrayList<KSFunctionDeclaration>()
-    for (function in ksAnnotated.getAllFunctions().toList()) {
-        if (!functionFilter(function)) {
-            continue
-        }
-        result.add(function)
-    }
-    return result
+    return (ksAnnotated as? KSClassDeclaration)?.getAllFunctions()?.filter(functionFilter)?.toList().orEmpty()
 }
 
 fun KSAnnotated.getOuterClassesAsPrefix(): String {
@@ -352,18 +332,7 @@ fun KSDeclaration.generatedClass(generatedType: ClassName): String {
     return this.getOuterClassesAsPrefix() + this.simpleName.asString() + "_" + generatedType.simpleName
 }
 
-fun KSClassDeclaration.generatedClassName(postfix: String): String {
-    val prefix = if (this is KSClassDeclaration && this.simpleName.asString().startsWith("$"))
-        StringBuilder()
-    else
-        StringBuilder("$")
-    var parent = this.parent
-    while (parent != null && parent is KSClassDeclaration) {
-        prefix.insert(1, parent.simpleName.asString() + "_")
-        parent = parent.parent
-    }
-    return prefix.toString() + this.simpleName.asString() + "_" + postfix
-}
+fun KSClassDeclaration.generatedClassName(postfix: String): String = this.generatedClass(postfix)
 
 fun <T> measured(name: String, thunk: () -> T): T {
     val start = System.currentTimeMillis()

@@ -47,6 +47,7 @@ public class BuildEnvironment {
                 return;
             }
         } catch (IOException e) {
+            logger.warn("Can't locate the build directory, Kora annotation processors log is not written to a file", e);
             INIT.set(false);
             return;
         }
