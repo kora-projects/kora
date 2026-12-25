@@ -5,6 +5,7 @@ import io.koraframework.http.common.cookie.Cookie;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
 
 import java.util.*;
+import java.util.function.Function;
 
 public final class HttpRequestHandlerUtils {
 
@@ -35,6 +36,24 @@ public final class HttpRequestHandlerUtils {
                 return;
             }
             start = end + 1;
+        }
+    }
+
+    @Nullable
+    private static <T> T parseFirstNullable(@Nullable List<String> values, String source, String name, Function<String, T> parser) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+
+        var first = values.getFirst().strip();
+        if (first.isEmpty()) {
+            throw HttpServerResponseException.of(400, "%s '%s' has invalid blank string value".formatted(source, name));
+        }
+
+        try {
+            return parser.apply(first);
+        } catch (IllegalArgumentException e) {
+            throw HttpServerResponseException.of(400, "%s '%s' has invalid value: %s".formatted(source, name, first));
         }
     }
 
@@ -244,40 +263,16 @@ public final class HttpRequestHandlerUtils {
     }
 
     public static int parseHeaderInteger(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var result = request.headers().getAll(name);
-        if (result == null || result.isEmpty()) {
+        var result = parseHeaderIntegerNullable(request, name);
+        if (result == null) {
             throw HttpServerResponseException.of(400, "Header '%s' is required".formatted(name));
         }
-
-        var first = result.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Integer.parseInt(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return result;
     }
 
     @Nullable
     public static Integer parseHeaderIntegerNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var result = request.headers().getAll(name);
-        if (result == null || result.isEmpty()) {
-            return null;
-        }
-
-        var first = result.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Integer.parseInt(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.headers().getAll(name), "Header", name, Integer::valueOf);
     }
 
     public static List<Integer> parseHeaderIntegerList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -290,32 +285,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<Integer> parseHeaderIntegerListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return List.of();
-        }
-
-        List<Integer> result = new ArrayList<>(headers.size());
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(Integer.parseInt(s));
-                    } catch (NumberFormatException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableList(result);
+        return parseHeaderListNullable(request, name, Integer::valueOf);
     }
 
     public static Set<Integer> parseHeaderIntegerSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -328,69 +298,20 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<Integer> parseHeaderIntegerSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return Set.of();
-        }
-
-        Set<Integer> result = new LinkedHashSet<>(calculateHashSetCapacity(headers.size()));
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(Integer.parseInt(s));
-                    } catch (NumberFormatException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableSet(result);
+        return parseHeaderSetNullable(request, name, Integer::valueOf);
     }
 
     public static long parseHeaderLong(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.headers().getAll(name);
-        if (param == null || param.isEmpty()) {
+        var result = parseHeaderLongNullable(request, name);
+        if (result == null) {
             throw HttpServerResponseException.of(400, "Header '%s' is required".formatted(name));
         }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Long.parseLong(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return result;
     }
 
     @Nullable
     public static Long parseHeaderLongNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.headers().getAll(name);
-        if (param == null || param.isEmpty()) {
-            return null;
-        }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Long.parseLong(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.headers().getAll(name), "Header", name, Long::valueOf);
     }
 
     public static List<Long> parseHeaderLongList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -403,32 +324,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<Long> parseHeaderLongListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return List.of();
-        }
-
-        List<Long> result = new ArrayList<>(headers.size());
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(Long.parseLong(s));
-                    } catch (NumberFormatException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableList(result);
+        return parseHeaderListNullable(request, name, Long::valueOf);
     }
 
     public static Set<Long> parseHeaderLongSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -441,69 +337,20 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<Long> parseHeaderLongSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return Set.of();
-        }
-
-        Set<Long> result = new LinkedHashSet<>(calculateHashSetCapacity(headers.size()));
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(Long.parseLong(s));
-                    } catch (NumberFormatException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableSet(result);
+        return parseHeaderSetNullable(request, name, Long::valueOf);
     }
 
     public static double parseHeaderDouble(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.headers().getAll(name);
-        if (param == null || param.isEmpty()) {
+        var result = parseHeaderDoubleNullable(request, name);
+        if (result == null) {
             throw HttpServerResponseException.of(400, "Header '%s' is required".formatted(name));
         }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Double.parseDouble(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return result;
     }
 
     @Nullable
     public static Double parseHeaderDoubleNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.headers().getAll(name);
-        if (param == null || param.isEmpty()) {
-            return null;
-        }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Double.parseDouble(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.headers().getAll(name), "Header", name, Double::valueOf);
     }
 
     public static List<Double> parseHeaderDoubleList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -516,32 +363,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<Double> parseHeaderDoubleListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return List.of();
-        }
-
-        List<Double> result = new ArrayList<>(headers.size());
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(Double.parseDouble(s));
-                    } catch (NumberFormatException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableList(result);
+        return parseHeaderListNullable(request, name, Double::valueOf);
     }
 
     public static Set<Double> parseHeaderDoubleSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -554,32 +376,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<Double> parseHeaderDoubleSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return Set.of();
-        }
-
-        Set<Double> result = new LinkedHashSet<>(calculateHashSetCapacity(headers.size()));
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(Double.parseDouble(s));
-                    } catch (NumberFormatException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableSet(result);
+        return parseHeaderSetNullable(request, name, Double::valueOf);
     }
 
     public static UUID parseHeaderUuid(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -593,21 +390,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static UUID parseHeaderUuidNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var result = request.headers().getAll(name);
-        if (result == null || result.isEmpty()) {
-            return null;
-        }
-
-        var first = result.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return UUID.fromString(first);
-        } catch (IllegalArgumentException e) {
-            throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.headers().getAll(name), "Header", name, UUID::fromString);
     }
 
     public static List<UUID> parseHeaderUuidList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -620,32 +403,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<UUID> parseHeaderUuidListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return List.of();
-        }
-
-        List<UUID> result = new ArrayList<>(headers.size());
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(UUID.fromString(s));
-                    } catch (IllegalArgumentException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableList(result);
+        return parseHeaderListNullable(request, name, UUID::fromString);
     }
 
     public static Set<UUID> parseHeaderUuidSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -658,6 +416,25 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<UUID> parseHeaderUuidSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
+        return parseHeaderSetNullable(request, name, UUID::fromString);
+    }
+
+    @Nullable
+    private static <T> List<T> parseHeaderListNullable(HttpServerRequest request, String name, Function<String, T> parser) {
+        var headers = request.headers().getAll(name);
+        if (headers == null) {
+            return null;
+        } else if (headers.isEmpty()) {
+            return List.of();
+        }
+
+        var result = new ArrayList<T>(headers.size());
+        parseHeaderValues(headers, name, parser, result);
+        return Collections.unmodifiableList(result);
+    }
+
+    @Nullable
+    private static <T> Set<T> parseHeaderSetNullable(HttpServerRequest request, String name, Function<String, T> parser) {
         var headers = request.headers().getAll(name);
         if (headers == null) {
             return null;
@@ -665,7 +442,12 @@ public final class HttpRequestHandlerUtils {
             return Set.of();
         }
 
-        Set<UUID> result = new LinkedHashSet<>(calculateHashSetCapacity(headers.size()));
+        var result = new LinkedHashSet<T>(calculateHashSetCapacity(headers.size()));
+        parseHeaderValues(headers, name, parser, result);
+        return Collections.unmodifiableSet(result);
+    }
+
+    private static <T> void parseHeaderValues(List<String> headers, String name, Function<String, T> parser, Collection<T> result) {
         for (String header : headers) {
             var strippedHeader = header.strip();
             if (!strippedHeader.isEmpty()) {
@@ -675,15 +457,13 @@ public final class HttpRequestHandlerUtils {
                     }
 
                     try {
-                        result.add(UUID.fromString(s));
+                        result.add(parser.apply(s));
                     } catch (IllegalArgumentException e) {
                         throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
                     }
                 });
             }
         }
-
-        return Collections.unmodifiableSet(result);
     }
 
     public static <T> List<T> parseHeaderSomeList(HttpServerRequest request, String name, HttpServerParameterReader<T> mapping) throws HttpServerResponseException {
@@ -820,21 +600,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Integer parseQueryIntegerNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.queryParams().get(name);
-        if (param == null || param.isEmpty()) {
-            return null;
-        }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Integer.parseInt(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.queryParams().get(name), "Query parameter", name, Integer::valueOf);
     }
 
     public static long parseQueryLong(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -847,21 +613,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Long parseQueryLongNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.queryParams().get(name);
-        if (param == null || param.isEmpty()) {
-            return null;
-        }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Long.parseLong(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.queryParams().get(name), "Query parameter", name, Long::valueOf);
     }
 
     public static boolean parseQueryBoolean(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -903,21 +655,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Double parseQueryDoubleNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var param = request.queryParams().get(name);
-        if (param == null || param.isEmpty()) {
-            return null;
-        }
-
-        var first = param.iterator().next().strip();
-        if (first.isEmpty()) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-        }
-
-        try {
-            return Double.parseDouble(first);
-        } catch (NumberFormatException e) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, first));
-        }
+        return parseFirstNullable(request.queryParams().get(name), "Query parameter", name, Double::valueOf);
     }
 
     /*
@@ -933,28 +671,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<Integer> parseQueryIntegerListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return List.of();
-        }
-
-        var result = new ArrayList<Integer>(params.size());
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(Integer.parseInt(param));
-                } catch (NumberFormatException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return result;
+        return parseQueryListNullable(request, name, Integer::valueOf);
     }
 
     public static List<UUID> parseQueryUuidList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -967,28 +684,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<UUID> parseQueryUuidListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return List.of();
-        }
-
-        var result = new ArrayList<UUID>(params.size());
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(UUID.fromString(param));
-                } catch (IllegalArgumentException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return result;
+        return parseQueryListNullable(request, name, UUID::fromString);
     }
 
     public static List<String> parseQueryStringList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1021,28 +717,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<Long> parseQueryLongListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return List.of();
-        }
-
-        var result = new ArrayList<Long>(params.size());
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(Long.parseLong(param));
-                } catch (NumberFormatException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return result;
+        return parseQueryListNullable(request, name, Long::valueOf);
     }
 
     public static List<Double> parseQueryDoubleList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1055,28 +730,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static List<Double> parseQueryDoubleListNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return List.of();
-        }
-
-        var result = new ArrayList<Double>(params.size());
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(Double.parseDouble(param));
-                } catch (NumberFormatException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return result;
+        return parseQueryListNullable(request, name, Double::valueOf);
     }
 
     public static List<Boolean> parseQueryBooleanList(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1125,28 +779,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<Integer> parseQueryIntegerSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<Integer>(calculateHashSetCapacity(params.size()));
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(Integer.parseInt(param));
-                } catch (NumberFormatException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return Collections.unmodifiableSet(result);
+        return parseQuerySetNullable(request, name, Integer::valueOf);
     }
 
     public static Set<UUID> parseQueryUuidSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1159,28 +792,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<UUID> parseQueryUuidSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<UUID>(calculateHashSetCapacity(params.size()));
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(UUID.fromString(param));
-                } catch (IllegalArgumentException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return Collections.unmodifiableSet(result);
+        return parseQuerySetNullable(request, name, UUID::fromString);
     }
 
     public static Set<String> parseQueryStringSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1220,28 +832,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<Long> parseQueryLongSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<Long>(calculateHashSetCapacity(params.size()));
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(Long.parseLong(param));
-                } catch (NumberFormatException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return Collections.unmodifiableSet(result);
+        return parseQuerySetNullable(request, name, Long::valueOf);
     }
 
     public static Set<Double> parseQueryDoubleSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1254,28 +845,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static Set<Double> parseQueryDoubleSetNullable(HttpServerRequest request, String name) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<Double>(calculateHashSetCapacity(params.size()));
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(Double.parseDouble(param));
-                } catch (NumberFormatException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-        return Collections.unmodifiableSet(result);
+        return parseQuerySetNullable(request, name, Double::valueOf);
     }
 
     public static Set<Boolean> parseQueryBooleanSet(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -1313,6 +883,50 @@ public final class HttpRequestHandlerUtils {
             }
         }
         return Collections.unmodifiableSet(result);
+    }
+
+    @Nullable
+    private static <T> List<T> parseQueryListNullable(HttpServerRequest request, String name, Function<String, T> parser) {
+        var params = request.queryParams().get(name);
+        if (params == null) {
+            return null;
+        } else if (params.isEmpty()) {
+            return List.of();
+        }
+
+        var result = new ArrayList<T>(params.size());
+        parseQueryValues(params, name, parser, result);
+        return result;
+    }
+
+    @Nullable
+    private static <T> Set<T> parseQuerySetNullable(HttpServerRequest request, String name, Function<String, T> parser) {
+        var params = request.queryParams().get(name);
+        if (params == null) {
+            return null;
+        } else if (params.isEmpty()) {
+            return Set.of();
+        }
+
+        var result = new LinkedHashSet<T>(calculateHashSetCapacity(params.size()));
+        parseQueryValues(params, name, parser, result);
+        return Collections.unmodifiableSet(result);
+    }
+
+    private static <T> void parseQueryValues(Collection<String> params, String name, Function<String, T> parser, Collection<T> result) {
+        for (var param : params) {
+            if (param != null) {
+                param = param.strip();
+                if (param.isEmpty()) {
+                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
+                }
+                try {
+                    result.add(parser.apply(param));
+                } catch (IllegalArgumentException e) {
+                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
+                }
+            }
+        }
     }
 
     public static <T> List<T> parseQuerySomeList(HttpServerRequest request, String name, HttpServerParameterReader<T> mapping) throws HttpServerResponseException {
