@@ -59,18 +59,17 @@ public class ConfigValueException extends RuntimeException {
     }
 
     public static ConfigValueException missingValue(ConfigValue<?> value) {
-        var message = String.format(
-            "Config expected value, but got null at path: '%s' for origin '%s'",
-            value.origin().path(),
-            value.origin().config().description()
-        );
-
-        return new ConfigValueException(value.origin().config(), message, null);
+        return missingValue(value, "null");
     }
 
     public static ConfigValueException missingValueAfterParse(ConfigValue<?> value) {
+        return missingValue(value, "null after parsing");
+    }
+
+    private static ConfigValueException missingValue(ConfigValue<?> value, String actual) {
         var message = String.format(
-            "Config expected value, but got null after parsing at path: '%s' for origin '%s'",
+            "Config expected value, but got %s at path: '%s' for origin '%s'",
+            actual,
             value.origin().path(),
             value.origin().config().description()
         );

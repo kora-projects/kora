@@ -96,7 +96,7 @@ public class DurationConfigValueMapper implements ConfigValueMapper<Duration> {
         }
     }
 
-    private static String getUnits(String s) {
+    static String getUnits(String s) {
         int i = s.length() - 1;
         while (i >= 0) {
             char c = s.charAt(i);
