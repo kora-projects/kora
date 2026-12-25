@@ -1,15 +1,11 @@
 package io.koraframework.config.ksp
 
-import com.google.devtools.ksp.getConstructors
-import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.Either
-import io.koraframework.ksp.common.JavaUtils.isRecord
-import io.koraframework.ksp.common.JavaUtils.recordComponents
 import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.exception.ProcessingError
 import io.koraframework.ksp.common.parseMappingData
@@ -19,74 +15,6 @@ object ConfigUtils {
         val errors = arrayListOf<ProcessingError>()
         val seen = hashSetOf<String>()
         val fields = arrayListOf<ConfigField>()
-
-        fun parseRecordFields(type: KSType, typeDecl: KSClassDeclaration) {
-            require(typeDecl.isRecord()) { internalExpectedConfigKindError(typeDecl, "record") }
-            for (recordComponent in typeDecl.recordComponents()) {
-                val recordComponentType = recordComponent.asMemberOf(type).returnType!!
-                val name = recordComponent.simpleName.asString()
-                if (seen.add(name)) {
-                    val isNullable = recordComponentType.isMarkedNullable
-                    val mapping = recordComponent.parseMappingData().getMapping(ConfigClassNames.configValueMapper)
-                    fields.add(
-                        ConfigField(
-                            name, recordComponentType.toTypeName(), isNullable, false, false, mapping
-                        )
-                    )
-                }
-            }
-        }
-
-        fun parsePojoFields(type: KSType, typeDecl: KSClassDeclaration) {
-            require(typeDecl.classKind == ClassKind.CLASS) { internalExpectedConfigKindError(typeDecl, "class") }
-            if (typeDecl.modifiers.contains(Modifier.ABSTRACT)) {
-                errors.add(ProcessingError(configAbstractClassError(typeDecl), typeDecl))
-                return
-            }
-            var equals: KSFunctionDeclaration? = null
-            var hashCode: KSFunctionDeclaration? = null
-
-            class FieldAndAccessors(var property: KSPropertyDeclaration? = null, var getter: KSFunctionDeclaration? = null, var setter: KSFunctionDeclaration? = null)
-
-            val propertyMap = hashMapOf<String, FieldAndAccessors>()
-            for (function in typeDecl.getDeclaredFunctions()) {
-                val name = function.simpleName.asString()
-                if (function.modifiers.contains(Modifier.PRIVATE)) {
-                    continue
-                }
-                if (name == "equals" && function.parameters.size == 1) {
-                    equals = function
-                } else if (name == "hashCode" && function.parameters.isEmpty()) {
-                    hashCode = function
-                } else {
-                    if (name.startsWith("get")) {
-                        val propertyName = name.substring(3).replaceFirstChar { it.lowercaseChar() }
-                        propertyMap.computeIfAbsent(propertyName) { FieldAndAccessors() }.getter = function
-                    } else if (name.startsWith("set")) {
-                        val propertyName = name.substring(3).replaceFirstChar { it.lowercaseChar() }
-                        propertyMap.computeIfAbsent(propertyName) { FieldAndAccessors() }.setter = function
-                    } else {
-                        propertyMap.computeIfAbsent(name) { FieldAndAccessors() }.getter = function
-                    }
-                }
-            }
-            for (property in typeDecl.getAllProperties()) {
-                propertyMap.computeIfAbsent(property.simpleName.asString()) { FieldAndAccessors() }.property = property
-            }
-            val properties = propertyMap.values.asSequence().filter { it.setter != null && it.getter != null && it.property != null }.map { it.property!! }.toList()
-            if (equals == null || hashCode == null) {
-                errors.add(ProcessingError(configEqualsHashCodeError(typeDecl), typeDecl))
-                return
-            }
-            properties.forEach {
-                val fieldType = it.asMemberOf(type)
-                if (seen.add(it.simpleName.asString())) {
-                    val isNullable = fieldType.isMarkedNullable
-                    val mapping = it.parseMappingData().getMapping(ConfigClassNames.configValueMapper)
-                    fields.add(ConfigField(it.simpleName.asString(), fieldType.toTypeName(), isNullable, true, false, mapping))
-                }
-            }
-        }
 
         fun parseDataClassFields(typeDecl: KSClassDeclaration) {
             require(typeDecl.classKind == ClassKind.CLASS) { internalExpectedConfigKindError(typeDecl, "class") }
@@ -174,14 +102,10 @@ object ConfigUtils {
         }
 
         val type = element.asType(listOf())
-        if (element.isRecord()) {
-            parseRecordFields(type, element)
-        } else if (element.classKind == ClassKind.INTERFACE) {
+        if (element.classKind == ClassKind.INTERFACE) {
             parseInterfaceFields(type, element)
         } else if (element.classKind == ClassKind.CLASS && element.modifiers.contains(Modifier.DATA)) {
             parseDataClassFields(element)
-        } else if (element.classKind == ClassKind.CLASS && element.getConstructors().any { it.modifiers.contains(Modifier.PUBLIC) && it.parameters.isEmpty() }) {
-            parsePojoFields(type, element)
         } else {
             return Either.right(
                 listOf(
@@ -205,7 +129,7 @@ object ConfigUtils {
         return """
             Invalid config mapper target: `${element.qualifiedName?.asString()}`.
 
-            Config mapping can be generated only for interfaces, data classes, Java records, or JavaBean-style classes with a public empty constructor.
+            Config mapping can be generated only for interfaces and data classes.
             Actual declaration kind: `${element.classKind}`.
 
             Fix: move the annotation to a supported config DTO type.
@@ -249,16 +173,6 @@ object ConfigUtils {
             Config classes must be instantiable, but this class is abstract.
 
             Fix: remove `abstract`, use an interface, or provide a concrete config DTO class.
-        """.trimIndent()
-    }
-
-    private fun configEqualsHashCodeError(typeDecl: KSClassDeclaration): String {
-        return """
-            Invalid config class: `${typeDecl.qualifiedName?.asString()}`.
-
-            JavaBean-style config classes must override both `equals` and `hashCode` so generated config mapping can compare defaults and values reliably.
-
-            Fix: implement `equals` and `hashCode`, use a data class/record, or use an interface config declaration.
         """.trimIndent()
     }
 

@@ -14,7 +14,6 @@ import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.Either
 import io.koraframework.ksp.common.FieldFactory
-import io.koraframework.ksp.common.JavaUtils.isRecord
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
@@ -66,27 +65,7 @@ class ConfigParserGenerator(private val resolver: Resolver) {
                 typeBuilder.addProperty(defaultValue.build())
             }
         }
-        val constructor = buildConstructor(typeBuilder, targetType, fields)
-        typeBuilder.primaryConstructor(constructor)
-        typeBuilder.addFunction(buildExtractMethod(element, targetType.toTypeName(), implClassName, fields))
-        val companion = TypeSpec.companionObjectBuilder()
-            .generated(ConfigParserGenerator::class)
-
-        for (field in fields) {
-            companion.addProperty(
-                PropertySpec.builder(
-                    "_" + field.name + "_path",
-                    ConfigClassNames.pathElementKey,
-                    KModifier.PRIVATE,
-                    KModifier.FINAL
-                )
-                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
-                    .build()
-            )
-            val parseFieldMethod = this.buildParseField(element, field)
-            typeBuilder.addFunction(parseFieldMethod)
-        }
-        typeBuilder.addType(companion.build())
+        addParseFunctions(typeBuilder, targetType, element, implClassName, fields)
         this.buildConfigInterfaceImplementation(element, fields).let {
             typeBuilder.addType(it)
         }
@@ -109,8 +88,15 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             .addOriginatingKSFile(element)
         val fields = f.value
         val implClassName = element.toClassName()
-        val constructor = buildConstructor(typeBuilder, targetType, fields)
-        typeBuilder.primaryConstructor(constructor)
+        addParseFunctions(typeBuilder, targetType, element, implClassName, fields)
+        val packageName = element.packageName.asString()
+        val file = FileSpec.get(packageName, typeBuilder.build())
+        file.writeTo(codeGenerator, aggregating)
+        return Either.left(Unit)
+    }
+
+    private fun addParseFunctions(typeBuilder: TypeSpec.Builder, targetType: KSType, element: KSClassDeclaration, implClassName: ClassName, fields: List<ConfigField>) {
+        typeBuilder.primaryConstructor(buildConstructor(typeBuilder, targetType, fields))
         typeBuilder.addFunction(buildExtractMethod(element, targetType.toTypeName(), implClassName, fields))
         val companion = TypeSpec.companionObjectBuilder()
             .generated(ConfigParserGenerator::class)
@@ -126,114 +112,9 @@ class ConfigParserGenerator(private val resolver: Resolver) {
                     .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
                     .build()
             )
-            val parseFieldMethod = buildParseField(element, field)
-            typeBuilder.addFunction(parseFieldMethod)
+            typeBuilder.addFunction(buildParseField(element, field))
         }
         typeBuilder.addType(companion.build())
-        val packageName = element.packageName.asString()
-        val file = FileSpec.get(packageName, typeBuilder.build())
-        file.writeTo(codeGenerator, aggregating)
-        return Either.left(Unit)
-    }
-
-    fun generateForRecord(codeGenerator: CodeGenerator, targetType: KSType): Either<Unit, List<ProcessingError>> {
-        val decl = targetType.declaration as KSClassDeclaration
-        val f = ConfigUtils.parseFields(resolver, decl)
-        if (f is Either.Right) {
-            return Either.right(f.value)
-        }
-        f as Either.Left
-
-        val typeName = decl.generatedClassName(ConfigClassNames.configValueMapper.simpleName)
-        val typeBuilder = TypeSpec.classBuilder(typeName)
-            .addSuperinterface(ConfigClassNames.configValueMapper.parameterizedBy(targetType.toTypeName().copy(false)))
-            .generated(ConfigParserGenerator::class)
-            .addOriginatingKSFile(decl)
-        val fields = f.value
-
-        val hasRequiredFields = fields.any { !it.hasDefault && !it.isNullable }
-        val implClassName = decl.toClassName()
-        if (!hasRequiredFields) {
-            val initializer = CodeBlock.builder().add("%T(", implClassName).indent()
-            for (i in fields.indices) {
-                if (i > 0) {
-                    initializer.add(",")
-                }
-                initializer.add("\nnull")
-            }
-            initializer.unindent().add("\n)")
-        }
-        val constructor = buildConstructor(typeBuilder, targetType, fields)
-        typeBuilder.primaryConstructor(constructor)
-        typeBuilder.addFunction(buildExtractMethod(decl, targetType.toTypeName(), implClassName, fields))
-        val companion = TypeSpec.companionObjectBuilder()
-            .generated(ConfigParserGenerator::class)
-
-        for (field in fields) {
-            companion.addProperty(
-                PropertySpec.builder(
-                    "_" + field.name + "_path",
-                    ConfigClassNames.pathElementKey,
-                    KModifier.PRIVATE,
-                    KModifier.FINAL
-                )
-                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
-                    .build()
-            )
-            val parseFieldMethod = buildParseField(decl, field)
-            typeBuilder.addFunction(parseFieldMethod)
-        }
-        typeBuilder.addType(companion.build())
-        val packageName = decl.packageName.asString()
-        val file = FileSpec.get(packageName, typeBuilder.build())
-        file.writeTo(codeGenerator, true)
-        return Either.left(Unit)
-    }
-
-    fun generateForPojo(codeGenerator: CodeGenerator, targetType: KSType): Either<Unit, List<ProcessingError>> {
-        val decl = targetType.declaration as KSClassDeclaration
-        val f = ConfigUtils.parseFields(resolver, decl)
-        if (f is Either.Right) {
-            return Either.right(f.value)
-        }
-        f as Either.Left
-
-        val typeName = decl.generatedClassName(ConfigClassNames.configValueMapper.simpleName)
-        val typeBuilder = TypeSpec.classBuilder(typeName)
-            .addSuperinterface(ConfigClassNames.configValueMapper.parameterizedBy(targetType.toTypeName().copy(false)))
-            .generated(ConfigParserGenerator::class)
-            .addOriginatingKSFile(targetType.declaration)
-        val fields = f.value
-
-        val implClassName = decl.toClassName()
-        val defaults = PropertySpec.builder("DEFAULTS", implClassName, KModifier.PRIVATE, KModifier.FINAL)
-            .initializer(CodeBlock.of("%T()", implClassName))
-        typeBuilder.addProperty(defaults.build())
-        val constructor = buildConstructor(typeBuilder, targetType, fields)
-        typeBuilder.primaryConstructor(constructor)
-        typeBuilder.addFunction(buildExtractMethod(decl, targetType.toTypeName(), implClassName, fields))
-        val companion = TypeSpec.companionObjectBuilder()
-            .generated(ConfigParserGenerator::class)
-
-        for (field in fields) {
-            companion.addProperty(
-                PropertySpec.builder(
-                    "_" + field.name + "_path",
-                    ConfigClassNames.pathElementKey,
-                    KModifier.PRIVATE,
-                    KModifier.FINAL
-                )
-                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
-                    .build()
-            )
-            val parseFieldMethod = buildParseField(decl, field)
-            typeBuilder.addFunction(parseFieldMethod)
-        }
-        typeBuilder.addType(companion.build())
-        val packageName = decl.packageName.asString()
-        val file = FileSpec.get(packageName, typeBuilder.build())
-        file.writeTo(codeGenerator, true)
-        return Either.left(Unit)
     }
 
     private fun buildDefaultsType(type: KSType, typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec? {
@@ -312,7 +193,6 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val isDataClassWithDefaults = typeDecl.classKind == ClassKind.CLASS
             && typeDecl.modifiers.contains(Modifier.DATA)
             && fields.any { it.hasDefault }
-        val isPojo = typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()
 
         // Parse required fields first
         for (field in fields) {
@@ -326,13 +206,10 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             val requiredNamedArgs = fields.filter { !it.hasDefault }.joinToCode(",\n") { CodeBlock.of("%N = %N", it.name, it.name) }
             rootParse.addStatement("val _defaults = %T(%L)", implClassName, requiredNamedArgs)
         }
-        if (isPojo) {
-            // todo generics?
-            rootParse.addStatement("val _defaults = %T()", typeDecl.toTypeName())
-        }
-        val defaults = when {
-            isDataClassWithDefaults || isPojo -> CodeBlock.of("%N", "_defaults")
-            else -> CodeBlock.of("%T", implClassName.peerClass(typeDecl.simpleName.asString() + "_Defaults"))
+        val defaults = if (isDataClassWithDefaults) {
+            CodeBlock.of("%N", "_defaults")
+        } else {
+            CodeBlock.of("%T", implClassName.peerClass(typeDecl.simpleName.asString() + "_Defaults"))
         }
 
         for (field in fields) {
@@ -340,32 +217,23 @@ class ConfigParserGenerator(private val resolver: Resolver) {
                 rootParse.addStatement("val %N = this.%N(%L, _config)", field.name, "parse_${field.name}", defaults)
             }
         }
-        if (typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()) {
-            rootParse.addStatement("val _result = %T()", implClassName)
-            for (field in fields) {
-                rootParse.addStatement("_result.%N = %N", field.name, field.name)
-            }
-            addValidation(rootParse, typeDecl)
-            rootParse.addStatement("return _result")
+        rootParse.addCode("val _result = ")
+        if (fields.isEmpty()) {
+            rootParse.addStatement("%T", implClassName)
         } else {
-            rootParse.addCode("val _result = ")
-            if (fields.isEmpty()) {
-                rootParse.addStatement("%T", implClassName)
-            } else {
-                val returnCodeBlock = CodeBlock.builder()
-                returnCodeBlock.add("%T(\n", implClassName)
-                for (i in fields.indices) {
-                    val field = fields[i]
-                    if (i > 0) {
-                        returnCodeBlock.add(",\n")
-                    }
-                    returnCodeBlock.add("  %N", field.name)
+            val returnCodeBlock = CodeBlock.builder()
+            returnCodeBlock.add("%T(\n", implClassName)
+            for (i in fields.indices) {
+                val field = fields[i]
+                if (i > 0) {
+                    returnCodeBlock.add(",\n")
                 }
-                rootParse.addCode(returnCodeBlock.add("\n);\n").build())
+                returnCodeBlock.add("  %N", field.name)
             }
-            addValidation(rootParse, typeDecl)
-            rootParse.addStatement("return _result")
+            rootParse.addCode(returnCodeBlock.add("\n);\n").build())
         }
+        addValidation(rootParse, typeDecl)
+        rootParse.addStatement("return _result")
         return rootParse.build()
     }
 
@@ -454,17 +322,14 @@ class ConfigParserGenerator(private val resolver: Resolver) {
                 )
             }
         }
-        if (fields.any { it.typeName is ParameterizedTypeName && it.typeName.rawType == ARRAY || it.typeName is ClassName && it.typeName.packageName == "kotlin" && it.typeName.simpleName.endsWith("Array") }) {
+        if (fields.any { isArray(it.typeName) }) {
             val equals = FunSpec.builder("equals")
                 .addModifiers(KModifier.OVERRIDE)
                 .returns(BOOLEAN)
                 .addParameter("that", ANY.copy(true))
                 .addCode("return this === that || that is %T\n", typeDecl.toTypeName())
             for (field in fields) {
-                if (field.typeName is ParameterizedTypeName && field.typeName.rawType == ARRAY || field.typeName is ClassName && field.typeName.packageName == "kotlin" && field.typeName.simpleName.endsWith(
-                        "Array"
-                    )
-                ) {
+                if (isArray(field.typeName)) {
                     equals.addCode("  && this.%N.contentEquals(that.%N())\n", field.name, field.name)
                 } else {
                     equals.addCode("  && this.%N == that.%N()\n", field.name, field.name)
@@ -477,6 +342,8 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         return b.primaryConstructor(constructor.build()).build()
     }
 
+    private fun isArray(typeName: TypeName) = typeName is ParameterizedTypeName && typeName.rawType == ARRAY
+        || typeName is ClassName && typeName.packageName == "kotlin" && typeName.simpleName.endsWith("Array")
 
     private val supportedTypes = mapOf(
         INT to CodeBlock.of("value.asNumber().toInt()"),
