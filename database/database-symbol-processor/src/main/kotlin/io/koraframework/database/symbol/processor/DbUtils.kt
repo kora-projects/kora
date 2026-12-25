@@ -42,7 +42,7 @@ object DbUtils {
 
     fun KSFunctionDeclaration.operationName() = this.parentDeclaration?.simpleName?.asString() + "." + this.simpleName.asString()
 
-    fun TypeSpec.Builder.addQueryContext(query: QueryWithParameters, methodNumber: Int, method: KSFunctionDeclaration): String {
+    internal fun TypeSpec.Builder.addQueryContext(query: QueryWithParameters, methodNumber: Int, method: KSFunctionDeclaration): String {
         val sql = query.parameters
             .flatMap { it.queryIndexes }
             .sortedByDescending { it.start }
@@ -201,7 +201,7 @@ object DbUtils {
     }
 
 
-    fun findGenericArgument(type: KSType, targetName: String): KSType? {
+    internal fun findGenericArgument(type: KSType, targetName: String): KSType? {
         val declaration = type.declaration as? KSClassDeclaration ?: return null
         val index = declaration.typeParameters.indexOfFirst { it.name.asString() == targetName }
         if (index >= 0) {
@@ -213,7 +213,7 @@ object DbUtils {
             .firstNotNullOfOrNull { findGenericArgument(it, targetName) }
     }
 
-    fun rowMapperBasedResultSetMapper(
+    internal fun rowMapperBasedResultSetMapper(
         resolver: Resolver,
         resultSetMapper: ClassName,
         rowMapper: ClassName,
