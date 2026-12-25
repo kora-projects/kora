@@ -211,7 +211,7 @@ public final class GraphImpl implements InitializedGraph {
                 try {
                     refreshListener.graphRefreshed();
                 } catch (Exception e) {
-                    logger.warn("Exception caught when calling listener.graphRefreshed(), object={}", refreshListener);
+                    logger.warn("Exception caught when calling listener.graphRefreshed(), object={}", refreshListener, e);
                 }
             }
         }
@@ -249,6 +249,9 @@ public final class GraphImpl implements InitializedGraph {
                 try {
                     barrier.await();
                 } catch (InterruptedException | BrokenBarrierException e) {
+                    if (e instanceof InterruptedException) {
+                        Thread.currentThread().interrupt();
+                    }
                     future.completeExceptionally(e); // todo do we need to ignore it maybe?
                     return;
                 }

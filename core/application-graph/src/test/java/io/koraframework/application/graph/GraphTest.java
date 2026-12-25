@@ -409,6 +409,31 @@ class GraphTest {
     }
 
     @Test
+    void refreshListenerFailureIsLoggedWithCause() {
+        var log = (Logger) LoggerFactory.getLogger(RefreshListener.class);
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        log.addAppender(events);
+        var oldLevel = log.getLevel();
+        log.setLevel(Level.WARN);
+
+        try {
+            RefreshListener listener = () -> {
+                throw new IllegalStateException("listener failed");
+            };
+            var draw = new ApplicationGraphDraw(RefreshListener.class);
+            var node = draw.addNode(RefreshListener.class, null, null, List.of(), List.of(), List.of(), _ -> listener);
+            draw.init().refresh(node);
+
+            assertThat(events.list).isNotEmpty()
+                .allSatisfy(event -> assertThat(event.getThrowableProxy().getMessage()).isEqualTo("listener failed"));
+        } finally {
+            log.setLevel(oldLevel);
+            log.detachAppender(events);
+        }
+    }
+
+    @Test
     void subgraphTest() {
         var graph = ReferenceGraph.graph();
         var subgraphDraw = graph.draw.subgraph(List.of(), List.of(graph.object4Node));
