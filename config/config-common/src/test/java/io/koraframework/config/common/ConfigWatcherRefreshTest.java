@@ -2,7 +2,9 @@ package io.koraframework.config.common;
 
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.InitializedGraph;
+import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.NodeWithMapper;
+import io.koraframework.application.graph.RefreshableGraph;
 import io.koraframework.application.graph.ValueOf;
 import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.ContainerConfigOrigin;
@@ -11,6 +13,8 @@ import io.koraframework.config.common.util.ConfigMappingUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.AdditionalAnswers;
+import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -34,8 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ConfigWatcherRefreshTest {
 
     private static final Duration CHECK_TIME = Duration.ofMillis(50);
-    // 20 watcher checks without any file change
-    private static final Duration STABLE_PERIOD = CHECK_TIME.multipliedBy(20);
+    private static final int STABLE_CHECKS = 20;
 
     @TempDir
     Path dir;
@@ -43,6 +46,8 @@ class ConfigWatcherRefreshTest {
     private final AtomicInteger configLoads = new AtomicInteger();
     private InitializedGraph graph;
     private ValueOf<Config> config;
+    private RefreshableGraph watchedGraph;
+    private Node<ConfigOrigin> originNode;
 
     @AfterEach
     void tearDown() throws Exception {
@@ -115,9 +120,9 @@ class ConfigWatcherRefreshTest {
         assertLoadsStayAt(settled);
     }
 
-    private void init(Supplier<ConfigOrigin> originFactory) throws InterruptedException {
+    private void init(Supplier<ConfigOrigin> originFactory) {
         var draw = new ApplicationGraphDraw(ConfigWatcherRefreshTest.class);
-        var originNode = draw.addNode(ConfigOrigin.class, null, null, List.of(), List.of(), List.of(), _ -> originFactory.get());
+        this.originNode = draw.addNode(ConfigOrigin.class, null, null, List.of(), List.of(), List.of(), _ -> originFactory.get());
         var configNode = draw.addNode(Config.class, null, null, List.of(originNode), List.of(originNode), List.of(), g -> {
             this.configLoads.incrementAndGet();
             return load(g.get(originNode));
@@ -125,7 +130,10 @@ class ConfigWatcherRefreshTest {
         // wired like the generated graph for ConfigModule#applicationConfigWatcher: Node and ValueOf parameters are
         // not refresh dependencies, so the watcher survives config refreshes with its own file state
         draw.addNode(ConfigWatcher.class, null, null, List.of(originNode), List.of(), List.of(),
-            g -> new ConfigWatcher(g, originNode, g.getOneValueOf(NodeWithMapper.node(originNode)), CHECK_TIME));
+            g -> {
+                this.watchedGraph = Mockito.mock(RefreshableGraph.class, AdditionalAnswers.delegatesTo(g));
+                return new ConfigWatcher(this.watchedGraph, originNode, g.getOneValueOf(NodeWithMapper.node(originNode)), CHECK_TIME);
+            });
 
         this.graph = draw.init();
         this.config = this.graph.valueOf(configNode);
@@ -164,11 +172,16 @@ class ConfigWatcherRefreshTest {
         assertThat(this.configLoads.get()).isEqualTo(expected);
     }
 
-    private int awaitStableLoads() throws InterruptedException {
+    private void awaitChecks() {
+        Mockito.clearInvocations(this.watchedGraph);
+        Mockito.verify(this.watchedGraph, Mockito.timeout(10_000).atLeast(STABLE_CHECKS)).get(this.originNode);
+    }
+
+    private int awaitStableLoads() {
         var deadline = Instant.now().plusSeconds(10);
         var loads = this.configLoads.get();
         while (Instant.now().isBefore(deadline)) {
-            Thread.sleep(STABLE_PERIOD.toMillis());
+            this.awaitChecks();
             var current = this.configLoads.get();
             if (current == loads) {
                 return loads;
@@ -178,10 +191,10 @@ class ConfigWatcherRefreshTest {
         throw new AssertionError("Config keeps refreshing without file changes, loads: " + this.configLoads.get());
     }
 
-    private void assertLoadsStayAt(int expected) throws InterruptedException {
-        Thread.sleep(STABLE_PERIOD.toMillis());
+    private void assertLoadsStayAt(int expected) {
+        this.awaitChecks();
         assertThat(this.configLoads.get())
-            .as("config loads after %s without file changes", STABLE_PERIOD)
+            .as("config loads after %s checks without file changes", STABLE_CHECKS)
             .isEqualTo(expected);
     }
 

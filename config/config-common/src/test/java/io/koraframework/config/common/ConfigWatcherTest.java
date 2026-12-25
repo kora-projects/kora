@@ -5,6 +5,7 @@ import ch.qos.logback.classic.LoggerContext;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.InitializedGraph;
 import io.koraframework.application.graph.NodeWithMapper;
+import io.koraframework.application.graph.RefreshableGraph;
 import io.koraframework.application.graph.ValueOf;
 import io.koraframework.config.common.util.ConfigMappingUtils;
 import io.koraframework.config.common.origin.ConfigOrigin;
@@ -14,15 +15,19 @@ import io.koraframework.config.common.origin.SimpleConfigOrigin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
+import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static io.koraframework.config.common.ConfigTestUtils.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,7 +51,7 @@ class ConfigWatcherTest {
 
 
     @BeforeEach
-    void setUp() throws InterruptedException {
+    void setUp() {
         ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(ConfigWatcher.class).setLevel(Level.TRACE);
         System.setProperty("config.file", configFile.toString());
 
@@ -72,6 +77,7 @@ class ConfigWatcherTest {
             List.of(),
             g -> load(g.get(originNode))
         );
+        var watchedGraph = new AtomicReference<RefreshableGraph>();
         draw.addNode(
             ConfigWatcher.class,
             null,
@@ -79,12 +85,16 @@ class ConfigWatcherTest {
             List.of(originNode),
             List.of(originNode),
             List.of(),
-            g -> new ConfigWatcher(g, originNode, g.getOneValueOf(NodeWithMapper.node(originNode)), Duration.ofMillis(50))
+            g -> {
+                var graph = Mockito.mock(RefreshableGraph.class, AdditionalAnswers.delegatesTo(g));
+                watchedGraph.compareAndSet(null, graph);
+                return new ConfigWatcher(graph, originNode, g.getOneValueOf(NodeWithMapper.node(originNode)), Duration.ofMillis(50));
+            }
         );
 
         this.graph = draw.init();
         this.config = graph.valueOf(configNode);
-        Thread.sleep(100);
+        Mockito.verify(watchedGraph.get(), Mockito.timeout(10_000).atLeastOnce()).get(originNode);
     }
 
     @AfterEach
@@ -131,13 +141,14 @@ class ConfigWatcherTest {
     }
 
     @Test
-    void configRefreshesOnFileChange() throws IOException, InterruptedException {
+    void configRefreshesOnFileChange() throws IOException {
         var oldConfig = config.get();
-        Thread.sleep(10);
+        var lastModified = Files.getLastModifiedTime(this.configFile).toInstant();
         Files.writeString(this.configFile, """
             database.username=test_user1
             database.password=test_password
             """);
+        Files.setLastModifiedTime(this.configFile, FileTime.from(lastModified.plusSeconds(10)));
 
         assertWithTimeout(Duration.ofSeconds(10), () -> {
             assertThat(oldConfig).isNotSameAs(config.get());
