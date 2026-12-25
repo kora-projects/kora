@@ -2,6 +2,7 @@ package io.koraframework.s3.client.kora.model.request;
 
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
@@ -85,56 +86,25 @@ public class ListMultipartUploadsArgs {
     }
 
     public StringBuilder toQueryString() {
-        var sb = new StringBuilder();
-        if (this.delimiter != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("delimiter=").append(this.delimiter);
-        }
-        if (this.keyMarker != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("key-marker").append(this.keyMarker);
-        }
-        if (this.maxUploads != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("max-uploads").append(this.maxUploads);
-        }
-        if (this.prefix != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("prefix").append(this.prefix);
-        }
-        if (this.uploadIdMarker != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("upload-id-marker").append(this.uploadIdMarker);
-        }
-        return sb;
+        return new StringBuilder(S3RequestSigner.getCanonicalizedQueryString(this.toQueryMap()));
     }
 
     public SortedMap<String, String> toQueryMap() {
         var map = new TreeMap<String, String>();
         if (this.delimiter != null) {
-            map.put("delimiter", this.delimiter);
+            map.put("delimiter", S3RequestSigner.uriEncode(this.delimiter));
         }
         if (this.keyMarker != null) {
-            map.put("key-marker", this.keyMarker);
+            map.put("key-marker", S3RequestSigner.uriEncode(this.keyMarker));
         }
         if (this.maxUploads != null) {
             map.put("max-uploads", String.valueOf(this.maxUploads));
         }
         if (this.prefix != null) {
-            map.put("prefix", this.prefix);
+            map.put("prefix", S3RequestSigner.uriEncode(this.prefix));
         }
         if (this.uploadIdMarker != null) {
-            map.put("upload-id-marker", this.uploadIdMarker);
+            map.put("upload-id-marker", S3RequestSigner.uriEncode(this.uploadIdMarker));
         }
         return map;
     }

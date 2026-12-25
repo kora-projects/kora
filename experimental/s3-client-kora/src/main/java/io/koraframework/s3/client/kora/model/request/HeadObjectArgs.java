@@ -231,25 +231,25 @@ public class HeadObjectArgs {
             map.put("partNumber", this.partNumber.toString());
         }
         if (this.responseCacheControl != null) {
-            map.put("response-cache-control", this.responseCacheControl);
+            map.put("response-cache-control", S3RequestSigner.uriEncode(this.responseCacheControl));
         }
         if (this.responseContentDisposition != null) {
-            map.put("response-content-disposition", this.responseContentDisposition);
+            map.put("response-content-disposition", S3RequestSigner.uriEncode(this.responseContentDisposition));
         }
         if (this.responseContentEncoding != null) {
-            map.put("response-content-encoding", this.responseContentEncoding);
+            map.put("response-content-encoding", S3RequestSigner.uriEncode(this.responseContentEncoding));
         }
         if (this.responseContentLanguage != null) {
-            map.put("response-content-language", this.responseContentLanguage);
+            map.put("response-content-language", S3RequestSigner.uriEncode(this.responseContentLanguage));
         }
         if (this.responseContentType != null) {
-            map.put("response-content-type", this.responseContentType);
+            map.put("response-content-type", S3RequestSigner.uriEncode(this.responseContentType));
         }
         if (this.responseExpires != null) {
-            map.put("response-expires", this.responseExpires);
+            map.put("response-expires", S3RequestSigner.uriEncode(this.responseExpires));
         }
         if (this.versionId != null) {
-            map.put("versionId", this.versionId);
+            map.put("versionId", S3RequestSigner.uriEncode(this.versionId));
         }
         return map;
     }
