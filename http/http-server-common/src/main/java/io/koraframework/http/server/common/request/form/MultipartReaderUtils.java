@@ -33,10 +33,15 @@ public final class MultipartReaderUtils {
         try (var body = r.body();
              var is = body.asInputStream()) {
             var buf = new byte[16 * 1024];
+            long bytesRead = 0;
             while (true) {
                 var read = is.read(buf, 0, buf.length);
                 if (read < 0) {
                     if (decoder.state != MultipartDecoder.State.COMPLETED) {
+                        if ((decoder.state == MultipartDecoder.State.BEGIN || decoder.state == MultipartDecoder.State.PREAMBLE)
+                            && bytesRead >= decoder.boundary.length + 4L) {
+                            throw HttpServerResponseException.of(400, "Invalid beginning of multipart body");
+                        }
                         throw HttpServerResponseException.of(400, "Unexpected end of stream");
                     } else {
                         return decoder.parts;
@@ -45,6 +50,7 @@ public final class MultipartReaderUtils {
                 if (read == 0) {
                     continue;
                 }
+                bytesRead += read;
                 decoder.onNext(buf, 0, read);
                 if (decoder.state == MultipartDecoder.State.COMPLETED) {
                     return decoder.parts;
