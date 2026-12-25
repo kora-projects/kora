@@ -1,5 +1,7 @@
 package ru.tinkoff.kora.validation.symbol.processor
 
+import com.google.devtools.ksp.getDeclaredFunctions
+import com.google.devtools.ksp.getDeclaredProperties
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.ksp.toClassName
 import ru.tinkoff.kora.ksp.common.FunctionUtils.isFlow
@@ -49,7 +51,7 @@ object ValidUtils {
                 origin.annotationType.resolve().declaration.annotations
                     .filter { a -> a.annotationType.resolve().declaration.let { it as KSClassDeclaration }.toClassName() == VALIDATED_BY_TYPE }
                     .map { validatedBy ->
-                        val parameters = origin.arguments.associate { a -> Pair(a.name!!.asString(), a.value!!) }
+                        val parameters = origin.parametersInDeclarationOrder()
                         val factory = validatedBy.arguments
                             .filter { arg -> arg.name!!.getShortName() == "value" }
                             .map { arg -> arg.value as KSType }
@@ -62,6 +64,37 @@ object ValidUtils {
                     }
                     .firstOrNull()
             }
+            .toList()
+    }
+
+    private fun KSAnnotation.parametersInDeclarationOrder(): Map<String, Any> {
+        val declarationOrder = annotationType.resolve().declaration.let { it as KSClassDeclaration }
+            .memberNamesInDeclarationOrder()
+            .withIndex()
+            .associate { (index, name) -> name to index }
+
+        return arguments
+            .sortedBy { declarationOrder[it.name?.asString()] ?: Int.MAX_VALUE }
+            .associate { a -> Pair(a.name!!.asString(), a.value!!) }
+    }
+
+    private fun KSClassDeclaration.memberNamesInDeclarationOrder(): List<String> {
+        val constructorParameters = primaryConstructor?.parameters.orEmpty()
+        if (constructorParameters.isNotEmpty()) {
+            return constructorParameters.mapNotNull { it.name?.asString() }
+        }
+
+        val properties = getDeclaredProperties()
+            .filter { !it.modifiers.contains(Modifier.JAVA_STATIC) }
+            .map { it.simpleName.asString() }
+            .toList()
+        if (properties.isNotEmpty()) {
+            return properties
+        }
+
+        return getDeclaredFunctions()
+            .filter { it.isAbstract }
+            .map { it.simpleName.asString() }
             .toList()
     }
 }

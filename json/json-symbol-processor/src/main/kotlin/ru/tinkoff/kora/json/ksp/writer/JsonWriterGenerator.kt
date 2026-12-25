@@ -157,7 +157,7 @@ class JsonWriterGenerator(private val resolver: Resolver) {
             val letAccessor = if (field.type.isMarkedNullable) "?.let" else ".let"
             function.controlFlow("_object.%N%L {", field.accessor, letAccessor) {
                 if (field.typeMeta.isJsonNullable) {
-                    controlFlow("if (!it.isNull && it.value().%M())", CommonClassNames.isNotEmpty) {
+                    controlFlow("if (!it.isNull && it.value()!!.%M())", CommonClassNames.isNotEmpty) {
                         add(read.build())
                     }
                 } else {
@@ -197,7 +197,7 @@ class JsonWriterGenerator(private val resolver: Resolver) {
     }
 
     private fun writeKnownType(knownType: KnownTypesEnum, fieldMeta: WriterFieldType): CodeBlock {
-        val param = if (fieldMeta.isJsonNullable) "it.value()" else "it"
+        val param = if (fieldMeta.isJsonNullable) "it.value()!!" else "it"
         return when (knownType) {
             KnownTypesEnum.STRING -> CodeBlock.of("_gen.writeString($param)\n")
             KnownTypesEnum.BOOLEAN -> CodeBlock.of("_gen.writeBoolean($param)\n")

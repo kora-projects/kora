@@ -20,6 +20,7 @@ import ru.tinkoff.kora.database.symbol.processor.QueryWithParameters
 import ru.tinkoff.kora.database.symbol.processor.RepositoryGenerator
 import ru.tinkoff.kora.database.symbol.processor.model.QueryParameter
 import ru.tinkoff.kora.database.symbol.processor.model.QueryParameterParser
+import ru.tinkoff.kora.ksp.common.singleArgumentMethodResultMayBeNull
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValue
 import ru.tinkoff.kora.ksp.common.CommonClassNames
@@ -51,10 +52,11 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
             val queryAnnotation = method.findAnnotation(DbUtils.queryAnnotation)!!
             val queryString = queryAnnotation.findValue<String>("value")!!
             val query = QueryWithParameters.parse(queryString, parameters, method)
-            val resultMapper = this.parseResultMapper(method, parameters, methodType)?.let { resultMappers.addMapper(it) }
+            val resultMapperData = this.parseResultMapper(method, parameters, methodType)
+            val resultMapper = resultMapperData?.let { resultMappers.addMapper(it) }
             DbUtils.parseParameterMappers(method, parameters, query, CassandraTypes.parameterColumnMapper) { CassandraNativeTypes.findNativeType(it.toTypeName()) != null }
                 .forEach { parameterMappers.addMapper(it) }
-            val methodSpec = this.generate(typeBuilder, methodCounter, method, methodType, query, parameters, resultMapper, parameterMappers)
+            val methodSpec = this.generate(typeBuilder, methodCounter, method, methodType, query, parameters, resultMapper, resultMapperData.resultMayBeNull(), parameterMappers)
             typeBuilder.addFunction(methodSpec)
             methodCounter++
         }
@@ -64,6 +66,13 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
 
     private data class QueryReplace(val index: Int, val name: String)
 
+    private fun Mapper?.resultMayBeNull(): Boolean {
+        if (this == null || this.wrapper != null) {
+            return true
+        }
+        return this.mapperType.singleArgumentMethodResultMayBeNull("apply", CassandraTypes.row)
+    }
+
     private fun generate(
         typeBuilder: TypeSpec.Builder,
         methodNumber: Int,
@@ -72,6 +81,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         query: QueryWithParameters,
         parameters: List<QueryParameter>,
         resultMapper: String?,
+        resultMayBeNull: Boolean,
         parameterMappers: FieldFactory
     ): FunSpec {
         var sql = query.rawQuery
@@ -122,6 +132,8 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
 
         b.addStatement("val _session = this._cassandraConnectionFactory.currentSession()")
         if (isFlow) {
+            val itemNullable = returnType.arguments.firstOrNull()?.type?.resolve()?.isMarkedNullable != false
+            val emitItem = if (itemNullable || !resultMayBeNull) "emit(%N.apply(_item))" else "emit(%N.apply(_item)!!)"
             b.controlFlow("return %M", flowBuilder) {
                 controlFlow("try") {
                     addStatement("val _st = _session.prepareAsync(_query.sql()).%M()", await)
@@ -132,12 +144,12 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
                     StatementSetterGenerator.generate(this, query, parameters, batchParam, parameterMappers)
                     addStatement("var _rrs = _session.executeAsync(_s).%M()", await)
                     controlFlow("for (_item in _rrs.currentPage())") {
-                        addCode("emit(%N.apply(_item))", resultMapper!!)
+                        addCode(emitItem, resultMapper!!)
                     }
                     controlFlow("while (_rrs.hasMorePages())") {
                         addStatement("_rrs = _rrs.fetchNextPage().%M()", await)
                         controlFlow("for (_item in _rrs.currentPage())") {
-                            addCode("emit(%N.apply(_item))", resultMapper!!)
+                            addCode(emitItem, resultMapper!!)
                         }
                     }
                     addStatement("_telemetry.close(null)")

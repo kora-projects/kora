@@ -240,7 +240,7 @@ sealed interface ComponentDeclaration {
 private fun KSTypeArgument.hasGenericVariable(): Boolean {
     val type = this.type
     if (type == null) {
-        return true
+        return false
     }
     val resolvedType = type.resolve()
     if (resolvedType.declaration is KSTypeParameter) {

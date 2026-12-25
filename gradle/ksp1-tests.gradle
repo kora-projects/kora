@@ -1,0 +1,45 @@
+def ksp1RuntimeClasspath = configurations.create('testKsp1RuntimeClasspath') {
+    canBeConsumed = false
+    canBeResolved = true
+    extendsFrom configurations.testImplementation, configurations.testRuntimeOnly
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling, Bundling.EXTERNAL))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+    }
+    exclude group: 'com.google.devtools.ksp', module: 'symbol-processing-aa-embeddable'
+    exclude group: 'com.google.devtools.ksp', module: 'symbol-processing-common-deps'
+    resolutionStrategy.force libs.kotlin.compiler.ksp1.get().toString()
+    resolutionStrategy.force "com.google.devtools.ksp:symbol-processing-api:${libs.versions.ksp.get()}"
+}
+
+dependencies {
+    testKsp1RuntimeClasspath project(':internal:test-ksp1-harness')
+}
+
+def testKsp1 = tasks.register('testKsp1', Test) {
+    description = 'Runs the tests with KSP1 and the Kotlin 1.9 compiler'
+    group = 'verification'
+    def testTask = tasks.named('test', Test).get()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.output + sourceSets.main.output + ksp1RuntimeClasspath
+    jvmArgs(testTask.jvmArgs)
+    systemProperty 'kora.ksp.majorVersion', '1'
+    useJUnitPlatform()
+    testLogging {
+        showStandardStreams(false)
+        events("passed", "skipped", "failed")
+        exceptionFormat("full")
+    }
+    shouldRunAfter testTask
+}
+
+tasks.named('test', Test) {
+    systemProperty 'kora.ksp.majorVersion', '2'
+}
+
+tasks.named('check') {
+    dependsOn testKsp1
+}

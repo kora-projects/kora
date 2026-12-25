@@ -8,12 +8,13 @@ logback = "1.5.38"
 
 # Kotlin and code generation
 kotlin-stdlib = "1.9.25" # Visit https://kotlinlang.org/docs/releases.html#release-details to see versions compatability
+kotlin-plugin = "2.3.21"
 kotlin-coroutines = "1.7.3"
 ksp = "1.9.25-1.0.20"
+ksp2 = "2.3.16"
 kotlinpoet = "1.18.1"
-kotlin-testing = "1.5.0"
 mapstruct = "1.5.5.Final"
-konvert = "3.2.3"
+konvert = "4.5.1"
 
 # Observability
 micrometer = "1.12.13"
@@ -106,7 +107,7 @@ reactor-pool = { module = "io.projectreactor.addons:reactor-pool", version = "1.
 kotlin-stdlib-common = { module = "org.jetbrains.kotlin:kotlin-stdlib-common", version.ref = "kotlin-stdlib" }
 kotlin-stdlib-lib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin-stdlib" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin-stdlib" }
-kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin-stdlib" }
+kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin-plugin" }
 jetbrains-annotations = { module = "org.jetbrains:annotations", version.ref = "jetbrains-annotations" }
 
 kotlin-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlin-coroutines" }
@@ -208,8 +209,10 @@ testcontainers-cassandra = { module = "org.testcontainers:cassandra", version.re
 testcontainers-kafka = { module = "org.testcontainers:kafka", version.ref = "testcontainers" }
 
 ksp-api = { module = "com.google.devtools.ksp:symbol-processing-api", version.ref = "ksp" }
-ksp = { module = "com.google.devtools.ksp:symbol-processing", version.ref = "ksp" }
-kotlin-compile-testing = { module = "com.github.tschuchortdev:kotlin-compile-testing", version.ref = "kotlin-testing" }
+ksp-aa-embeddable = { module = "com.google.devtools.ksp:symbol-processing-aa-embeddable", version.ref = "ksp2" }
+ksp1-plugin = { module = "com.google.devtools.ksp:symbol-processing", version.ref = "ksp" }
+kotlin-compiler-ksp1 = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin-stdlib" }
+ksp-common-deps = { module = "com.google.devtools.ksp:symbol-processing-common-deps", version.ref = "ksp2" }
 
 kotlinpoet = { module = "com.squareup:kotlinpoet", version.ref = "kotlinpoet" }
 kotlinpoet-ksp = { module = "com.squareup:kotlinpoet-ksp", version.ref = "kotlinpoet" }
@@ -274,6 +277,6 @@ netty = [
 ]
 
 ["plugins"]
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin-stdlib" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin-plugin" }
 jmh = { id = "me.champeau.jmh", version.ref = "jmh-plugin" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }

@@ -4,8 +4,11 @@ import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.TypeName
+import com.squareup.kotlinpoet.joinToCode
+import com.squareup.kotlinpoet.ksp.toClassName
 import ru.tinkoff.kora.validation.symbol.processor.ValidTypes.VALIDATOR_TYPE
 import java.util.stream.Collectors
 
@@ -43,6 +46,23 @@ data class Constraint(val annotation: Type, val factory: Factory) {
     data class Factory(val type: Type, val parameters: Map<String, Any>) {
 
         fun validator(): Type = VALIDATOR_TYPE.canonicalName.asType(type.generic.map { it.copy(isNullable = false) })
+
+        fun createArguments(): CodeBlock = parameters.values.map { argument(it) }.joinToCode(", ")
+
+        private fun argument(value: Any): CodeBlock {
+            if (value is String) {
+                return CodeBlock.of("%S", value)
+            }
+            val enumEntry = when (value) {
+                is KSClassDeclaration -> value
+                is KSType -> value.declaration as? KSClassDeclaration
+                else -> null
+            }
+            if (enumEntry != null && enumEntry.classKind == ClassKind.ENUM_ENTRY) {
+                return CodeBlock.of("%T.%N", (enumEntry.parentDeclaration as KSClassDeclaration).toClassName(), enumEntry.simpleName.asString())
+            }
+            return CodeBlock.of("%L", value)
+        }
     }
 }
 

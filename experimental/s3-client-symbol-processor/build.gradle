@@ -30,3 +30,5 @@ kotlin {
         kotlin.srcDir("build/generated/ksp/test/kotlin")
     }
 }
+
+apply from: "${project.rootDir}/gradle/ksp1-tests.gradle"

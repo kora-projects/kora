@@ -299,6 +299,7 @@ class CacheSymbolProcessor(
         val copyBuilder = CodeBlock.builder()
 
         copyBuilder.addStatement("var offset = 0")
+        keyBuilder.addStatement("val _keyValue = key!!")
         for (i in recordFields.indices) {
             val recordField = recordFields[i]
             val mapperName = "keyMapper${i + 1}"
@@ -309,7 +310,7 @@ class CacheSymbolProcessor(
             )
 
             val keyName = "_key" + (i + 1)
-            keyBuilder.addStatement("val %L = %L.apply(key.%L)!!", keyName, mapperName, recordField.simpleName.asString())
+            keyBuilder.addStatement("val %L = %L.apply(_keyValue.%L)", keyName, mapperName, recordField.simpleName.asString())
             if (i == 0) {
                 compositeKeyBuilder.add("val _compositeKey = %T(", ByteArray::class)
                 for (j in recordFields.indices) {

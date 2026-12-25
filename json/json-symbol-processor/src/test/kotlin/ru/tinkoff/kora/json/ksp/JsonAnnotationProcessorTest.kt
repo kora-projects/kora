@@ -13,6 +13,7 @@ import ru.tinkoff.kora.json.ksp.AbstractJsonSymbolProcessorTest.Companion.reader
 import ru.tinkoff.kora.json.ksp.AbstractJsonSymbolProcessorTest.Companion.writer
 import ru.tinkoff.kora.json.ksp.AbstractJsonSymbolProcessorTest.Companion.writerClass
 import ru.tinkoff.kora.json.ksp.dto.*
+import ru.tinkoff.kora.ksp.common.KotlinTestCompiler
 import ru.tinkoff.kora.ksp.common.symbolProcess
 import ru.tinkoff.kora.ksp.common.symbolProcessJava
 import java.io.IOException
@@ -378,15 +379,14 @@ internal class JsonAnnotationProcessorTest {
     @Test
     fun testJavaRecord() {
         val cl = JsonClassLoader(symbolProcessJava(JavaRecordDto::class.java, JsonSymbolProcessorProvider()))
-        val intReader = JsonReader<Int> { it.intValue }
-        val booleanReader = JsonReader<Boolean> { it.booleanValue }
-        val stringJsonReader: JsonReader<String> = JsonReader { parser: JsonParser -> parser.text }
-        val reader: JsonReader<JavaRecordDto?> = cl.reader(
-            JavaRecordDto::class.java,
-            stringJsonReader,
-            intReader,
-            booleanReader
-        )
+        val reader: JsonReader<JavaRecordDto?> = if (KotlinTestCompiler.kspMajorVersion >= 2) {
+            cl.reader(JavaRecordDto::class.java)
+        } else {
+            val intReader = JsonReader<Int> { it.intValue }
+            val booleanReader = JsonReader<Boolean> { it.booleanValue }
+            val stringJsonReader: JsonReader<String> = JsonReader { parser: JsonParser -> parser.text }
+            cl.reader(JavaRecordDto::class.java, stringJsonReader, intReader, booleanReader)
+        }
         val writer: JsonWriter<JavaRecordDto?> = cl.writer(
             JavaRecordDto::class.java
         )
@@ -409,6 +409,58 @@ internal class JsonAnnotationProcessorTest {
         val parsed = fromJson(reader, jsonForRead)
         assertThat(parsed).isEqualTo(obj)
 
+    }
+
+    @Test
+    fun testJavaRecordComponentAnnotations() {
+        val cl = JsonClassLoader(symbolProcessJava(JavaRecordIncludeDto::class.java, JsonSymbolProcessorProvider()))
+        val writer: JsonWriter<JavaRecordIncludeDto?> = cl.writer(JavaRecordIncludeDto::class.java)
+
+        val json = toJson(writer, JavaRecordIncludeDto(null, "secret"))
+
+        assertThat(json).isEqualTo(
+            """
+            {
+              "name" : null
+            }""".trimIndent()
+        )
+    }
+
+    @Test
+    fun testJavaRecordWithVarargsComponent() {
+        val cl = JsonClassLoader(symbolProcessJava(JavaRecordVarargsDto::class.java, JsonSymbolProcessorProvider()))
+        val tagsWriter = JsonWriter<Array<String>> { gen, value ->
+            gen.writeStartArray()
+            value?.forEach { gen.writeString(it) }
+            gen.writeEndArray()
+        }
+        val writer: JsonWriter<JavaRecordVarargsDto?> = cl.writer(JavaRecordVarargsDto::class.java, tagsWriter)
+
+        val json = toJson(writer, JavaRecordVarargsDto("name", "a", "b"))
+
+        assertThat(json).isEqualTo(
+            """
+            {
+              "name" : "name",
+              "tags" : [ "a", "b" ]
+            }""".trimIndent()
+        )
+    }
+
+    @Test
+    fun testJavaRecordWithPrimitiveVarargsComponent() {
+        val cl = JsonClassLoader(symbolProcessJava(JavaRecordBinaryVarargsDto::class.java, JsonSymbolProcessorProvider()))
+        val writer: JsonWriter<JavaRecordBinaryVarargsDto?> = cl.writer(JavaRecordBinaryVarargsDto::class.java)
+
+        val json = toJson(writer, JavaRecordBinaryVarargsDto("name", 1, 2, 3))
+
+        assertThat(json).isEqualTo(
+            """
+            {
+              "name" : "name",
+              "data" : "AQID"
+            }""".trimIndent()
+        )
     }
 
     @Test

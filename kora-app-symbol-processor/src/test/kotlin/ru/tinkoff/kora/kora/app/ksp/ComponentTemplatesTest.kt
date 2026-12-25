@@ -58,4 +58,47 @@ class ComponentTemplatesTest : AbstractKoraAppProcessorTest() {
                 }
                 """);
     }
+
+    @Test
+    fun testStarProjectionIsNotATemplate() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface Contract<T>
+                class ContractImpl : Contract<String>
+
+                fun contract(): Contract<*> = ContractImpl()
+
+                @Root
+                fun root(contract: Contract<*>): Any = contract
+            }
+            """
+        )
+        draw.init()
+    }
+
+    @Test
+    fun testTemplateWithStarProjectedParameter() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface Contract<T>
+                class ContractImpl : Contract<String>
+                class Box<T>(val value: T)
+
+                fun contract(): Contract<*> = ContractImpl()
+
+                fun string(): String = "value"
+
+                fun <T> box(contract: Contract<*>, value: T): Box<T> = Box(value)
+
+                @Root
+                fun root(box: Box<String>): Any = box
+            }
+            """
+        )
+        draw.init()
+    }
 }

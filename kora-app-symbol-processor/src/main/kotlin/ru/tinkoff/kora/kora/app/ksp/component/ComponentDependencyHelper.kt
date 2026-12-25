@@ -77,7 +77,8 @@ object ComponentDependencyHelper {
             throw ProcessingErrorException(ProcessingError("Dependency type parameter is not resolvable in the current round of processing: $element\nTry disabling Kora KSP 'symbol-processors' dependency and compile without it to check for errors in your codebase (Kotlin and KSP compiler work only this way)", element, Diagnostic.Kind.WARNING))
         }
         if (typeName is ParameterizedTypeName) {
-            val firstTypeParam = parameterType.arguments[0].type!!.resolve()
+            val firstTypeParam = parameterType.arguments[0].type?.resolve()
+                ?: return claimOfWholeType(parameterType, tags, element)
             if (typeName.rawType == CommonClassNames.typeRef) {
                 return DependencyClaim(firstTypeParam, tags, DependencyClaim.DependencyClaimType.TYPE_REF)
             }
@@ -108,10 +109,14 @@ object ComponentDependencyHelper {
                 }
             }
         }
-        if (parameterType.isMarkedNullable || element.isAnnotationPresent(CommonClassNames.nullable)) {
-            return DependencyClaim(parameterType, tags, DependencyClaim.DependencyClaimType.NULLABLE_ONE)
+        return claimOfWholeType(parameterType, tags, element)
+    }
+
+    private fun claimOfWholeType(parameterType: KSType, tags: Set<String>, element: KSAnnotated): DependencyClaim {
+        return if (parameterType.isMarkedNullable || element.isAnnotationPresent(CommonClassNames.nullable)) {
+            DependencyClaim(parameterType, tags, DependencyClaim.DependencyClaimType.NULLABLE_ONE)
         } else {
-            return DependencyClaim(parameterType, tags, DependencyClaim.DependencyClaimType.ONE_REQUIRED)
+            DependencyClaim(parameterType, tags, DependencyClaim.DependencyClaimType.ONE_REQUIRED)
         }
     }
 }

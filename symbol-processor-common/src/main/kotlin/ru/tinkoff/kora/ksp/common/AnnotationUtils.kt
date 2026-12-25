@@ -1,8 +1,10 @@
 package ru.tinkoff.kora.ksp.common
 
+import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.asClassName
@@ -60,6 +62,18 @@ object AnnotationUtils {
         .map { it.value!! }
         .map { it as T }
         .firstOrNull()
+
+    fun KSAnnotation.findEnumValue(name: String) = this.arguments.asSequence()
+        .filter { it.name!!.asString() == name }
+        .map { it.value!!.enumEntryDeclaration() }
+        .firstOrNull()
+        ?.toClassName()
+
+    fun Any.enumEntryDeclaration(): KSClassDeclaration = when (this) {
+        is KSType -> this.declaration as KSClassDeclaration
+        is KSClassDeclaration -> this.also { require(it.classKind == ClassKind.ENUM_ENTRY) }
+        else -> throw IllegalArgumentException("Expected enum entry annotation value, got ${this::class.qualifiedName}")
+    }
 
     inline fun <reified T> KSAnnotation.findValueNoDefault(name: String): T? {
         val defaultValues = defaultArguments

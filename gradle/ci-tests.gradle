@@ -5,6 +5,7 @@ nonOtherModules.add("internal:test-kafka")
 nonOtherModules.add("internal:test-logging")
 nonOtherModules.add("internal:test-postgres")
 nonOtherModules.add("internal:test-redis")
+nonOtherModules.add("internal:test-ksp1-harness")
 
 def getProjectFullName = { Project pj ->
     def fullName = pj.name
@@ -16,11 +17,18 @@ def getProjectFullName = { Project pj ->
     return fullName
 }
 
+def dependOnModuleTask = { Task task, String fullName ->
+    def taskPrefix = task.name.split("-")[0]
+    task.dependsOn(":$fullName:$taskPrefix")
+    if (taskPrefix == "test" && rootProject.project(":$fullName").tasks.names.contains("testKsp1")) {
+        task.dependsOn(":$fullName:testKsp1")
+    }
+}
+
 def addDependencies = { List<TaskProvider> taskProviders, String dependency ->
     taskProviders.forEach { taskProvider ->
         taskProvider.configure { Task task ->
-            def taskPrefix = task.name.split("-")[0]
-            task.dependsOn(":$dependency:$taskPrefix")
+            dependOnModuleTask(task, dependency)
         }
     }
     nonOtherModules.add(dependency)
@@ -28,12 +36,11 @@ def addDependencies = { List<TaskProvider> taskProviders, String dependency ->
 
 def addDependenciesByPattern = { List<TaskProvider> taskProviders, String namePattern ->
     rootProject.allprojects.forEach {
-        if (it.name != rootProject.name && it.name.contains(namePattern) && !nonOtherModules.contains(it.name)) {
-            def fullName = getProjectFullName(it)
+        def fullName = getProjectFullName(it)
+        if (it.name != rootProject.name && it.name.contains(namePattern) && !nonOtherModules.contains(fullName)) {
             taskProviders.forEach { taskProvider ->
                 taskProvider.configure { Task task ->
-                    def taskPrefix = task.name.split("-")[0]
-                    task.dependsOn(":$fullName:$taskPrefix")
+                    dependOnModuleTask(task, fullName)
                 }
             }
             nonOtherModules.add(fullName)

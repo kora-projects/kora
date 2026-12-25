@@ -1,0 +1,10 @@
+apply from: "${project.rootDir}/gradle/kotlin-plugin.gradle"
+
+dependencies {
+    compileOnly(testFixtures(project(':symbol-processor-common'))) {
+        transitive = false
+    }
+    compileOnly libs.ksp.api
+    implementation libs.kotlin.compiler.ksp1
+    implementation libs.ksp1.plugin
+}

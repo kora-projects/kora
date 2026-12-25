@@ -8,6 +8,7 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
 import ru.tinkoff.kora.json.ksp.JsonTypes
+import ru.tinkoff.kora.ksp.common.singleArgumentMethodResultMayBeNull
 import ru.tinkoff.kora.json.ksp.KnownType.KnownTypesEnum
 import ru.tinkoff.kora.json.ksp.KnownType.KnownTypesEnum.*
 import ru.tinkoff.kora.json.ksp.jsonReaderName
@@ -127,7 +128,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
                 addStatement("throw %T(__parser, __error.toString())", JsonTypes.jsonParseException)
             }
         }
-        generateReturnResult(meta, functionBody)
+        generateReturnResult(meta, functionBody, false)
 
         typeBuilder.addFunction(
             FunSpec.builder("read")
@@ -140,7 +141,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
         return typeBuilder.build()
     }
 
-    private fun generateReturnResult(meta: JsonClassReaderMeta, functionBody: CodeBlock.Builder) {
+    private fun generateReturnResult(meta: JsonClassReaderMeta, functionBody: CodeBlock.Builder, fastPath: Boolean) {
         functionBody.add("return %T(\n", meta.classDeclaration.toClassName()).indent()
         for (i in 0 until meta.fields.size) {
             val field = meta.fields[i]
@@ -148,6 +149,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
             val paramName = field.parameter.name!!.asString()
 
             when {
+                fastPath -> functionBody.add("%N", paramName)
                 type.isNullable -> functionBody.add("%N", paramName)
                 type == resolver.builtIns.booleanType -> functionBody.add("%N", paramName)
                 type == resolver.builtIns.shortType -> functionBody.add("%N", paramName)
@@ -245,10 +247,10 @@ class JsonReaderGenerator(val resolver: Resolver) {
     }
 
     private fun addFastPath(functionBody: CodeBlock.Builder, meta: JsonClassReaderMeta) {
-        functionBody.controlFlow("run") {
+        functionBody.controlFlow("while (true)") {
             for (i in meta.fields.indices) {
                 val field: JsonClassReaderMeta.FieldMeta = meta.fields[i]
-                addStatement("if (!__parser.nextFieldName(%N)) return@run", jsonNameStaticName(field))
+                addStatement("if (!__parser.nextFieldName(%N)) break", jsonNameStaticName(field))
                 addStatement("%N = %N(__parser, __receivedFields)", field.parameter.name!!.asString(), readerMethodName(field))
                 functionBody.add("\n")
             }
@@ -259,7 +261,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
                 addStatement("__parser.skipChildren()")
                 addStatement("__token = __parser.nextToken()")
             }
-            generateReturnResult(meta, functionBody)
+            generateReturnResult(meta, functionBody, true)
         }
 
     }
@@ -328,7 +330,16 @@ class JsonReaderGenerator(val resolver: Resolver) {
                     functionBody.add("__receivedFields[0] = __receivedFields[0] or (1 shl %L)\n", index)
                 }
             }
-            functionBody.add("return %L.read(__parser)\n", this.readerFieldName(field))
+            if (!isMarkedNullable && field.reader.singleArgumentMethodResultMayBeNull("read", JsonTypes.jsonParser)) {
+                functionBody.add(
+                    "return %L.read(__parser) ?: throw %T(\n__parser, %S\n)\n",
+                    this.readerFieldName(field),
+                    JsonTypes.jsonParseException,
+                    "Field ${field.jsonName} not marked as nullable but null was provided"
+                )
+            } else {
+                functionBody.add("return %L.read(__parser)\n", this.readerFieldName(field))
+            }
 
             return function.addCode(functionBody.build()).build()
         }

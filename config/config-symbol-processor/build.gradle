@@ -19,3 +19,5 @@ test {
 }
 
 apply from: "${project.rootDir}/gradle/in-test-generated.gradle"
+
+apply from: "${project.rootDir}/gradle/ksp1-tests.gradle"

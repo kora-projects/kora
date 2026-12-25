@@ -1,3 +1,7 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     id 'jacoco'
@@ -37,6 +41,24 @@ subprojects {
         options.encoding("UTF-8")
         options.debug = true
         options.compilerArgs << '-parameters' << '-Xlint:all' << '-Xlint:-serial,-processing' << '-XprintRounds'
+    }
+}
+
+subprojects {
+    pluginManager.withPlugin('org.jetbrains.kotlin.jvm') {
+        kotlin {
+            compilerOptions {
+                jvmTarget = JvmTarget.JVM_17
+                javaParameters = true
+                jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
+            }
+        }
+        tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+            compilerOptions {
+                languageVersion = KotlinVersion.KOTLIN_1_9
+                apiVersion = KotlinVersion.KOTLIN_1_9
+            }
+        }
     }
 }
 
@@ -91,7 +113,16 @@ def isPublishedLibrary = { Project p ->
 subprojects {
     def versions = libs.versions
     configurations {
-        configureEach {
+        configureEach { configuration ->
+            if (configuration.name.startsWith('kotlin')) {
+                return
+            }
+            def ksp1Configuration = configuration.name.toLowerCase().contains('ksp1')
+            def testConfiguration = !ksp1Configuration && configuration.name.toLowerCase().contains('test')
+            def kotlinStdlibVersion = testConfiguration ? versions.kotlin.plugin.get() : versions.kotlin.stdlib.get()
+            if (testConfiguration || ksp1Configuration) {
+                resolutionStrategy.force "org.jetbrains.kotlin:kotlin-reflect:${kotlinStdlibVersion}"
+            }
             resolutionStrategy {
                 force "com.fasterxml.jackson.core:jackson-annotations:${versions.jacksons.annotations.get()}"
                 force "com.fasterxml.jackson.core:jackson-core:${versions.jackson.get()}"
@@ -116,9 +147,9 @@ subprojects {
                 force "io.netty:netty-transport-native-kqueue:${versions.netty.get()}"
                 force "io.netty:netty-transport-native-unix-common:${versions.netty.get()}"
                 force "org.jetbrains:annotations:${versions.jetbrains.annotations.get()}"
-                force "org.jetbrains.kotlin:kotlin-stdlib:${versions.kotlin.stdlib.get()}"
-                force "org.jetbrains.kotlin:kotlin-stdlib-jdk7:${versions.kotlin.stdlib.get()}"
-                force "org.jetbrains.kotlin:kotlin-stdlib-jdk8:${versions.kotlin.stdlib.get()}"
+                force "org.jetbrains.kotlin:kotlin-stdlib:${kotlinStdlibVersion}"
+                force "org.jetbrains.kotlin:kotlin-stdlib-jdk7:${kotlinStdlibVersion}"
+                force "org.jetbrains.kotlin:kotlin-stdlib-jdk8:${kotlinStdlibVersion}"
                 force "org.slf4j:slf4j-api:${versions.slf4j.get()}"
                 force "com.google.guava:guava:${versions.guava.get()}"
             }

@@ -25,7 +25,6 @@ import ru.tinkoff.kora.ksp.common.KspCommonUtils.generated
 import ru.tinkoff.kora.ksp.common.KspCommonUtils.toTypeName
 import ru.tinkoff.kora.ksp.common.TagUtils.addTag
 import ru.tinkoff.kora.ksp.common.exception.ProcessingErrorException
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 
@@ -95,15 +94,15 @@ class S3ClientSymbolProcessor(
         val symbols = resolver.getSymbolsWithAnnotation(ANNOTATION_CLIENT.canonicalName).toList()
         val symbolsToProcess = symbols.filter { it.validate() }.filterIsInstance<KSClassDeclaration>()
         for (s3client in symbolsToProcess) {
-            if (s3client.classKind != ClassKind.INTERFACE) {
-                throw ProcessingErrorException(
-                    "@S3.Client annotation is intended to be used on interfaces, but was: ${s3client.classKind}",
-                    s3client
-                )
-            }
-
-            val packageName = s3client.packageName.asString()
             try {
+                if (s3client.classKind != ClassKind.INTERFACE) {
+                    throw ProcessingErrorException(
+                        "@S3.Client annotation is intended to be used on interfaces, but was: ${s3client.classKind}",
+                        s3client
+                    )
+                }
+
+                val packageName = s3client.packageName.asString()
                 val typeSpec = generateClient(s3client, resolver)
                 val fileImplSpec = FileSpec.builder(packageName, typeSpec.name.toString())
                     .addType(typeSpec)
@@ -115,8 +114,8 @@ class S3ClientSymbolProcessor(
                     .addType(configSpec)
                     .build()
                 configImplSpec.writeTo(codeGenerator = environment.codeGenerator, aggregating = false)
-            } catch (e: IOException) {
-                throw IllegalStateException(e)
+            } catch (e: ProcessingErrorException) {
+                e.printError(kspLogger)
             }
         }
 

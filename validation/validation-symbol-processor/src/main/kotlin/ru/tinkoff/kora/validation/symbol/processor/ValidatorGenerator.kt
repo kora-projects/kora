@@ -152,13 +152,7 @@ class ValidatorGenerator(val codeGenerator: CodeGenerator) {
             val factory = entry.key
             val fieldName = entry.value
             val validatorType = factory.validator()
-            val createParameters = factory.parameters.values.joinToString(", ") {
-                if (it is String) {
-                    CodeBlock.of("%S", it).toString()
-                } else {
-                    CodeBlock.of("%L", it).toString()
-                }
-            }
+            val createParameters = factory.createArguments()
 
             validatorSpecBuilder.addProperty(
                 PropertySpec.builder(

@@ -2,7 +2,6 @@ package ru.tinkoff.kora.logging.symbol.processor.aop
 
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
@@ -12,7 +11,7 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import org.slf4j.event.Level
 import ru.tinkoff.kora.aop.symbol.processor.KoraAspect
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.findAnnotation
-import ru.tinkoff.kora.ksp.common.AnnotationUtils.findValue
+import ru.tinkoff.kora.ksp.common.AnnotationUtils.findEnumValue
 import ru.tinkoff.kora.ksp.common.AnnotationUtils.isAnnotationPresent
 import ru.tinkoff.kora.ksp.common.FunctionUtils.isFlow
 import ru.tinkoff.kora.ksp.common.FunctionUtils.isFlowVoid
@@ -359,8 +358,8 @@ class LogKoraAspect : KoraAspect {
 
     private fun KSAnnotated.parseLogLevel(annotation: ClassName): Level? {
         return this.findAnnotation(annotation)
-            ?.findValue<KSType>("value")
-            ?.declaration?.toString() // ugly enum handling
+            ?.findEnumValue("value")
+            ?.simpleName
             ?.let { Level.valueOf(it) }
     }
 

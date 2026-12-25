@@ -71,3 +71,4 @@ project.tasks.register("buildHints") {
 processResources.dependsOn("buildHints")
 compileJava.dependsOn("buildHints")
 sourcesJar.dependsOn("buildHints")
+apply from: "${project.rootDir}/gradle/ksp1-tests.gradle"

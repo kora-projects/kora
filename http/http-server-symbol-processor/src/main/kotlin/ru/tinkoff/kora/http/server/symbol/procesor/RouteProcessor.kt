@@ -163,7 +163,7 @@ class RouteProcessor {
                         val mapperName = "_${paramName}Mapper"
                         val castedMapperName = httpServerRequestMapper.parameterizedBy(CompletionStage::class.asClassName().parameterizedBy(paramType.copy(true)))
                         addCode("val %N = ", paramName).check400 {
-                            addStatement("(%N as %T).apply(%N).%M()", mapperName, castedMapperName, requestName, await)
+                            addStatement("(%N as %T).apply(%N)!!.%M()", mapperName, castedMapperName, requestName, await)
                         }
                         if (!paramType.isNullable) {
                             funBuilder.controlFlow("if (%N == null)", paramName) {

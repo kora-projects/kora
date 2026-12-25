@@ -3,11 +3,6 @@ package ru.tinkoff.kora.openapi.generator;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import org.jetbrains.kotlin.cli.common.ExitCode;
-import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments;
-import org.jetbrains.kotlin.cli.common.messages.MessageRenderer;
-import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector;
-import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler;
-import org.jetbrains.kotlin.config.Services;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -21,17 +16,14 @@ import ru.tinkoff.kora.aop.annotation.processor.AopAnnotationProcessor;
 import ru.tinkoff.kora.http.client.annotation.processor.HttpClientAnnotationProcessor;
 import ru.tinkoff.kora.http.server.annotation.processor.HttpControllerProcessor;
 import ru.tinkoff.kora.json.annotation.processor.JsonAnnotationProcessor;
+import ru.tinkoff.kora.ksp.common.KotlinTestCompiler;
 import ru.tinkoff.kora.validation.annotation.processor.ValidAnnotationProcessor;
 
 import javax.annotation.Nullable;
 import javax.annotation.processing.Processor;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,7 +35,6 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static ru.tinkoff.kora.annotation.processor.common.TestUtils.classpath;
 
 class KoraCodegenTest {
 
@@ -357,78 +348,11 @@ class KoraCodegenTest {
     }
 
 
-    public static void compileKotlin(List<String> targetFiles) throws Exception {
-        var k2JvmArgs = new K2JVMCompilerArguments();
-        var kotlinOutPath = Path.of("build/in-test-generated-ksp").toAbsolutePath();
-        var inTestGeneratedDestination = kotlinOutPath.resolveSibling("in-test-generated-destination");
-        var kotlinOutputDir = kotlinOutPath.resolveSibling("in-test-generated-kotlinOutputDir");
-        if (Files.exists(inTestGeneratedDestination)) for (var file : Files.walk(inTestGeneratedDestination).filter(Files::isRegularFile).toList()) {
-            Files.deleteIfExists(file);
-        }
-        if (Files.exists(kotlinOutputDir)) for (var file : Files.walk(kotlinOutputDir).filter(Files::isRegularFile).toList()) {
-            Files.deleteIfExists(file);
-        }
-        Files.createDirectories(kotlinOutputDir);
-
-
-        k2JvmArgs.setNoReflect(true);
-        k2JvmArgs.setNoStdlib(true);
-        k2JvmArgs.setNoJdk(false);
-        k2JvmArgs.setIncludeRuntime(false);
-        k2JvmArgs.setScript(false);
-        k2JvmArgs.setDisableStandardScript(true);
-        k2JvmArgs.setHelp(false);
-        k2JvmArgs.setCompileJava(false);
-        k2JvmArgs.setAllowNoSourceFiles(true);
-        k2JvmArgs.setExpression(null);
-        k2JvmArgs.setDestination(inTestGeneratedDestination.toString());
-        k2JvmArgs.setJvmTarget("17");
-        k2JvmArgs.setJvmDefault("all");
-        k2JvmArgs.setFreeArgs(targetFiles);
-        k2JvmArgs.setClasspath(classpath.stream().map(String::toString).collect(Collectors.joining(File.pathSeparator)));
-
-        var pluginClassPath = classpath.stream()
-            .filter(it -> it.contains("symbol-processing"))
-            .toList()
-            .toArray(new String[0]);
-        var processors = classpath.stream()
-            .filter(it -> it.contains("symbol-processor") || it.contains("scheduling-ksp"))
-            .collect(Collectors.joining(File.pathSeparator));
-        k2JvmArgs.setPluginClasspaths(pluginClassPath);
-        var ksp = "plugin:com.google.devtools.ksp.symbol-processing:";
-        k2JvmArgs.setPluginOptions(new String[]{
-            ksp + "kotlinOutputDir=" + kotlinOutputDir,
-            ksp + "kspOutputDir=" + kotlinOutPath.resolveSibling("in-test-generated-kspOutputDir"),
-            ksp + "classOutputDir=" + kotlinOutPath.resolveSibling("in-test-generated-classOutputDir"),
-            ksp + "incremental=false",
-            ksp + "withCompilation=true",
-            ksp + "javaOutputDir=" + kotlinOutPath.resolveSibling("in-test-generated-javaOutputDir"),
-            ksp + "projectBaseDir=" + Path.of(".").toAbsolutePath(),
-            ksp + "resourceOutputDir=" + kotlinOutPath.resolveSibling("in-test-generated-resourceOutputDir"),
-            ksp + "cachesDir=" + kotlinOutPath.resolveSibling("in-test-generated-cachesDir"),
-            ksp + "apclasspath=" + processors,
-        });
-
-        var sw = new ByteArrayOutputStream();
-        var collector = new PrintingMessageCollector(
-            new PrintStream(sw, true, StandardCharsets.UTF_8), MessageRenderer.SYSTEM_INDEPENDENT_RELATIVE_PATHS, false
-        );
-        var co = new K2JVMCompiler();
-        var code = co.exec(collector, Services.EMPTY, k2JvmArgs);
-        Files.createDirectories(kotlinOutPath.resolve("sources"));
-        var iter = Files.walk(kotlinOutputDir).filter(Files::isRegularFile).iterator();
-        while (iter.hasNext()) {
-            var it = iter.next();
-            var to = kotlinOutPath.resolve("sources").resolve(kotlinOutputDir.relativize(it));
-            Files.createDirectories(to.getParent());
-            Files.copy(it, to, StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        if (code != ExitCode.OK) {
-            throw new RuntimeException(sw.toString());
-        }
-        if (collector.hasErrors()) {
-            throw new RuntimeException(sw.toString());
+    public static void compileKotlin(List<String> targetFiles) {
+        var compiler = KotlinTestCompiler.INSTANCE;
+        var result = compiler.symbolProcess(targetFiles.stream().map(Path::of).toList(), List.of(), Map.of(), compiler.koraProcessorProviders());
+        if (result.getExitCode() != ExitCode.OK) {
+            throw new RuntimeException(String.join("\n", result.getMessages()));
         }
     }
 }
