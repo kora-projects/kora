@@ -40,6 +40,7 @@ public class DefaultHttpServerMetricsFactory {
                                   String method,
                                   String pathTemplate,
                                   String scheme,
+                                  // Keep for compatibility. A client-controlled Host tag creates unbounded metric cardinality.
                                   @Nullable String host,
                                   @Nullable Class<? extends Throwable> errorType,
                                   @Nullable Tags extraTags) {
@@ -52,6 +53,7 @@ public class DefaultHttpServerMetricsFactory {
         public record ActiveRequestsKey(String method,
                                         String pathTemplate,
                                         String scheme,
+                                        // Keep for compatibility. A client-controlled Host tag creates unbounded metric cardinality.
                                         @Nullable String host,
                                         @Nullable Tags extraTags) {
 
