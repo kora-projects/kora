@@ -25,17 +25,7 @@ class ServiceTypesHelper(val resolver: Resolver) {
         .first()
 
     fun isAssignableToUnwrapped(maybeWrapped: KSType, type: KSType): Boolean {
-        if (!wrappedType.isAssignableFrom(maybeWrapped)) {
-            return false
-        }
-        val maybeWrappedDeclaration = maybeWrapped.declaration as KSClassDeclaration
-        val wrappedClassDeclaration = maybeWrappedDeclaration.getAllSuperTypes().plus(sequence { this.yield(maybeWrappedDeclaration.asType(listOf())) })
-            .first { CommonClassNames.wrapped.canonicalName == it.declaration.qualifiedName?.asString() }
-            .declaration as KSClassDeclaration
-        val wrappedValueFunction = wrappedClassDeclaration.getAllFunctions()
-            .filter { it.simpleName.asString() == "value" }
-            .first()
-        val unwrappedType = wrappedValueFunction.asMemberOf(maybeWrapped).returnType!!
+        val unwrappedType = unwrap(maybeWrapped) ?: return false
         return type.isAssignableFrom(unwrappedType)
     }
 

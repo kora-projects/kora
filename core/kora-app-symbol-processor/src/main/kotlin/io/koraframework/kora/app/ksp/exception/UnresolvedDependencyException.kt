@@ -74,9 +74,7 @@ class UnresolvedDependencyException(
 
         private fun appendCandidates(resolver: Resolver, msg: StringBuilder, candidates: List<ComponentDeclaration>) {
             for (candidate in candidates.take(MAX_CANDIDATES)) {
-                msg.append("\n  - ").append(candidate.type.toTypeName())
-                    .append(DependencySourceFormatter.tagSuffix(resolver, candidate.tag))
-                    .append(" from ").append(candidate.declarationString())
+                msg.append(DependencySourceFormatter.candidate(resolver, candidate))
             }
             if (candidates.size > MAX_CANDIDATES) {
                 msg.append("\n  - ... and ").append(candidates.size - MAX_CANDIDATES).append(" more")

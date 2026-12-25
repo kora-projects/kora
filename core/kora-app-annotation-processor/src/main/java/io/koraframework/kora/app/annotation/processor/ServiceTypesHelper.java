@@ -40,23 +40,13 @@ public class ServiceTypesHelper {
     }
 
     public boolean isAssignableToUnwrapped(TypeMirror maybeWrapped, TypeMirror typeMirror) {
-        if (!this.types.isAssignable(maybeWrapped, this.wrappedType)) {
-            return false;
-        }
-        var wrappedParameterElement = this.wrappedTypeElement.getTypeParameters().get(0); // somehow it can be changed during execution
-        var declaredType = (DeclaredType) maybeWrapped;
-        var unwrappedType = this.types.asMemberOf(declaredType, wrappedParameterElement);
-        return this.types.isAssignable(unwrappedType, typeMirror);
+        var unwrappedType = this.unwrap(maybeWrapped);
+        return unwrappedType != null && this.types.isAssignable(unwrappedType, typeMirror);
     }
 
     public boolean isSameToUnwrapped(TypeMirror maybeWrapped, TypeMirror typeMirror) {
-        if (!this.types.isAssignable(maybeWrapped, this.wrappedType)) {
-            return false;
-        }
-        var wrappedParameterElement = this.wrappedTypeElement.getTypeParameters().get(0); // somehow it can be changed during execution
-        var declaredType = (DeclaredType) maybeWrapped;
-        var unwrappedType = this.types.asMemberOf(declaredType, wrappedParameterElement);
-        return this.types.isSameType(unwrappedType, typeMirror);
+        var unwrappedType = this.unwrap(maybeWrapped);
+        return unwrappedType != null && this.types.isSameType(unwrappedType, typeMirror);
     }
 
     @Nullable
@@ -70,13 +60,8 @@ public class ServiceTypesHelper {
     }
 
     public boolean isInterceptorFor(TypeMirror interceptorType, TypeMirror targetType) {
-        if (!this.types.isAssignable(interceptorType, this.interceptorType)) {
-            return false;
-        }
-        var interceptorTypeParameter = this.interceptorTypeElement.getTypeParameters().get(0); // somehow it can be changed during execution
-        var declaredType = (DeclaredType) interceptorType;
-        var interceptedType = this.types.asMemberOf(declaredType, interceptorTypeParameter);
-        return this.types.isSameType(interceptedType, targetType);
+        return this.isInterceptor(interceptorType)
+            && this.types.isSameType(this.getInterceptedType(interceptorType), targetType);
     }
 
     public boolean isInterceptor(TypeMirror maybeInterceptor) {

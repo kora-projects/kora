@@ -29,9 +29,7 @@ class DuplicateDependencyException(
             msg.append(DependencySourceFormatter.requiredAtSection(declaration, claim.source))
             msg.append("\n\nCandidates:")
             for (candidate in foundDeclarations) {
-                msg.append("\n  - ").append(candidate.type.toTypeName())
-                    .append(DependencySourceFormatter.tagSuffix(resolver, candidate.tag))
-                    .append(" from ").append(candidate.declarationString())
+                msg.append(DependencySourceFormatter.candidate(resolver, candidate))
             }
             msg.append("\n\nFix:")
             msg.append("\n  - Add different @Tag(...) annotations to candidates and request the needed tag.")

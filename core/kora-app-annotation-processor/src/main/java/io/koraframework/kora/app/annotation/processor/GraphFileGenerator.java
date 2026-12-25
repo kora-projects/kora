@@ -281,15 +281,7 @@ public class GraphFileGenerator {
     }
 
     private CodeBlock getCreateDependencies(String componentHolder, ResolvedComponent component) {
-        var result = new ArrayList<ResolvedComponent>();
-        if (component.declaration().condition() != null) {
-            var condition = Objects.requireNonNull(this.conditions.get(component.declaration().condition()));
-            result.add(condition);
-        }
-        for (var parentConditionTag : component.parentConditions()) {
-            var condition = Objects.requireNonNull(this.conditions.get(parentConditionTag));
-            result.add(condition);
-        }
+        var result = this.getConditions(component);
         for (var dependency : component.dependencies()) {
             switch (dependency) {
                 case ComponentDependency.NullDependency _, ComponentDependency.PromisedProxyParameterDependency _ -> {}
@@ -310,41 +302,15 @@ public class GraphFileGenerator {
                         }
                     }
                 }
-                case ComponentDependency.OneOfDependency oneOfDependency -> {
-                    for (var singleDependency : oneOfDependency.dependencies()) {
-                        switch (singleDependency) {
-                            case ComponentDependency.PromiseOfDependency _ -> {}
-                            case ComponentDependency.TargetDependency targetDependency -> result.add(targetDependency.component());
-                            case ComponentDependency.ValueOfDependency valueOfDependency -> result.add(valueOfDependency.component());
-                            case ComponentDependency.WrappedTargetDependency wrappedTargetDependency -> result.add(wrappedTargetDependency.component());
-                        }
-                    }
-                }
+                case ComponentDependency.OneOfDependency oneOfDependency -> result.addAll(getOneOfComponents(oneOfDependency));
                 case ComponentDependency.GraphDependency _, ComponentDependency.TypeOfDependency _ -> {}
             }
         }
-        var b = CodeBlock.builder();
-        b.add("$T.of(", List.class);
-        for (int i = 0; i < result.size(); i++) {
-            if (i > 0) {
-                b.add(", ");
-            }
-            b.add("$L", CodeBlock.of("$L", result.get(i).nodeRef(componentHolder)));
-        }
-        b.add(")");
-        return b.build();
+        return nodeRefs(componentHolder, result);
     }
 
     private CodeBlock getRefreshDependencies(String componentHolder, ResolvedComponent component) {
-        var result = new ArrayList<ResolvedComponent>();
-        if (component.declaration().condition() != null) {
-            var condition = Objects.requireNonNull(this.conditions.get(component.declaration().condition()));
-            result.add(condition);
-        }
-        for (var parentConditionTag : component.parentConditions()) {
-            var condition = Objects.requireNonNull(this.conditions.get(parentConditionTag));
-            result.add(condition);
-        }
+        var result = this.getConditions(component);
         for (var dependency : component.dependencies()) {
             switch (dependency) {
                 case ComponentDependency.NullDependency _, ComponentDependency.PromisedProxyParameterDependency _ -> {}
@@ -364,26 +330,47 @@ public class GraphFileGenerator {
                         }
                     }
                 }
-                case ComponentDependency.OneOfDependency oneOfDependency -> {
-                    for (var singleDependency : oneOfDependency.dependencies()) {
-                        switch (singleDependency) {
-                            case ComponentDependency.PromiseOfDependency _ -> {}
-                            case ComponentDependency.TargetDependency targetDependency -> result.add(targetDependency.component());
-                            case ComponentDependency.ValueOfDependency valueOfDependency -> result.add(valueOfDependency.component());
-                            case ComponentDependency.WrappedTargetDependency wrappedTargetDependency -> result.add(wrappedTargetDependency.component());
-                        }
-                    }
-                }
+                case ComponentDependency.OneOfDependency oneOfDependency -> result.addAll(getOneOfComponents(oneOfDependency));
                 case ComponentDependency.GraphDependency _, ComponentDependency.TypeOfDependency _ -> {}
             }
         }
+        return nodeRefs(componentHolder, result);
+    }
+
+    private List<ResolvedComponent> getConditions(ResolvedComponent component) {
+        var result = new ArrayList<ResolvedComponent>();
+        if (component.declaration().condition() != null) {
+            var condition = Objects.requireNonNull(this.conditions.get(component.declaration().condition()));
+            result.add(condition);
+        }
+        for (var parentConditionTag : component.parentConditions()) {
+            var condition = Objects.requireNonNull(this.conditions.get(parentConditionTag));
+            result.add(condition);
+        }
+        return result;
+    }
+
+    private static List<ResolvedComponent> getOneOfComponents(ComponentDependency.OneOfDependency oneOfDependency) {
+        var result = new ArrayList<ResolvedComponent>();
+        for (var singleDependency : oneOfDependency.dependencies()) {
+            switch (singleDependency) {
+                case ComponentDependency.PromiseOfDependency _ -> {}
+                case ComponentDependency.TargetDependency targetDependency -> result.add(targetDependency.component());
+                case ComponentDependency.ValueOfDependency valueOfDependency -> result.add(valueOfDependency.component());
+                case ComponentDependency.WrappedTargetDependency wrappedTargetDependency -> result.add(wrappedTargetDependency.component());
+            }
+        }
+        return result;
+    }
+
+    private static CodeBlock nodeRefs(String componentHolder, List<ResolvedComponent> components) {
         var b = CodeBlock.builder();
         b.add("$T.of(", List.class);
-        for (int i = 0; i < result.size(); i++) {
+        for (int i = 0; i < components.size(); i++) {
             if (i > 0) {
                 b.add(", ");
             }
-            b.add("$L", result.get(i).nodeRef(componentHolder));
+            b.add("$L", components.get(i).nodeRef(componentHolder));
         }
         b.add(")");
         return b.build();

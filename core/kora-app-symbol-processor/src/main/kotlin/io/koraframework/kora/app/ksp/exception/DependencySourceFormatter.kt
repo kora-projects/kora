@@ -4,6 +4,7 @@ import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
+import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 
 /**
@@ -11,6 +12,10 @@ import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
  * the requested parameter is printed with canonical names and all other parameters with simple names.
  */
 object DependencySourceFormatter {
+
+    fun candidate(resolver: Resolver, candidate: ComponentDeclaration): String {
+        return "\n  - ${candidate.type.toTypeName()}${tagSuffix(resolver, candidate.tag)} from ${candidate.declarationString()}"
+    }
 
     fun requiredAt(declaration: ComponentDeclaration, claimSource: KSAnnotated?): String {
         val function = findFunction(claimSource) ?: findFunction(declaration.source)
