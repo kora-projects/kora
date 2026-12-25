@@ -10,10 +10,6 @@ plugins {
     id 'io.pfaulabs.kotachi' version '0.13.1'
 }
 
-kotachi {
-    exclude = [':grpc:grpc-client-symbol-processor']
-}
-
 rootProject.name = 'kora'
 
 include(
