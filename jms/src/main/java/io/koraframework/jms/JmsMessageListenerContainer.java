@@ -123,8 +123,12 @@ public class JmsMessageListenerContainer implements Lifecycle {
                     var message = consumer.receiveNoWait();
                     if (message == null) {
                         log.trace("No message was received");
-                        Thread.sleep(1000);
-                        session.commit();
+                        try {
+                            Thread.sleep(1000);
+                            session.commit();
+                        } catch (InterruptedException e) {
+                            log.trace("Jms thread interrupted");
+                        }
                         continue;
                     }
                     var observation = this.telemetry.observe(message);
@@ -147,8 +151,6 @@ public class JmsMessageListenerContainer implements Lifecycle {
                     } finally {
                         MDC.clear();
                     }
-                } catch (InterruptedException e) {
-                    log.trace("Jms thread interrupted");
                 } catch (JMSException e) {
                     session.rollback();
                     throw e;
