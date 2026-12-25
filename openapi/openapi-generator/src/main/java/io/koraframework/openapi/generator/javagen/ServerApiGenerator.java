@@ -17,7 +17,7 @@ public class ServerApiGenerator extends AbstractJavaGenerator<OperationsMap> {
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(generated())
             .addAnnotation(Classes.component);
-        if (params.prefixPath != null) {
+        if (params.prefixPath != null && !params.prefixPath.isEmpty()) {
             b.addAnnotation(AnnotationSpec.builder(Classes.httpController).addMember("value", "$S", params.prefixPath).build());
         } else {
             b.addAnnotation(AnnotationSpec.builder(Classes.httpController).build());
