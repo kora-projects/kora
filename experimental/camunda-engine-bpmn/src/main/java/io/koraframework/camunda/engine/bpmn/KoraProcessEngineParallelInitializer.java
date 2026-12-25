@@ -37,25 +37,7 @@ public final class KoraProcessEngineParallelInitializer implements Lifecycle {
         if (camundaEngineConfig.parallelInitialization().enabled() && engineConfiguration instanceof KoraProcessEngineConfiguration) {
             logger.debug("Camunda BPMN Engine parallel configuring...");
             final long started = TimeUtils.started();
-            var camundaConfigurators = new ArrayList<ProcessEngineConfigurator>();
-            for (var camundaConfigurator : this.camundaConfigurators) {
-                camundaConfigurators.add(camundaConfigurator);
-            }
-            var setups = new CompletableFuture<?>[camundaConfigurators.size()];
-            for (var i = 0; i < camundaConfigurators.size(); i++) {
-                var camundaConfigurator = camundaConfigurators.get(i);
-                var future = new CompletableFuture<@Nullable Void>();
-                Thread.ofVirtual().name("camunda-process-engine-config-" + i).start(() -> {
-                    try {
-                        camundaConfigurator.setup(processEngine);
-                        future.complete(null);
-                    } catch (Throwable t) {
-                        future.completeExceptionally(t);
-                    }
-                });
-                setups[i] = future;
-            }
-            CompletableFuture.allOf(setups).join();
+            setup(processEngine, camundaConfigurators);
             logger.info("Camunda BPMN Engine parallel configured in {}", TimeUtils.tookForLogging(started));
         }
     }
@@ -63,5 +45,25 @@ public final class KoraProcessEngineParallelInitializer implements Lifecycle {
     @Override
     public void release() {
         // do nothing
+    }
+
+    static void setup(ProcessEngine processEngine, Iterable<ProcessEngineConfigurator> camundaConfigurators) {
+        var configurators = new ArrayList<ProcessEngineConfigurator>();
+        camundaConfigurators.forEach(configurators::add);
+        var setups = new CompletableFuture<?>[configurators.size()];
+        for (var i = 0; i < configurators.size(); i++) {
+            var configurator = configurators.get(i);
+            var future = new CompletableFuture<@Nullable Void>();
+            Thread.ofVirtual().name("camunda-process-engine-config-" + i).start(() -> {
+                try {
+                    configurator.setup(processEngine);
+                    future.complete(null);
+                } catch (Throwable t) {
+                    future.completeExceptionally(t);
+                }
+            });
+            setups[i] = future;
+        }
+        CompletableFuture.allOf(setups).join();
     }
 }

@@ -1,6 +1,8 @@
-package io.koraframework.camunda.zeebe.worker;
+package io.koraframework.common.util;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
@@ -9,11 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 public class ClasspathResourceUtilsTests {
 
+    private static final Logger logger = LoggerFactory.getLogger(ClasspathResourceUtilsTests.class);
+
     @Test
     void fileByName() {
-        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("some-file.txt");
+        List<ClasspathResourceUtils.Resource> resources = ClasspathResourceUtils.findResources(logger, "some-file.txt");
         assertEquals(1, resources.size());
-        for (ZeebeResourceDeployment.Resource resource : resources) {
+        for (ClasspathResourceUtils.Resource resource : resources) {
             assertNotNull(resource.name());
             assertNotNull(resource.path());
             assertNotNull(resource.asInputStream());
@@ -22,9 +26,9 @@ public class ClasspathResourceUtilsTests {
 
     @Test
     void fileByRegex() {
-        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources(".*\\.txt");
+        List<ClasspathResourceUtils.Resource> resources = ClasspathResourceUtils.findResources(logger, ".*\\.txt");
         assertEquals(1, resources.size());
-        for (ZeebeResourceDeployment.Resource resource : resources) {
+        for (ClasspathResourceUtils.Resource resource : resources) {
             assertNotNull(resource.name());
             assertNotNull(resource.path());
             assertNotNull(resource.asInputStream());
@@ -33,9 +37,9 @@ public class ClasspathResourceUtilsTests {
 
     @Test
     void filesFromDirectory() {
-        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("bpm");
+        List<ClasspathResourceUtils.Resource> resources = ClasspathResourceUtils.findResources(logger, "bpm");
         assertEquals(4, resources.size());
-        for (ZeebeResourceDeployment.Resource resource : resources) {
+        for (ClasspathResourceUtils.Resource resource : resources) {
             assertNotNull(resource.name());
             assertNotNull(resource.path());
             assertNotNull(resource.asInputStream());
@@ -44,9 +48,9 @@ public class ClasspathResourceUtilsTests {
 
     @Test
     void fileByNameFromDirectory() {
-        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("bpm/ProcessEmpty.bpmn");
+        List<ClasspathResourceUtils.Resource> resources = ClasspathResourceUtils.findResources(logger, "bpm/ProcessEmpty.bpmn");
         assertEquals(1, resources.size());
-        for (ZeebeResourceDeployment.Resource resource : resources) {
+        for (ClasspathResourceUtils.Resource resource : resources) {
             assertNotNull(resource.name());
             assertNotNull(resource.path());
             assertNotNull(resource.asInputStream());
@@ -55,9 +59,9 @@ public class ClasspathResourceUtilsTests {
 
     @Test
     void fileByRegexFromDirectory() {
-        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("bpm/.*\\.bpmn");
+        List<ClasspathResourceUtils.Resource> resources = ClasspathResourceUtils.findResources(logger, "bpm/.*\\.bpmn");
         assertEquals(2, resources.size());
-        for (ZeebeResourceDeployment.Resource resource : resources) {
+        for (ClasspathResourceUtils.Resource resource : resources) {
             assertNotNull(resource.name());
             assertNotNull(resource.path());
             assertNotNull(resource.asInputStream());
