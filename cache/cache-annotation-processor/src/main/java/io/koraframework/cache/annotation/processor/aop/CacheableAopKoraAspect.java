@@ -2,13 +2,10 @@ package io.koraframework.cache.annotation.processor.aop;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.cache.annotation.processor.CacheOperation;
 import io.koraframework.cache.annotation.processor.CacheOperation.CacheExecution;
-import io.koraframework.cache.annotation.processor.CacheOperationUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ExecutableElement;
@@ -21,10 +18,8 @@ public class CacheableAopKoraAspect extends AbstractAopCacheAspect {
     private static final ClassName ANNOTATION_CACHEABLE = ClassName.get("io.koraframework.cache.annotation", "Cacheable");
     private static final ClassName ANNOTATION_CACHEABLES = ClassName.get("io.koraframework.cache.annotation", "Cacheables");
 
-    private final ProcessingEnvironment env;
-
     public CacheableAopKoraAspect(ProcessingEnvironment env) {
-        this.env = env;
+        super(env);
     }
 
     @Override
@@ -34,15 +29,7 @@ public class CacheableAopKoraAspect extends AbstractAopCacheAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(CacheAopErrors.unsupportedReturnTypeError("@Cacheable", method, CommonClassNames.publisher), method);
-        } else if (MethodUtils.isFuture(method)) {
-            throw new ProcessingErrorException(CacheAopErrors.unsupportedReturnTypeError("@Cacheable", method, method.getReturnType()), method);
-        } else if (MethodUtils.isVoid(method)) {
-            throw new ProcessingErrorException(CacheAopErrors.voidReturnTypeError("@Cacheable", method), method);
-        }
-
-        final CacheOperation operation = CacheOperationUtils.getCacheOperation(method, env, aspectContext);
+        final CacheOperation operation = getCacheOperationWithResult("@Cacheable", method, aspectContext);
         final CodeBlock body = buildBodySync(method, operation, superCall, aspectContext);
         return new ApplyResult.MethodBody(body);
     }
@@ -52,7 +39,6 @@ public class CacheableAopKoraAspect extends AbstractAopCacheAspect {
         final boolean isOptionalMethodSkip = isOptionalMethod && operation.executions().stream().noneMatch(this::isCacheOptional);
         final boolean isOptionalCacheAny = operation.executions().stream().anyMatch(this::isCacheOptional);
 
-        String keyField = "_key1";
         final CodeBlock.Builder builder = CodeBlock.builder();
 
         // cache get
@@ -63,18 +49,8 @@ public class CacheableAopKoraAspect extends AbstractAopCacheAspect {
                 ? "var _value"
                 : "_value";
 
-            boolean prevKeyMatch = false;
-            for (int i1 = 0; i1 < i; i1++) {
-                var prevCache = operation.executions().get(i1);
-                if (env.getTypeUtils().isSubtype(cache.cacheKey().type(), prevCache.cacheKey().type())) {
-                    keyField = "_key" + (i1 + 1);
-                    prevKeyMatch = true;
-                    break;
-                }
-            }
-
-            if (!prevKeyMatch) {
-                keyField = "_key" + (i + 1);
+            var keyField = getKeyField(operation, i);
+            if (keyField.equals("_key" + (i + 1))) {
                 builder
                     .add("var $L = ", keyField)
                     .addStatement(cache.cacheKey().code());
@@ -100,13 +76,7 @@ public class CacheableAopKoraAspect extends AbstractAopCacheAspect {
                 final CacheExecution cachePrevPut = operation.executions().get(j);
                 final boolean isOptionalPrevCache = isCacheOptional(cachePrevPut);
 
-                var putKeyField = "_key" + (j + 1);
-                for (int i1 = 0; i1 < i; i1++) {
-                    var prevCachePut = operation.executions().get(i1);
-                    if (env.getTypeUtils().isSubtype(cachePrevPut.cacheKey().type(), prevCachePut.cacheKey().type())) {
-                        putKeyField = "_key" + (i1 + 1);
-                    }
-                }
+                var putKeyField = getKeyField(operation, j);
 
                 if (isOptionalMethod && isOptionalCacheAny && !isOptionalPrevCache) {
                     builder.beginControlFlow("_value.ifPresent(_v ->");
@@ -199,13 +169,7 @@ public class CacheableAopKoraAspect extends AbstractAopCacheAspect {
             var cache = operation.executions().get(i);
             final boolean isOptionalCache = isCacheOptional(cache);
 
-            var putKeyField = "_key" + (i + 1);
-            for (int i1 = 0; i1 < i; i1++) {
-                var prevCachePut = operation.executions().get(i1);
-                if (env.getTypeUtils().isSubtype(cache.cacheKey().type(), prevCachePut.cacheKey().type())) {
-                    putKeyField = "_key" + (i1 + 1);
-                }
-            }
+            var putKeyField = getKeyField(operation, i);
 
             if (isOptionalMethodSkip) {
                 builder.add(cachePut(executorField, cache, putKeyField, "_v"));
