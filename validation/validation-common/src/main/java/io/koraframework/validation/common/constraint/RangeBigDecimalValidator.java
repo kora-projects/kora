@@ -12,9 +12,7 @@ import java.util.function.Predicate;
 
 final class RangeBigDecimalValidator implements Validator<BigDecimal> {
 
-    private final BigDecimal from;
-    private final BigDecimal to;
-    private final Range.Boundary boundary;
+    private final String expectation;
 
     private final Predicate<BigDecimal> fromPredicate;
     private final Predicate<BigDecimal> toPredicate;
@@ -23,9 +21,9 @@ final class RangeBigDecimalValidator implements Validator<BigDecimal> {
         if (toDouble < fromDouble)
             throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
 
-        this.from = BigDecimal.valueOf(fromDouble);
-        this.to = BigDecimal.valueOf(toDouble);
-        this.boundary = boundary;
+        var from = BigDecimal.valueOf(fromDouble);
+        var to = BigDecimal.valueOf(toDouble);
+        this.expectation = RangeExpectation.of(from, to, boundary);
         this.fromPredicate = switch (boundary) {
             case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(from) >= 0);
             case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(from) > 0);
@@ -40,13 +38,13 @@ final class RangeBigDecimalValidator implements Validator<BigDecimal> {
     @Override
     public List<Violation> validate(BigDecimal value, ValidationContext context) {
         if (value == null) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was null"));
+            return List.of(context.violates(expectation + ", but was null"));
         }
 
         if (!fromPredicate.test(value)) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was smaller: " + value));
+            return List.of(context.violates(expectation + ", but was smaller: " + value));
         } else if (!toPredicate.test(value)) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was greater: " + value));
+            return List.of(context.violates(expectation + ", but was greater: " + value));
         }
 
         return Collections.emptyList();

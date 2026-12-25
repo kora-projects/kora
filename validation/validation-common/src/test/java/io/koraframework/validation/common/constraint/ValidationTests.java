@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import io.koraframework.validation.common.Validator;
+import io.koraframework.validation.common.Violation;
 import io.koraframework.validation.common.annotation.Range;
 
 import java.math.BigDecimal;
@@ -130,6 +131,36 @@ class ValidationTests extends Assertions implements ValidatorModule {
     void checkViolations(Validator validator, Object value, int expectedViolations) {
         var violations = validator.validate(value);
         assertEquals(expectedViolations, violations.size());
+    }
+
+    private static Stream<Arguments> rangeMessages() {
+        var decimal = List.of("1.0", "10.0");
+        var integer = List.of("1", "10");
+        return Stream.of(Range.Boundary.values()).flatMap(boundary -> Stream.of(
+            Arguments.of(boundary, new RangeBigDecimalValidator(1, 10, boundary), decimal, BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.valueOf(11)),
+            Arguments.of(boundary, new RangeBigIntegerValidator(1, 10, boundary), integer, BigInteger.ONE, BigInteger.TEN, BigInteger.ZERO, BigInteger.valueOf(11)),
+            Arguments.of(boundary, new RangeDoubleNumberValidator<Double>(1, 10, boundary), decimal, 1.0, 10.0, 0.0, 11.0),
+            Arguments.of(boundary, new RangeLongNumberValidator<Long>(1, 10, boundary), integer, 1L, 10L, 0L, 11L)
+        ));
+    }
+
+    @MethodSource("rangeMessages")
+    @ParameterizedTest
+    void rangeMessageMarksExclusiveBounds(Range.Boundary boundary, Validator<Object> validator, List<String> bounds, Object from, Object to, Object smaller, Object greater) {
+        var fromExclusive = boundary == Range.Boundary.EXCLUSIVE_INCLUSIVE || boundary == Range.Boundary.EXCLUSIVE_EXCLUSIVE;
+        var toExclusive = boundary == Range.Boundary.INCLUSIVE_EXCLUSIVE || boundary == Range.Boundary.EXCLUSIVE_EXCLUSIVE;
+        var range = "Should be in range from '" + bounds.get(0) + "'" + (fromExclusive ? " (exclusive)" : "")
+            + " to '" + bounds.get(1) + "'" + (toExclusive ? " (exclusive)" : "");
+
+        assertEquals(List.of(range + ", but was null"), messages(validator, null));
+        assertEquals(List.of(range + ", but was smaller: " + smaller), messages(validator, smaller));
+        assertEquals(List.of(range + ", but was greater: " + greater), messages(validator, greater));
+        assertEquals(fromExclusive ? List.of(range + ", but was smaller: " + from) : List.of(), messages(validator, from));
+        assertEquals(toExclusive ? List.of(range + ", but was greater: " + to) : List.of(), messages(validator, to));
+    }
+
+    private static List<String> messages(Validator<Object> validator, Object value) {
+        return validator.validate(value).stream().map(Violation::message).toList();
     }
 
     @Test
