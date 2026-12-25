@@ -5,10 +5,10 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toTypeVariableName
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.addSubtypeDelegates
-import io.koraframework.json.ksp.detectSealedHierarchyTypeVariables
-import io.koraframework.json.ksp.jsonWriterName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.addSubtypeDelegates
+import io.koraframework.json.ksp.common.detectSealedHierarchyTypeVariables
+import io.koraframework.json.ksp.common.jsonWriterName
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.collectFinalSealedSubtypes

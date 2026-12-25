@@ -1,4 +1,4 @@
-package io.koraframework.json.ksp
+package io.koraframework.json.ksp.common
 
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.Resolver

@@ -7,11 +7,11 @@ import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.KnownType.KnownTypesEnum
-import io.koraframework.json.ksp.KnownType.KnownTypesEnum.*
-import io.koraframework.json.ksp.jsonPathFunction
-import io.koraframework.json.ksp.jsonReaderName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.KnownType.KnownTypesEnum
+import io.koraframework.json.ksp.common.KnownType.KnownTypesEnum.*
+import io.koraframework.json.ksp.common.jsonPathFunction
+import io.koraframework.json.ksp.common.jsonReaderName
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated

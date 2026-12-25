@@ -8,11 +8,11 @@ import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.KnownType
-import io.koraframework.json.ksp.findJsonField
-import io.koraframework.json.ksp.isJsonNullable
-import io.koraframework.json.ksp.requireConcreteClass
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.KnownType
+import io.koraframework.json.ksp.common.findJsonField
+import io.koraframework.json.ksp.common.isJsonNullable
+import io.koraframework.json.ksp.common.requireConcreteClass
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.KspCommonUtils
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter

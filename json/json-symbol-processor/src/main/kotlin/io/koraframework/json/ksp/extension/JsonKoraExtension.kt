@@ -7,8 +7,8 @@ import com.google.devtools.ksp.symbol.Variance
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.isNativePackage
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.isNativePackage
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent

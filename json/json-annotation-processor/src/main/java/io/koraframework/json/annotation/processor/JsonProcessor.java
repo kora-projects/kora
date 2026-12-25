@@ -4,6 +4,8 @@ import com.palantir.javapoet.JavaFile;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ComparableTypeMirror;
 import io.koraframework.annotation.processor.common.SealedTypeUtils;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
+import io.koraframework.json.annotation.processor.common.KnownType;
 import io.koraframework.json.annotation.processor.reader.DelegatingReaderGenerator;
 import io.koraframework.json.annotation.processor.reader.EnumReaderGenerator;
 import io.koraframework.json.annotation.processor.reader.JsonReaderGenerator;

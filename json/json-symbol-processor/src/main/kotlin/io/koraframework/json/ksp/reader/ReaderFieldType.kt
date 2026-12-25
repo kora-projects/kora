@@ -2,7 +2,7 @@ package io.koraframework.json.ksp.reader
 
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.TypeName
-import io.koraframework.json.ksp.KnownType
+import io.koraframework.json.ksp.common.KnownType
 
 sealed interface ReaderFieldType {
 

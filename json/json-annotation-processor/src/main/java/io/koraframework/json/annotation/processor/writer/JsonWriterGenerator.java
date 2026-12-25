@@ -5,9 +5,9 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
-import io.koraframework.json.annotation.processor.JsonTypes;
-import io.koraframework.json.annotation.processor.JsonUtils;
-import io.koraframework.json.annotation.processor.KnownType;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
+import io.koraframework.json.annotation.processor.common.KnownType;
 import io.koraframework.json.annotation.processor.writer.JsonClassWriterMeta.FieldMeta;
 
 import javax.annotation.processing.ProcessingEnvironment;

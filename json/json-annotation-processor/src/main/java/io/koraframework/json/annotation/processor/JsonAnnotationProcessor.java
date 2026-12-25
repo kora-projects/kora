@@ -8,6 +8,7 @@ import io.koraframework.annotation.processor.common.AbstractKoraProcessor;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.LogUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;

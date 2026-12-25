@@ -4,9 +4,9 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.detectEnumValue
-import io.koraframework.json.ksp.jsonWriterName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.detectEnumValue
+import io.koraframework.json.ksp.common.jsonWriterName
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName

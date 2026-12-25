@@ -8,6 +8,11 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.ksp.writeTo
+import io.koraframework.json.ksp.common.KnownType
+import io.koraframework.json.ksp.common.isSealed
+import io.koraframework.json.ksp.common.jsonClassPackage
+import io.koraframework.json.ksp.common.jsonReaderName
+import io.koraframework.json.ksp.common.jsonWriterName
 import io.koraframework.json.ksp.reader.DelegatingJsonReaderGenerator
 import io.koraframework.json.ksp.reader.EnumJsonReaderGenerator
 import io.koraframework.json.ksp.reader.JsonReaderGenerator

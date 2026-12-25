@@ -7,9 +7,9 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.findAnnotatedFunction
-import io.koraframework.json.ksp.jsonReaderName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.findAnnotatedFunction
+import io.koraframework.json.ksp.common.jsonReaderName
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated

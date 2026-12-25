@@ -1,4 +1,4 @@
-package io.koraframework.json.annotation.processor;
+package io.koraframework.json.annotation.processor.common;
 
 import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;

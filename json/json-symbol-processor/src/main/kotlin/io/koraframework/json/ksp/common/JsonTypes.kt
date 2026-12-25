@@ -1,4 +1,4 @@
-package io.koraframework.json.ksp
+package io.koraframework.json.ksp.common
 
 import com.squareup.kotlinpoet.ClassName
 

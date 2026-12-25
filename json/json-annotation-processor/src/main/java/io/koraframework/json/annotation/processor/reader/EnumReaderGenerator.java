@@ -3,8 +3,8 @@ package io.koraframework.json.annotation.processor.reader;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
-import io.koraframework.json.annotation.processor.JsonTypes;
-import io.koraframework.json.annotation.processor.JsonUtils;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
 
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
