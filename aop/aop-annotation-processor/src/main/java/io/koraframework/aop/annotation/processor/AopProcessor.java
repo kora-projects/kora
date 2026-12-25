@@ -54,12 +54,12 @@ public class AopProcessor {
 
         @Override
         public String constructorParam(TypeName type, List<AnnotationSpec> annotations) {
-            return this.constructorParams.computeIfAbsent(new ConstructorParamKey(type, annotations, this.types), this::computeFieldName);
+            return this.constructorParams.computeIfAbsent(new ConstructorParamKey(type, annotations, this.types), key -> this.computeFieldName(key.type().withoutAnnotations()));
         }
 
         @Override
         public String constructorInitialized(TypeName type, CodeBlock initializer) {
-            return this.constructorInitializedParams.computeIfAbsent(new ConstructorInitializedParamKey(type, initializer, this.types), this::computeFieldName);
+            return this.constructorInitializedParams.computeIfAbsent(new ConstructorInitializedParamKey(type, initializer, this.types), key -> this.computeFieldName(key.type()));
         }
 
         public void enrichConstructor(MethodSpec.Builder constructorBuilder) {
@@ -78,8 +78,8 @@ public class AopProcessor {
             }
         }
 
-        private String computeFieldName(ConstructorParamKey key) {
-            var qualifiedType = key.type().withoutAnnotations().toString();
+        private String computeFieldName(TypeName type) {
+            var qualifiedType = type.toString();
             if (qualifiedType.indexOf('<') > 0) {
                 qualifiedType = qualifiedType.substring(0, qualifiedType.indexOf('<'));
             }
@@ -95,36 +95,11 @@ public class AopProcessor {
                 }
             }
             // never gonna happen
-
             throw new IllegalStateException("""
                 Kora internal error: failed to allocate a unique AOP proxy field name for type '%s'.
 
                 This should be unreachable because field names are generated with an increasing numeric suffix.
-                """.formatted(key.type()).trim());
-        }
-
-        private String computeFieldName(ConstructorInitializedParamKey key) {
-            var qualifiedType = key.type().toString();
-            if (qualifiedType.indexOf('<') > 0) {
-                qualifiedType = qualifiedType.substring(0, qualifiedType.indexOf('<'));
-            }
-
-            var dotIndex = qualifiedType.lastIndexOf('.');
-            var shortName = dotIndex < 0
-                ? CommonUtils.decapitalize(qualifiedType)
-                : CommonUtils.decapitalize(qualifiedType.substring(dotIndex + 1));
-            for (int i = 1; i < Integer.MAX_VALUE; i++) {
-                var name = shortName + i;
-                if (this.fieldNames.add(name)) {
-                    return name;
-                }
-            }
-            // never gonna happen
-            throw new IllegalStateException("""
-                Kora internal error: failed to allocate a unique AOP proxy field name for initialized type '%s'.
-
-                This should be unreachable because field names are generated with an increasing numeric suffix.
-                """.formatted(key.type()).trim());
+                """.formatted(type).trim());
         }
     }
 
