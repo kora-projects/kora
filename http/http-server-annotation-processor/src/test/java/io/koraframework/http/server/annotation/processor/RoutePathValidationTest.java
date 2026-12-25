@@ -55,7 +55,7 @@ class RoutePathValidationTest extends AbstractHttpControllerTest {
         );
 
         for (var path : invalidPaths) {
-            var result = compile(List.of(new HttpControllerProcessor()), source("", path));
+            var result = compile(List.of(new HttpControllerProcessor()), source("@HttpController", path));
 
             Assertions.assertThat(result.isFailed()).as(path).isTrue();
             Assertions.assertThat(result.errors())
@@ -67,7 +67,7 @@ class RoutePathValidationTest extends AbstractHttpControllerTest {
 
     @Test
     void shouldValidateCombinedControllerAndRoutePath() {
-        var result = compile(List.of(new HttpControllerProcessor()), source("/api/*", "/details"));
+        var result = compile(List.of(new HttpControllerProcessor()), source("@HttpController(\"/api/*\")", "/details"));
 
         Assertions.assertThat(result.isFailed()).isTrue();
         Assertions.assertThat(result.errors())
@@ -93,16 +93,26 @@ class RoutePathValidationTest extends AbstractHttpControllerTest {
         assertThat(handler, "GET", "/").hasStatus(200);
     }
 
-    private static String source(String rootPath, String routePath) {
+    @Test
+    void shouldRejectExplicitEmptyControllerPrefix() {
+        var result = compile(List.of(new HttpControllerProcessor()), source("@HttpController(\"\")", "/"));
+
+        Assertions.assertThat(result.isFailed()).isTrue();
+        Assertions.assertThat(result.errors())
+            .extracting(diagnostic -> diagnostic.getMessage(Locale.US))
+            .anyMatch(message -> message.contains("Use @HttpController without an argument."));
+    }
+
+    private static String source(String controllerAnnotation, String routePath) {
         return """
-            @HttpController("%s")
+            %s
             public class Controller {
                 @HttpRoute(method = "GET", path = "%s")
                 HttpServerResponse test() {
                     return HttpServerResponse.of(200);
                 }
             }
-            """.formatted(rootPath, routePath);
+            """.formatted(controllerAnnotation, routePath);
     }
 
     private static void assertWildcardError(String message, String path) {

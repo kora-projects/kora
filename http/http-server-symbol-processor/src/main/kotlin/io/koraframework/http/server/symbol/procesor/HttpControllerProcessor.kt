@@ -5,12 +5,12 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.Origin
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
-import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
@@ -54,10 +54,14 @@ class HttpControllerProcessor(
             fileName = moduleName
         )
 
-        val rootPath = declaration.findAnnotation(HttpServerClassNames.httpController)!!
-            .findValueNoDefault<String>("value")
-            ?.trim()
-            ?: ""
+        val prefix = declaration.findAnnotation(HttpServerClassNames.httpController)!!
+            .arguments
+            .firstOrNull { it.name?.asString() == "value" && it.origin != Origin.SYNTHETIC }
+            ?.value as String?
+        if (prefix == "") {
+            throw ProcessingErrorException("Explicit empty controller prefix is not allowed. Use @HttpController without an argument.", declaration)
+        }
+        val rootPath = prefix?.trim() ?: ""
         val routes = declaration.getAllFunctions().filter { it.findHttpRoute() != null }
         val generatedNames = HashSet<String>()
         routes.forEach { function ->
