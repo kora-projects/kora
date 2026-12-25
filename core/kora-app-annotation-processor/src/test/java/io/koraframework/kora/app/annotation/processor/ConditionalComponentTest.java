@@ -1,6 +1,8 @@
 package io.koraframework.kora.app.annotation.processor;
 
+import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.GraphCondition;
+import io.koraframework.application.graph.ValueOf;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +20,20 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
         @Override
         public ConditionResult eval() {
             return new ConditionResult.Failed("test");
+        }
+    }
+
+    public static class SwitchableCondition implements GraphCondition {
+        private static volatile boolean first = true;
+        private final boolean matchesFirst;
+
+        public SwitchableCondition(boolean matchesFirst) {
+            this.matchesFirst = matchesFirst;
+        }
+
+        @Override
+        public ConditionResult eval() {
+            return first == matchesFirst ? new ConditionResult.Matched("test") : new ConditionResult.Failed("test");
         }
     }
 
@@ -369,5 +385,69 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
             public class TestClass1 implements TestInterface {}
             """))
             .hasMessageContaining("Circular dependency found:");
+    }
+
+    @Test
+    public void testOneOfValueOfConsumerIsNotRecreatedWhenCandidateIsRefreshed() {
+        SwitchableCondition.first = true;
+        var draw = compileOneOfValueOf();
+        var graph = draw.init();
+        var class1Node = draw.getNodes().stream().filter(n -> n.type().toString().contains("TestClass1")).findFirst().get();
+        var rootNode = draw.getNodes().getLast();
+        var root = (ValueOf<?>) graph.get(rootNode);
+        var oldClass1 = graph.get(class1Node);
+        assertThat(root.get()).isSameAs(oldClass1);
+
+        graph.refresh(class1Node);
+
+        assertThat(graph.get(class1Node)).isNotSameAs(oldClass1);
+        assertThat(graph.get(rootNode)).isSameAs(root);
+        assertThat(root.get()).isSameAs(graph.get(class1Node));
+    }
+
+    @Test
+    public void testOneOfValueOfConsumerIsNotRecreatedWhenConditionsSwitch() {
+        SwitchableCondition.first = true;
+        var draw = compileOneOfValueOf();
+        var graph = draw.init();
+        var rootNode = draw.getNodes().getLast();
+        var root = (ValueOf<?>) graph.get(rootNode);
+        assertThat(root.get().getClass().getSimpleName()).isEqualTo("TestClass1");
+
+        SwitchableCondition.first = false;
+        graph.refresh(draw.getNodes().stream().filter(n -> n.type().toString().contains("Flag")).findFirst().get());
+
+        assertThat(graph.get(rootNode)).isSameAs(root);
+        assertThat(root.get().getClass().getSimpleName()).isEqualTo("TestClass2");
+    }
+
+    private ApplicationGraphDraw compileOneOfValueOf() {
+        return compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                default Object root(io.koraframework.application.graph.ValueOf<TestInterface> object) { return object; }
+
+                default Flag flag() { return new Flag(); }
+
+                @Tag(TestClass1.class)
+                default GraphCondition first(Flag flag) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.SwitchableCondition(true); }
+
+                @Tag(TestClass2.class)
+                default GraphCondition second(Flag flag) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.SwitchableCondition(false); }
+            }
+            """, """
+            public class Flag {}
+            """, """
+            @Component
+            @Conditional(tag = TestClass1.class)
+            public class TestClass1 implements TestInterface {}
+            """, """
+            @Component
+            @Conditional(tag = TestClass2.class)
+            public class TestClass2 implements TestInterface {}
+            """, """
+            public interface TestInterface {}
+            """);
     }
 }

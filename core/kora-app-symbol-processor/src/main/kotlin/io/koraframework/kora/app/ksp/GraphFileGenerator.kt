@@ -360,9 +360,8 @@ class GraphFileGenerator(
                 is ComponentDependency.OneOfDependency -> {
                     for (singleDependency in dependency.dependencies) {
                         when (singleDependency) {
-                            is ComponentDependency.PromiseOfDependency -> {}
+                            is ComponentDependency.PromiseOfDependency, is ComponentDependency.ValueOfDependency -> {}
                             is ComponentDependency.TargetDependency -> result.add(singleDependency.component)
-                            is ComponentDependency.ValueOfDependency -> result.add(singleDependency.component)
                             is ComponentDependency.WrappedTargetDependency -> result.add(singleDependency.component)
                             else -> throw IllegalStateException("Kora internal error: OneOf<T> dependency unexpectedly contains unsupported dependency while collecting refresh dependencies: $singleDependency")
                         }
