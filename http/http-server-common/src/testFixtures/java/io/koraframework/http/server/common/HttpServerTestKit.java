@@ -767,7 +767,7 @@ public abstract class HttpServerTestKit {
         private final AtomicInteger closes = new AtomicInteger();
         private final CountDownLatch closed = new CountDownLatch(1);
         public final AtomicInteger writes = new AtomicInteger();
-        private volatile @Nullable Thread writerThread;
+        private volatile @Nullable Thread requestThread;
 
         public TrackingBody(long contentLength, HttpBodyOutput.HttpBodyWriter writer) {
             this.contentLength = contentLength;
@@ -777,6 +777,9 @@ public abstract class HttpServerTestKit {
 
         @Override
         public long contentLength() {
+            if (this.requestThread == null) {
+                this.requestThread = Thread.currentThread();
+            }
             return this.contentLength;
         }
 
@@ -787,7 +790,7 @@ public abstract class HttpServerTestKit {
 
         @Override
         public void write(OutputStream os) throws IOException {
-            this.writerThread = Thread.currentThread();
+            this.requestThread = Thread.currentThread();
             this.writes.incrementAndGet();
             this.writer.write(os);
         }
@@ -804,7 +807,7 @@ public abstract class HttpServerTestKit {
         }
 
         private void assertClosedOnceAfterRelease() throws InterruptedException {
-            var thread = this.writerThread;
+            var thread = this.requestThread;
             if (thread != null) {
                 assertThat(thread.join(Duration.ofSeconds(5))).as("request thread finished").isTrue();
             }

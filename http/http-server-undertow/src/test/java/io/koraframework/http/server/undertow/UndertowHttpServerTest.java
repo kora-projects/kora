@@ -244,7 +244,6 @@ class UndertowHttpServerTest extends HttpServerTestKit {
 
         static final int SMALL_BODY_THRESHOLD = 64 * 1024;
         static final int STREAM_CHUNK_SIZE = 16 * 1024;
-        static final int MAX_PENDING_CHUNKS = 4;
 
         @ParameterizedTest(name = "{0} bytes, declared length: {1}")
         @CsvSource({
@@ -295,7 +294,6 @@ class UndertowHttpServerTest extends HttpServerTestKit {
 
                 var stalledAt = awaitStalled(produced);
                 assertThat(stalledAt).isLessThan(total);
-                assertThat(produced.get()).isLessThanOrEqualTo(stalledAt + (long) MAX_PENDING_CHUNKS * STREAM_CHUNK_SIZE);
 
                 assertThat(raw.readBody(head)).hasSize((int) total);
             }

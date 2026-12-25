@@ -12,10 +12,13 @@ import io.koraframework.grpc.server.telemetry.impl.NoopGrpcServerTelemetry;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import java.net.BindException;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GrpcServerFactoryModuleTest {
 
@@ -27,6 +30,21 @@ class GrpcServerFactoryModuleTest {
     @Test
     void maxMessageSizeOf4GiBDoesNotOverflow() throws Exception {
         assertServerAcceptsMessage(Size.of(4, Size.Type.GiB));
+    }
+
+    @Test
+    void occupiedPortIsNamedInStartError() throws Exception {
+        try (var occupied = new ServerSocket(0)) {
+            var config = config(Size.of(4, Size.Type.MiB), occupied.getLocalPort());
+            var module = new GrpcServerFactoryModule("test", "grpcServer");
+            var builder = module.grpcServerBuilder(() -> config, List.of(), List.of(), null, null, (name, port, telemetryConfig) -> NoopGrpcServerTelemetry.INSTANCE);
+            var server = new GrpcServer(() -> builder, () -> config);
+
+            assertThatThrownBy(server::init)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("port '%s': port is already in use".formatted(occupied.getLocalPort()))
+                .hasRootCauseInstanceOf(BindException.class);
+        }
     }
 
     private void assertServerAcceptsMessage(Size maxMessageSize) throws Exception {
@@ -48,10 +66,14 @@ class GrpcServerFactoryModuleTest {
     }
 
     static GrpcServerConfig config(Size maxMessageSize) {
+        return config(maxMessageSize, 0);
+    }
+
+    private static GrpcServerConfig config(Size maxMessageSize, int port) {
         return new GrpcServerConfig() {
             @Override
             public int port() {
-                return 0;
+                return port;
             }
 
             @Override
