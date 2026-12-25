@@ -40,21 +40,23 @@ public class DefaultHttpServerMetricsFactory {
                                   String method,
                                   String pathTemplate,
                                   String scheme,
+                                  @Nullable String host,
                                   @Nullable Class<? extends Throwable> errorType,
                                   @Nullable Tags extraTags) {
 
             public DurationKey withExtraTags(Tags tags) {
-                return new DurationKey(statusCode, method, pathTemplate, scheme, errorType, tags);
+                return new DurationKey(statusCode, method, pathTemplate, scheme, host, errorType, tags);
             }
         }
 
         public record ActiveRequestsKey(String method,
                                         String pathTemplate,
                                         String scheme,
+                                        @Nullable String host,
                                         @Nullable Tags extraTags) {
 
             public ActiveRequestsKey withExtraTags(Tags tags) {
-                return new ActiveRequestsKey(method, pathTemplate, scheme, tags);
+                return new ActiveRequestsKey(method, pathTemplate, scheme, host, tags);
             }
         }
 
@@ -102,6 +104,7 @@ public class DefaultHttpServerMetricsFactory {
                 metricMethod(request.method()),
                 Objects.requireNonNullElse(request.pathTemplate(), "UNKNOWN_ROUTE"),
                 request.scheme(),
+                null,
                 errorType,
                 null
             );
@@ -148,6 +151,7 @@ public class DefaultHttpServerMetricsFactory {
                 metricMethod(request.method()),
                 Objects.requireNonNullElse(request.pathTemplate(), "UNKNOWN_ROUTE"),
                 request.scheme(),
+                null,
                 null
             );
         }
