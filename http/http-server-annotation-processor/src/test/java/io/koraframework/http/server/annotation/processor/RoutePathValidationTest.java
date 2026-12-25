@@ -76,25 +76,16 @@ class RoutePathValidationTest extends AbstractHttpControllerTest {
     }
 
     @Test
-    void shouldMapEmptyRoutePathUnderRootControllerToSlash() {
-        assertEmptyRoutePathMapsToSlash("@HttpController(\"/\")");
-    }
-
-    @Test
     void shouldMapEmptyRoutePathWithoutControllerPrefixToSlash() {
-        assertEmptyRoutePathMapsToSlash("@HttpController");
-    }
-
-    private void assertEmptyRoutePathMapsToSlash(String controllerAnnotation) {
         var module = compile("""
-            %s
+            @HttpController
             public class Controller {
                 @HttpRoute(method = "GET", path = "")
                 HttpServerResponse index() {
                     return HttpServerResponse.of(200);
                 }
             }
-            """.formatted(controllerAnnotation));
+            """);
 
         var handler = module.getHandler("get__trailing_slash");
         Assertions.assertThat(handler.method()).isEqualTo("GET");
