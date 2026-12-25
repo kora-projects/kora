@@ -84,7 +84,9 @@ class FieldFactory(builder: TypeSpec.Builder, constructor: FunSpec.Builder, pref
         if (tag == null && decl is KSClassDeclaration && !decl.isOpen() && decl.getConstructors().count() == 1 && decl.getConstructors().first().parameters.isEmpty()) {
             constructor.addStatement("this.%N = %T()", name, typeName)
         } else {
-            constructor.addParameter(name, typeName)
+            val parameter = builder(name, typeName)
+                .addTag(tag)
+            constructor.addParameter(parameter.build())
             constructor.addStatement("this.%N = %N", name, name)
         }
         return name

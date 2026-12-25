@@ -495,4 +495,26 @@ public class CassandraParametersTest extends AbstractCassandraRepositoryTest {
 
         verify(executor.mockSession).prepare("SELECT * FROM test WHERE some_status = ? AND user_status = 'CREATED'::status_type AND diff_status = ? AND other_status = ? AND status = ?");
     }
+
+    @Test
+    public void testTagOnMappingParameterMapper() {
+        var repository = compileCassandra(List.of(newGeneratedObject("TestMapper")), """
+            @Repository
+            public interface TestRepository extends CassandraRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                void test(@Tag(TestRepository.class) @Mapping(TestMapper.class) String value);
+            }
+            """, """
+            public class TestMapper implements CassandraParameterColumnMapper<String> {
+                @Override
+                public void apply(SettableByName<?> stmt, int index, @Nullable String value) {}
+            }
+            """);
+
+        var mapperConstructorParameter = repository.objectClass.getConstructors()[0].getParameters()[1];
+        assertThat(mapperConstructorParameter.getType()).isEqualTo(compileResult.loadClass("TestMapper"));
+        var tag = mapperConstructorParameter.getAnnotation(Tag.class);
+        assertThat(tag).isNotNull();
+        assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
+    }
 }
