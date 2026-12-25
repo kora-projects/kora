@@ -10,7 +10,6 @@ import io.koraframework.application.graph.internal.NodeImpl;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
-import java.lang.reflect.ParameterizedType;
 import java.util.Optional;
 
 record GraphMockitoSpy(GraphCandidate candidate,
@@ -21,7 +20,7 @@ record GraphMockitoSpy(GraphCandidate candidate,
     static GraphModification ofAnnotated(GraphCandidate candidate,
                                                 GraphMockitoContext mockitoContext,
                                                 AnnotatedElement element) {
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@Spy", "Mockito");
         return new GraphMockitoSpy(candidate, classToMock, null, mockitoContext);
     }
 
@@ -29,7 +28,7 @@ record GraphMockitoSpy(GraphCandidate candidate,
                                             GraphMockitoContext mockitoContext,
                                             Field field,
                                             Object fieldValue) {
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@Spy", "Mockito");
         return new GraphMockitoSpy(candidate, classToMock, fieldValue, mockitoContext);
     }
 
@@ -47,16 +46,6 @@ record GraphMockitoSpy(GraphCandidate candidate,
         for (var nodeToMock : nodesToMock) {
             replaceNode(graphDraw, nodeToMock);
         }
-    }
-
-    private static Class<?> getClassToMock(GraphCandidate candidate) {
-        if (candidate.type() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        if (candidate.type() instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        throw TestExtensionErrors.unsupportedMockType("@Spy", "Mockito", candidate);
     }
 
     @SuppressWarnings("unchecked")

@@ -8,6 +8,7 @@ import org.mockito.internal.util.MockUtil;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
+import java.lang.reflect.ParameterizedType;
 
 final class MockUtils {
 
@@ -74,5 +75,15 @@ final class MockUtils {
         }
 
         return null;
+    }
+
+    static Class<?> getClassToMock(GraphCandidate candidate, String annotation, String engine) {
+        if (candidate.type() instanceof Class<?> clazz) {
+            return clazz;
+        }
+        if (candidate.type() instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> clazz) {
+            return clazz;
+        }
+        throw TestExtensionErrors.unsupportedMockType(annotation, engine, candidate);
     }
 }

@@ -94,7 +94,7 @@ final class TestGraph implements AutoCloseable {
                     var uptimeTook = ManagementFactory.getRuntimeMXBean().getUptime() / 1000.0;
                     logger.info("@KoraAppTest graph initialized in {} (JVM running for {}s)", TimeUtils.tookForLogging(started), uptimeTook);
                 } catch (Throwable ex) {
-                    logger.debug("@KoraAppTest graph initialized in {}", TimeUtils.tookForLogging(started));
+                    logger.debug("@KoraAppTest graph initialized in {}", TimeUtils.tookForLogging(started), ex);
                 }
             } else {
                 logger.debug("@KoraAppTest graph initialized in {}", TimeUtils.tookForLogging(started));
