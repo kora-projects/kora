@@ -16,15 +16,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
 
     @Override
     public JavaFile generate(Map<String, Object> ctx) {
-        var className = ClassName.get(apiPackage, "ApiSecurity");
-        var b = TypeSpec.interfaceBuilder(className)
-            .addAnnotation(generated())
-            .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(Classes.module)
-            .addField(FieldSpec.builder(ClassName.get(Logger.class), "log")
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                .initializer("$T.getLogger($T.class)", LoggerFactory.class, className)
-                .build());
+        var b = moduleWithLogger(ClassName.get(apiPackage, "ApiSecurity"));
         @SuppressWarnings("unchecked")
         var authMethods = (List<CodegenSecurity>) ctx.get("authMethods");
         var tags = new HashSet<String>();

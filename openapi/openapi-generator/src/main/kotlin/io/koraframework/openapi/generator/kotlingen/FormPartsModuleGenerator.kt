@@ -3,8 +3,6 @@ package io.koraframework.openapi.generator.kotlingen
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import io.koraframework.openapi.generator.javagen.FormPartsModuleGenerator.CLASS_NAME
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
 import java.util.TreeMap
 import java.util.TreeSet
 
@@ -18,19 +16,7 @@ class FormPartsModuleGenerator : AbstractKotlinGenerator<Map<String, Any>>() {
     private data class DefaultConverter(val tag: String, val valueType: TypeName)
 
     override fun generate(ctx: Map<String, Any>): FileSpec {
-        val className = ClassName(apiPackage, CLASS_NAME)
-        val b = TypeSpec.interfaceBuilder(className)
-            .addAnnotation(generated())
-            .addAnnotation(Classes.module.asKt())
-            .addType(
-                TypeSpec.companionObjectBuilder()
-                    .addProperty(
-                        PropertySpec.builder("log", Logger::class.asClassName())
-                            .initializer("%T.getLogger(%T::class.java)", LoggerFactory::class.asClassName(), className)
-                            .build()
-                    )
-                    .build()
-            )
+        val b = moduleWithLogger(ClassName(apiPackage, CLASS_NAME))
 
         val tags = TreeSet<String>()
         val defaultConverters = LinkedHashMap<DefaultConverter, MutableList<String>>()

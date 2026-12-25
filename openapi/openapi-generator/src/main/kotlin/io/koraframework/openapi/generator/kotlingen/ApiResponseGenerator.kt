@@ -104,10 +104,5 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
             }
     }
 
-    private fun sanitizeSharedResponseName(dataType: String): String {
-        val name = dataType.replace(Regex("[^a-zA-Z0-9]"), "")
-        return if (name.isBlank()) "Content" else capitalize(name)
-    }
-
     private data class SharedResponse(val className: ClassName, val type: TypeSpec, val statusCodeProperty: String)
 }

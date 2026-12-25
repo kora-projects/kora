@@ -12,6 +12,8 @@ import org.openapitools.codegen.CodegenParameter;
 import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.IJsonSchemaValidationProperties;
 import org.openapitools.codegen.model.OperationsMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
@@ -22,6 +24,43 @@ import java.util.function.Consumer;
 public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, JavaFile> {
     protected AnnotationSpec generated() {
         return AnnotationSpec.builder(Classes.generated).addMember("value", "$S", this.getClass().getCanonicalName()).build();
+    }
+
+    protected TypeSpec.Builder moduleWithLogger(ClassName className) {
+        return TypeSpec.interfaceBuilder(className)
+            .addAnnotation(generated())
+            .addModifiers(Modifier.PUBLIC)
+            .addAnnotation(Classes.module)
+            .addField(FieldSpec.builder(ClassName.get(Logger.class), "log")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                .initializer("$T.getLogger($T.class)", LoggerFactory.class, className)
+                .build());
+    }
+
+    protected List<ParameterSpec> buildOperationParameters(OperationsMap ctx, CodegenOperation operation) {
+        var parameters = new ArrayList<ParameterSpec>();
+        for (var param : declaredParameters(operation)) {
+            parameters.add(this.buildParameter(ctx, operation, param));
+        }
+        if (operation.getHasFormParams()) {
+            parameters.add(this.buildFormParameter(ctx, operation));
+        }
+        return parameters;
+    }
+
+    protected ParameterSpec buildFormParameter(OperationsMap ctx, CodegenOperation operation) {
+        var isClient = params.codegenMode.isClient();
+        var classname = ctx.get("classname").toString();
+        var type = ClassName.get(apiPackage, isClient ? classname : classname + "Controller", capitalize(operation.operationId) + "FormParam");
+        var mapper = ClassName.get(
+            apiPackage, classname + (isClient ? "ClientRequestMappers" : "ServerRequestMappers"), capitalize(operation.operationId) + "FormParamRequestMapper"
+        );
+        return ParameterSpec.builder(type, "form")
+            .addAnnotation(AnnotationSpec.builder(Classes.mapping)
+                .addMember("value", "$T.class", mapper)
+                .build()
+            )
+            .build();
     }
 
     protected TypeSpec buildFormParamsRecord(OperationsMap ctx, CodegenOperation operation) {
@@ -297,7 +336,7 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
                 return AnnotationSpec.builder(Classes.negativeOrZero).build();
             }
             return AnnotationSpec.builder(Classes.max).addMember("value", "$LL", value).build();
-        } catch (ArithmeticException e) {
+        } catch (ArithmeticException ignored) {
             return null;
         }
     }

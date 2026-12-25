@@ -50,30 +50,7 @@ public class ServerApiDelegateGenerator extends AbstractJavaGenerator<Operations
         if (hasRawBodyHeaders(operation)) {
             b.addParameter(Classes.httpHeaders, "_headers");
         }
-        for (var param : operation.allParams) {
-            if (param.isFormParam) {
-                continue; // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch(h -> h.paramName.equals(param.paramName))) {
-                continue;
-            }
-            b.addParameter(this.buildParameter(ctx, operation, param));
-        }
-        if (operation.getHasFormParams()) {
-            var className = ClassName.get(
-                apiPackage, ctx.get("classname") + "Controller", capitalize(operation.operationId) + "FormParam"
-            );
-            var mapper = ClassName.get(
-                apiPackage, ctx.get("classname") + "ServerRequestMappers", capitalize(operation.operationId) + "FormParamRequestMapper"
-            );
-            var parameter = ParameterSpec.builder(className, "form")
-                .addAnnotation(AnnotationSpec.builder(Classes.mapping)
-                    .addMember("value", "$T.class", mapper)
-                    .build()
-                )
-                .build();
-            b.addParameter(parameter);
-        }
+        b.addParameters(buildOperationParameters(ctx, operation));
         b.returns(ClassName.get(apiPackage, ctx.get("classname").toString() + "Responses", capitalize(operation.operationId) + "ApiResponse"));
         return b.build();
     }

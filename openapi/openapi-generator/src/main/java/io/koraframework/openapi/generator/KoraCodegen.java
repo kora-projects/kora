@@ -1227,7 +1227,7 @@ public class KoraCodegen extends DefaultCodegen {
 
         schemas.forEach((name, schema) -> {
             if (rootSchemas.contains(name)) {
-                Set<String> refs = getSimpleRefRecursive(name, schema, schemas, new HashMap<>(), new HashSet<>(), true);
+                Set<String> refs = getSimpleRefRecursive(name, schema, schemas, new HashMap<>(), new HashSet<>());
                 filteredToSaveSchemas.addAll(refs);
             }
         });
@@ -1246,15 +1246,12 @@ public class KoraCodegen extends DefaultCodegen {
                                               Schema<?> targetSchema,
                                               Map<String, Schema> schemas,
                                               Map<String, Set<String>> schemaToAllSimpleRefs,
-                                              Set<String> visited,
-                                              boolean checkVisited) {
-        if (checkVisited) {
-            String visitTarget = targetSchema.get$ref() + "-" + targetName + "-" + targetSchema.hashCode();
-            if (visited.contains(visitTarget)) {
-                return Collections.emptySet();
-            } else {
-                visited.add(visitTarget);
-            }
+                                              Set<String> visited) {
+        String visitTarget = targetSchema.get$ref() + "-" + targetName + "-" + targetSchema.hashCode();
+        if (visited.contains(visitTarget)) {
+            return Collections.emptySet();
+        } else {
+            visited.add(visitTarget);
         }
 
         final Set<String> simpleRefs = new HashSet<>();
@@ -1325,7 +1322,7 @@ public class KoraCodegen extends DefaultCodegen {
 
         List<Schema<?>> innerSchemas = getAllInnerSchemas(targetSchema);
         for (Schema<?> innerSchema : innerSchemas) {
-            Set<String> innerSchemaRefs = getSimpleRefRecursive(targetName, innerSchema, schemas, schemaToAllSimpleRefs, visited, true);
+            Set<String> innerSchemaRefs = getSimpleRefRecursive(targetName, innerSchema, schemas, schemaToAllSimpleRefs, visited);
             simpleRefs.addAll(innerSchemaRefs);
 
             Set<String> itemAllSimpleRefs = getAllSimpleRefs(innerSchema);
@@ -1335,7 +1332,7 @@ public class KoraCodegen extends DefaultCodegen {
         Set<String> innerSimpleRefs = new HashSet<>();
         for (String simpleRef : simpleRefs) {
             Schema schemaRef = schemas.get(simpleRef);
-            Set<String> innerSchemaRefs = getSimpleRefRecursive(simpleRef, schemaRef, schemas, schemaToAllSimpleRefs, visited, true);
+            Set<String> innerSchemaRefs = getSimpleRefRecursive(simpleRef, schemaRef, schemas, schemaToAllSimpleRefs, visited);
             innerSimpleRefs.addAll(innerSchemaRefs);
         }
 
@@ -1357,7 +1354,7 @@ public class KoraCodegen extends DefaultCodegen {
 
         Schema targetRefSchema = schemas.get(targetRef);
         if (targetRefSchema != null) {
-            Set<String> itemsRefs = getSimpleRefRecursive(targetRef, targetRefSchema, schemas, discriminatorSchemaRefs, visited, true);
+            Set<String> itemsRefs = getSimpleRefRecursive(targetRef, targetRefSchema, schemas, discriminatorSchemaRefs, visited);
             refs.addAll(itemsRefs);
         }
 
@@ -1801,21 +1798,7 @@ public class KoraCodegen extends DefaultCodegen {
             CodegenModel cm = mo.getModel();
 
             if (cm.isEnum && cm.allowableValues != null) {
-                List<Map<String, Object>> enumVars = (List<Map<String, Object>>) cm.allowableValues.get("enumVars");
-                if (enumVars != null) {
-                    List<Map<String, Object>> enumVarsDeprecated = new ArrayList<>();
-                    for (Map<String, Object> enumVar : enumVars) {
-                        if (enumVar.containsKey("nameDeprecated")) {
-                            enumVarsDeprecated.add(Map.of("name", enumVar.get("nameDeprecated"),
-                                "nameNew", enumVar.get("name"),
-                                "value", enumVar.get("value")));
-                        }
-                    }
-
-                    if (!enumVarsDeprecated.isEmpty()) {
-                        cm.allowableValues.put("enumVarsDeprecated", enumVarsDeprecated);
-                    }
-                }
+                addDeprecatedEnumVars(cm.allowableValues);
             }
         }
 
@@ -1832,21 +1815,26 @@ public class KoraCodegen extends DefaultCodegen {
         }
 
         if (allowableValues != null) {
-            List<Map<String, Object>> enumVars = (List<Map<String, Object>>) allowableValues.get("enumVars");
-            if (enumVars != null) {
-                List<Map<String, Object>> enumVarsDeprecated = new ArrayList<>();
-                for (Map<String, Object> enumVar : enumVars) {
-                    if (enumVar.containsKey("nameDeprecated")) {
-                        enumVarsDeprecated.add(Map.of("name", enumVar.get("nameDeprecated"),
-                            "nameNew", enumVar.get("name"),
-                            "value", enumVar.get("value")));
-                    }
-                }
+            addDeprecatedEnumVars(allowableValues);
+        }
+    }
 
-                if (!enumVarsDeprecated.isEmpty()) {
-                    allowableValues.put("enumVarsDeprecated", enumVarsDeprecated);
-                }
+    private static void addDeprecatedEnumVars(Map<String, Object> allowableValues) {
+        List<Map<String, Object>> enumVars = (List<Map<String, Object>>) allowableValues.get("enumVars");
+        if (enumVars == null) {
+            return;
+        }
+        List<Map<String, Object>> enumVarsDeprecated = new ArrayList<>();
+        for (Map<String, Object> enumVar : enumVars) {
+            if (enumVar.containsKey("nameDeprecated")) {
+                enumVarsDeprecated.add(Map.of("name", enumVar.get("nameDeprecated"),
+                    "nameNew", enumVar.get("name"),
+                    "value", enumVar.get("value")));
             }
+        }
+
+        if (!enumVarsDeprecated.isEmpty()) {
+            allowableValues.put("enumVarsDeprecated", enumVarsDeprecated);
         }
     }
 
@@ -2165,33 +2153,28 @@ public class KoraCodegen extends DefaultCodegen {
             ;
     }
 
+    private void configure(AbstractGenerator<?, ?> gen) {
+        gen.apiPackage = apiPackage;
+        gen.modelPackage = modelPackage;
+        gen.outputFolder = outputFolder;
+        gen.params = params;
+        gen.models = models;
+        gen.operationsByClassName = operationsByClassName;
+        gen.security = security;
+        gen.typeMapping = typeMapping;
+    }
+
     <C, T extends AbstractGenerator<C, JavaFile>> Mustache.Lambda javaGen(T gen) {
         return (frag, out) -> {
-            gen.apiPackage = apiPackage;
-            gen.modelPackage = modelPackage;
-            gen.outputFolder = outputFolder;
-            gen.params = params;
-            gen.models = models;
-            gen.operationsByClassName = operationsByClassName;
-            gen.security = security;
-            gen.typeMapping = typeMapping;
-            var ctx = frag.context();
-            gen.generate((C) ctx).writeTo(out);
+            configure(gen);
+            gen.generate((C) frag.context()).writeTo(out);
         };
     }
 
     <C, T extends AbstractGenerator<C, FileSpec>> Mustache.Lambda kotlinGen(T gen) {
         return (frag, out) -> {
-            gen.apiPackage = apiPackage;
-            gen.modelPackage = modelPackage;
-            gen.outputFolder = outputFolder;
-            gen.params = params;
-            gen.models = models;
-            gen.operationsByClassName = operationsByClassName;
-            gen.security = security;
-            gen.typeMapping = typeMapping;
-            var ctx = frag.context();
-            gen.generate((C) ctx).writeTo(out);
+            configure(gen);
+            gen.generate((C) frag.context()).writeTo(out);
         };
     }
 

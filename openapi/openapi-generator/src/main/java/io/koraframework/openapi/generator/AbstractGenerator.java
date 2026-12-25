@@ -1180,14 +1180,80 @@ public abstract class AbstractGenerator<C, R> {
         if (entityType == null || params.clientResponseMode == CodegenParams.ClientResponseMode.SUCCESSFUL) {
             return entityType;
         }
-        var hasErrors = operation.responses.stream().anyMatch(response -> !isSuccessCode(response));
-        return ParameterizedTypeName.get(Classes.either, entityType, hasErrors ? errorType : ClassName.get(Void.class));
+        return ParameterizedTypeName.get(Classes.either, entityType, hasErrorResponses(operation) ? errorType : ClassName.get(Void.class));
     }
 
     protected boolean usesStreamingOperationMapper(CodegenOperation operation) {
         return rawResponseEntityType(operation) != null
-            && (params.clientResponseMode == CodegenParams.ClientResponseMode.SEALED
-                || operation.responses.stream().anyMatch(response -> !isSuccessCode(response)));
+            && (params.clientResponseMode == CodegenParams.ClientResponseMode.SEALED || hasErrorResponses(operation));
+    }
+
+    protected static boolean hasErrorResponses(CodegenOperation operation) {
+        return operation.responses.stream().anyMatch(response -> !isSuccessCode(response));
+    }
+
+    protected boolean usesSuccessfulResponseMapper(OperationsMap ctx, CodegenOperation operation) {
+        return params.clientResponseMode == CodegenParams.ClientResponseMode.SUCCESSFUL && (hasErrorResponses(operation)
+            || rawResponseEntityType(operation) == null && !clientReturnType(ctx, operation).equals(fullResponseType(ctx, operation)));
+    }
+
+    protected ClassName fullResponseType(OperationsMap ctx, CodegenOperation operation) {
+        return ClassName.get(apiPackage, ctx.get("classname") + "Responses", capitalize(operation.operationId) + "ApiResponse");
+    }
+
+    protected TypeName clientReturnType(OperationsMap ctx, CodegenOperation operation) {
+        var responseClassName = fullResponseType(ctx, operation);
+        var streamingType = streamingClientReturnType(operation, responseClassName);
+        if (streamingType != null) {
+            return streamingType;
+        }
+        if (params.clientResponseMode != CodegenParams.ClientResponseMode.SUCCESSFUL) {
+            return responseClassName;
+        }
+        var successfulResponses = operation.responses.stream()
+            .filter(AbstractGenerator::isSuccessCode)
+            .toList();
+        if (successfulResponses.size() == 1) {
+            var response = successfulResponses.getFirst();
+            return operation.responses.size() == 1
+                ? responseClassName
+                : responseClassName.nestedClass(capitalize(operation.operationId) + response.code + "ApiResponse");
+        }
+        if (successfulResponses.size() > 1) {
+            var dataType = successfulResponses.getFirst().dataType;
+            if (dataType != null && successfulResponses.stream().allMatch(response -> dataType.equals(response.dataType))) {
+                return responseClassName.nestedClass(responseClassName.simpleName().replaceAll("ApiResponse$", "") + sanitizeSharedResponseName(dataType) + "ApiResponse");
+            }
+        }
+        return responseClassName;
+    }
+
+    protected static String responseExceptionSimpleName(OperationsMap ctx, CodegenResponse response) {
+        return ctx.get("classname") + (response.dataType == null ? "NoContent" : sanitizeSharedResponseName(response.dataType)) + "HttpClientResponseException";
+    }
+
+    protected static String sanitizeSharedResponseName(String dataType) {
+        var name = dataType.replaceAll("[^a-zA-Z0-9]", "");
+        return name.isBlank() ? "Content" : capitalize(name);
+    }
+
+    protected static List<CodegenParameter> declaredParameters(CodegenOperation operation) {
+        return operation.allParams.stream()
+            .filter(p -> !p.isFormParam)
+            .filter(p -> !p.isHeaderParam || operation.implicitHeadersParams == null
+                || operation.implicitHeadersParams.stream().noneMatch(h -> h.paramName.equals(p.paramName)))
+            .toList();
+    }
+
+    protected static boolean isByteArrayType(CodegenParameter p) {
+        return "byte[]".equals(p.dataType) || "ByteArray".equals(p.dataType);
+    }
+
+    protected static boolean isByteArrayArrayType(CodegenParameter p) {
+        return p.isArray
+            && ("byte[]".equals(p.baseType)
+                || "ByteArray".equals(p.baseType)
+                || (p.dataType != null && (p.dataType.contains("byte[]") || p.dataType.contains("ByteArray"))));
     }
 
     /**

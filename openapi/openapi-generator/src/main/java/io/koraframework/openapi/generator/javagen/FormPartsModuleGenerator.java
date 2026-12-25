@@ -1,8 +1,6 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
@@ -25,15 +23,7 @@ public class FormPartsModuleGenerator extends AbstractJavaGenerator<Map<String, 
 
     @Override
     public JavaFile generate(Map<String, Object> ctx) {
-        var className = ClassName.get(apiPackage, CLASS_NAME);
-        var b = TypeSpec.interfaceBuilder(className)
-            .addAnnotation(generated())
-            .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(Classes.module)
-            .addField(FieldSpec.builder(ClassName.get(Logger.class), "log")
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                .initializer("$T.getLogger($T.class)", LoggerFactory.class, className)
-                .build());
+        var b = moduleWithLogger(ClassName.get(apiPackage, CLASS_NAME));
 
         var tags = new TreeSet<String>();
         var defaultConverters = new LinkedHashMap<DefaultConverter, List<String>>();

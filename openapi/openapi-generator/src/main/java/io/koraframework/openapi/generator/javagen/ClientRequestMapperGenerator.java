@@ -275,17 +275,6 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
         return p.required && !p.isFile && !p.isArray && asType(p).isPrimitive();
     }
 
-    private boolean isByteArrayType(CodegenParameter p) {
-        return "byte[]".equals(p.dataType) || "ByteArray".equals(p.dataType);
-    }
-
-    private boolean isByteArrayArrayType(CodegenParameter p) {
-        return Boolean.TRUE.equals(p.isArray)
-            && ("byte[]".equals(p.baseType)
-                || "ByteArray".equals(p.baseType)
-                || (p.dataType != null && (p.dataType.contains("byte[]") || p.dataType.contains("ByteArray"))));
-    }
-
     private boolean requiresMapper(CodegenParameter p) {
         if (isContentJson(p) || isJsonTypedFormPart(p)) {
             return true;

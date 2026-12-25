@@ -137,17 +137,6 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
         return Boolean.TRUE.equals(p.isArray) && !p.isFile && !isByteArrayArrayType(p);
     }
 
-    private boolean isByteArrayType(CodegenParameter p) {
-        return "byte[]".equals(p.dataType) || "ByteArray".equals(p.dataType);
-    }
-
-    private boolean isByteArrayArrayType(CodegenParameter p) {
-        return Boolean.TRUE.equals(p.isArray)
-            && ("byte[]".equals(p.baseType)
-                || "ByteArray".equals(p.baseType)
-                || (p.dataType != null && (p.dataType.contains("byte[]") || p.dataType.contains("ByteArray"))));
-    }
-
     private static String missingFormContentTypeError(CodegenOperation operation) {
         return """
             Invalid OpenAPI operation `%s`: unsupported server form request body.

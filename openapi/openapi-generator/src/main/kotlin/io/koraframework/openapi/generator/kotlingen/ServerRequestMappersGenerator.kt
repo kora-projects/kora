@@ -17,9 +17,6 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
         val base64 = ClassName("java.util", "Base64")
     }
 
-    private fun isByteArrayType(p: CodegenParameter): Boolean =
-        p.dataType == "byte[]" || p.dataType == "ByteArray"
-
     // a url-encoded value of a binary field becomes a data FormPart, a format: byte value is base64 decoded
     private fun readUrlEncodedValue(p: CodegenParameter, value: String): CodeBlock =
         if (p.isFile) CodeBlock.of("%T.data(%S, %N)", Classes.formMultipart.asKt(), p.baseName, value)
@@ -28,10 +25,6 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
     // a non-file, non-byte array collected element by element into a list
     private fun isConvertibleArray(p: CodegenParameter): Boolean =
         p.isArray == true && !p.isFile && !isByteArrayArrayType(p)
-
-    private fun isByteArrayArrayType(p: CodegenParameter): Boolean =
-        p.isArray == true && (p.baseType == "byte[]" || p.baseType == "ByteArray"
-            || p.dataType?.contains("byte[]") == true || p.dataType?.contains("ByteArray") == true)
 
     override fun generate(ctx: OperationsMap): FileSpec {
         val b = TypeSpec.interfaceBuilder(ctx.get("classname").toString() + "ServerRequestMappers")
@@ -175,19 +168,12 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 b.addStatement("%N.add(%T.getDecoder().decode(_part.content()))", formParam.paramName, base64)
             } else if (isByteArrayType(formParam)) {
                 b.addStatement("%N = %T.getDecoder().decode(_part.content())", formParam.paramName, base64)
-            } else if (formParam.isArray) {
-                val elementType = (type as ParameterizedTypeName).typeArguments.single()
-                if (elementType == String::class.asClassName() && !isJsonTypedFormPart(formParam)) {
-                    b.addStatement("%N.add(%T(_part.content(), %T.UTF_8))", formParam.paramName, String::class.asClassName(), StandardCharsets::class.asClassName())
-                } else {
-                    val converterName = formParam.paramName + "Converter"
-                    b.addStatement("%N.add(%N.read(%T(_part.content(), %T.UTF_8)))", formParam.paramName, converterName, String::class.asClassName(), StandardCharsets::class.asClassName())
-                }
-            } else if (type == String::class.asClassName() && !isJsonTypedFormPart(formParam)) {
-                b.addStatement("%N = %T(_part.content(), %T.UTF_8)", formParam.paramName, String::class.asClassName(), StandardCharsets::class.asClassName())
             } else {
-                val converterName = formParam.paramName + "Converter"
-                b.addStatement("%N = %N.read(%T(_part.content(), %T.UTF_8))", formParam.paramName, converterName, String::class.asClassName(), StandardCharsets::class.asClassName())
+                val valueType = if (formParam.isArray) (type as ParameterizedTypeName).typeArguments.single() else type
+                val text = CodeBlock.of("%T(_part.content(), %T.UTF_8)", String::class.asClassName(), StandardCharsets::class.asClassName())
+                val value = if (valueType == String::class.asClassName() && !isJsonTypedFormPart(formParam)) text
+                else CodeBlock.of("%N.read(%L)", formParam.paramName + "Converter", text)
+                b.addStatement(if (formParam.isArray) "%N.add(%L)" else "%N = %L", formParam.paramName, value)
             }
             b.endControlFlow()
         }

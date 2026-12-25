@@ -221,13 +221,6 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
     private fun toStringCall(p: CodegenParameter): String =
         if (asType(p).asKt().copy(nullable = false) == String::class.asClassName()) "" else ".toString()"
 
-    private fun isByteArrayType(p: CodegenParameter): Boolean =
-        p.dataType == "byte[]" || p.dataType == "ByteArray"
-
-    private fun isByteArrayArrayType(p: CodegenParameter): Boolean =
-        p.isArray == true && (p.baseType == "byte[]" || p.baseType == "ByteArray"
-            || p.dataType?.contains("byte[]") == true || p.dataType?.contains("ByteArray") == true)
-
     private fun requiresMapper(p: CodegenParameter): Boolean {
         if (isContentJson(p) || isJsonTypedFormPart(p)) {
             return true

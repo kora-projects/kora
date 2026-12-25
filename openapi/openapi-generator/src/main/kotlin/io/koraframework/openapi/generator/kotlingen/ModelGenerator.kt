@@ -149,11 +149,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
                 val valueType = ClassName(modelPackage, model.classname, capitalize(field.name) + "Value")
                 val members = anyOfTypes.map { OneOfMember(null, it) }
                 b.addType(buildUnion(valueType, "anyOf", "Property `${field.baseName}` of OpenAPI schema `${model.name}`", field.description, members).build())
-                fieldType = when {
-                    field.isNullable && !field.required -> Classes.jsonNullable.asKt().parameterizedBy(valueType)
-                    field.isNullable || !field.required -> valueType.copy(true)
-                    else -> valueType
-                }
+                fieldType = fieldType(field, valueType)
             }
             allowedValues(model, field)?.let { valueChecks.add(allowedValuesCheck(model, field, it)) }
             val validatedType = if (params.enableValidation) withItemsValidation(fieldType, field, "model `${model.name}`") else fieldType
@@ -385,12 +381,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
     }
 
     private fun inlineEnumFieldType(field: CodegenProperty, enumClassName: ClassName): TypeName {
-        val type = if (field.isContainer) withInnermostType(asType(field).asKt(), enumClassName) else enumClassName
-        return when {
-            field.isNullable && !field.required -> Classes.jsonNullable.asKt().parameterizedBy(type)
-            field.isNullable || !field.required -> type.copy(true)
-            else -> type
-        }
+        return fieldType(field, if (field.isContainer) withInnermostType(asType(field).asKt(), enumClassName) else enumClassName)
     }
 
     private fun enumModel(inlineEnum: InlineEnum): CodegenModel {
@@ -487,8 +478,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
         }
     }
 
-    private fun fieldType(field: CodegenProperty): TypeName {
-        val type = asType(field).asKt()
+    private fun fieldType(field: CodegenProperty, type: TypeName = asType(field).asKt()): TypeName {
         return when {
             field.isNullable && !field.required -> Classes.jsonNullable.asKt().parameterizedBy(type)
             !field.required || field.isNullable -> type.copy(true)
