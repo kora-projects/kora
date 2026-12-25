@@ -21,13 +21,11 @@ class RateLimitKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        val rateLimiterType = resolver.resolveContract(ksFunction, ANNOTATION_TYPE, RATE_LIMITER)
-        val fieldRateLimiter = aspectContext.fieldFactory.constructorParam(rateLimiterType, listOf())
-
+        val contractField = resolver.contractField(ksFunction, aspectContext, ANNOTATION_TYPE, RATE_LIMITER)
         val body = if (ksFunction.isFlow()) {
-            buildBodyFlow(ksFunction, superCall, fieldRateLimiter)
+            buildBodyFlow(ksFunction, superCall, contractField)
         } else {
-            buildBodySync(ksFunction, superCall, fieldRateLimiter)
+            buildBodySync(ksFunction, superCall, contractField)
         }
         return KoraAspect.ApplyResult.MethodBody(body)
     }

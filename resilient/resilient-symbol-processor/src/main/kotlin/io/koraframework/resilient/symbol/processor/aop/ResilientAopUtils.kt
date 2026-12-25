@@ -6,6 +6,7 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
+import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames
@@ -38,6 +39,10 @@ internal fun Resolver.resolveContract(function: KSFunctionDeclaration, annotatio
         throw ProcessingErrorException(invalidResilientContractError("@${annotationType.simpleName}", function, baseContract.canonicalName), function)
     }
     return contract
+}
+
+internal fun Resolver.contractField(function: KSFunctionDeclaration, aspectContext: KoraAspect.AspectContext, annotationType: ClassName, baseContract: ClassName): String {
+    return aspectContext.fieldFactory.constructorParam(resolveContract(function, annotationType, baseContract), listOf())
 }
 
 internal fun resultAssignment(function: KSFunctionDeclaration, superMethod: CodeBlock): CodeBlock {

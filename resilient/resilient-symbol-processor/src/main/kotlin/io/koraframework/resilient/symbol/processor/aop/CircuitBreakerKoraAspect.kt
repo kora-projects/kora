@@ -21,14 +21,11 @@ class CircuitBreakerKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        val circuitBreakerType = resolver.resolveContract(ksFunction, ANNOTATION_TYPE, CIRCUIT_BREAKER)
-
-        val fieldCircuit = aspectContext.fieldFactory.constructorParam(circuitBreakerType, listOf())
-
+        val contractField = resolver.contractField(ksFunction, aspectContext, ANNOTATION_TYPE, CIRCUIT_BREAKER)
         val body = if (ksFunction.isFlow()) {
-            buildBodyFlow(ksFunction, superCall, fieldCircuit)
+            buildBodyFlow(ksFunction, superCall, contractField)
         } else {
-            buildBodySync(ksFunction, superCall, fieldCircuit)
+            buildBodySync(ksFunction, superCall, contractField)
         }
         return KoraAspect.ApplyResult.MethodBody(body)
     }
