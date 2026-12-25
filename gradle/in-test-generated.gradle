@@ -1,3 +1,7 @@
+if (System.getProperty('idea.sync.active') != 'true') {
+    return
+}
+
 def javaPlugin = project.extensions.getByType(JavaPluginExtension)
 javaPlugin.sourceSets {
     testGenerated {
