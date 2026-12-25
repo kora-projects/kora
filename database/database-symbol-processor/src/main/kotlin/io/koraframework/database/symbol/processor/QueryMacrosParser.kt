@@ -1,6 +1,7 @@
 package io.koraframework.database.symbol.processor
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
@@ -126,13 +127,7 @@ class QueryMacrosParser {
                 .firstOrNull()
 
             if (isEmbedded != null) {
-                val declaration = field.type.resolve().declaration
-                val fieldType = field.type.resolve()
-                val embeddedDeclaration = if (fieldType.isCollection()) {
-                    fieldType.arguments[0].type!!.resolve().declaration
-                } else {
-                    declaration
-                }
+                val embeddedDeclaration = getFieldDeclaration(field)
                 if (embeddedDeclaration !is KSClassDeclaration) {
                     throw IllegalStateException(embeddedFieldError(target))
                 }
@@ -149,6 +144,15 @@ class QueryMacrosParser {
                 val columnName = if (columnPrefix.isBlank()) rawColumnName else columnPrefix + rawColumnName
                 return@flatMap sequenceOf(Field(field, columnName, rawColumnName, path, rootTargetPath, isId))
             }
+        }
+    }
+
+    private fun getFieldDeclaration(field: KSPropertyDeclaration): KSDeclaration {
+        val fieldType = field.type.resolve()
+        return if (fieldType.isCollection()) {
+            fieldType.arguments[0].type!!.resolve().declaration
+        } else {
+            fieldType.declaration
         }
     }
 
@@ -359,13 +363,7 @@ class QueryMacrosParser {
             if (!field.simpleName.asString().contentEquals(childName)) {
                 continue
             }
-            val declaration = field.type.resolve().declaration
-            val fieldType = field.type.resolve()
-            val targetDeclaration = if (fieldType.isCollection()) {
-                fieldType.arguments[0].type!!.resolve().declaration
-            } else {
-                declaration
-            }
+            val targetDeclaration = getFieldDeclaration(field)
             if (targetDeclaration is KSClassDeclaration) {
                 val prefix = field.findAnnotation(DbUtils.embeddedAnnotation)?.findValueNoDefault<String>("value") ?: ""
                 return Target(targetDeclaration, "${target.name}.$childName", null, target.columnPrefix + prefix)
@@ -390,7 +388,7 @@ class QueryMacrosParser {
             }
         }
 
-        findGenericArgument(repositoryType, targetName)?.let {
+        DbUtils.findGenericArgument(repositoryType, targetName)?.let {
             val parameter = method.parameters.firstOrNull { parameter ->
                 parameter.type.resolve().declaration == it.declaration
             }
@@ -408,18 +406,6 @@ class QueryMacrosParser {
         val index = parent.typeParameters.indexOfFirst { it.name.asString() == targetName }
         val type = superType.arguments.getOrNull(index)?.type?.resolve() ?: return null
         return targetFromType(targetName, type)
-    }
-
-    private fun findGenericArgument(type: KSType, targetName: String): KSType? {
-        val declaration = type.declaration as? KSClassDeclaration ?: return null
-        val index = declaration.typeParameters.indexOfFirst { it.name.asString() == targetName }
-        if (index >= 0) {
-            return type.arguments.getOrNull(index)?.type?.resolve()
-        }
-
-        return declaration.superTypes
-            .map { it.resolve() }
-            .firstNotNullOfOrNull { findGenericArgument(it, targetName) }
     }
 
     private fun targetFromType(targetName: String, type: KSType): Target {

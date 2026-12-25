@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.stream.StreamSupport;
 
 public final class CassandraQueryImpl implements CassandraQuery {
 
@@ -211,7 +212,7 @@ public final class CassandraQueryImpl implements CassandraQuery {
         public NamedQueryBuilder bindIn(String name, Iterable<?> values) {
             Objects.requireNonNull(name);
             Objects.requireNonNull(values);
-            this.params.put(name, new ParameterValue(values(values), true, item -> (statement, index) -> {
+            this.params.put(name, new ParameterValue(StreamSupport.stream(values.spliterator(), false).toList(), true, item -> (statement, index) -> {
                 if (item == null) {
                     statement.setToNull(index);
                 } else {
@@ -227,7 +228,7 @@ public final class CassandraQueryImpl implements CassandraQuery {
             Objects.requireNonNull(name);
             Objects.requireNonNull(values);
             Objects.requireNonNull(mapper);
-            this.params.put(name, new ParameterValue(values(values), true, item -> (statement, index) -> mapper.apply(statement, index, (T) item)));
+            this.params.put(name, new ParameterValue(StreamSupport.stream(values.spliterator(), false).toList(), true, item -> (statement, index) -> mapper.apply(statement, index, (T) item)));
             return this;
         }
 
@@ -368,14 +369,6 @@ public final class CassandraQueryImpl implements CassandraQuery {
         for (var item : values) {
             parameters.add(new Parameter(name, item, value.binder(item)));
         }
-    }
-
-    private static List<Object> values(Iterable<?> values) {
-        var result = new ArrayList<>();
-        for (var value : values) {
-            result.add(value);
-        }
-        return result;
     }
 
     private static Parameter templateParameter(@Nullable Object value, BinderFactory binderFactory) {

@@ -108,7 +108,7 @@ public record QueryWithParameters(String rawQuery, List<QueryParameter> paramete
                 for (var field : entityParameter.entity().columns()) {
                     parseSimpleParameter(sql, i, field.queryParameterName(parameterName)).ifPresent(params::add);
                 }
-                parseEntityDirectParameter(sql, i, parameterName).ifPresent(params::add);
+                parseSimpleParameter(sql, i, parameterName).ifPresent(params::add);
             }
             if (params.size() == size) {
                 throw new ProcessingErrorException("""
@@ -147,16 +147,6 @@ public record QueryWithParameters(String rawQuery, List<QueryParameter> paramete
 
 
     private static Optional<QueryParameter> parseSimpleParameter(String rawSql, int methodParameterNumber, String sqlParameterName) {
-        var result = findSqlParameterIndexes(rawSql, sqlParameterName);
-
-        return (result.isEmpty())
-            ? Optional.empty()
-            : Optional.of(new QueryParameter(sqlParameterName, methodParameterNumber, result, result.stream()
-            .map(QueryParameter.QueryIndex::start)
-            .toList()));
-    }
-
-    private static Optional<QueryParameter> parseEntityDirectParameter(String rawSql, int methodParameterNumber, String sqlParameterName) {
         var result = findSqlParameterIndexes(rawSql, sqlParameterName);
 
         return (result.isEmpty())
@@ -256,12 +246,8 @@ public record QueryWithParameters(String rawQuery, List<QueryParameter> paramete
         var result = new ArrayList<SqlParameter>();
         for (int i = 0; i < sql.length(); i++) {
             var c = sql.charAt(i);
-            if (c == '\'') {
-                i = skipSingleQuoted(sql, i);
-                continue;
-            }
-            if (c == '"') {
-                i = skipDoubleQuoted(sql, i);
+            if (c == '\'' || c == '"') {
+                i = skipQuoted(sql, i, c);
                 continue;
             }
             if (c == '`') {
@@ -319,23 +305,10 @@ public record QueryWithParameters(String rawQuery, List<QueryParameter> paramete
         return result;
     }
 
-    private static int skipSingleQuoted(String sql, int start) {
+    private static int skipQuoted(String sql, int start, char quote) {
         for (int i = start + 1; i < sql.length(); i++) {
-            if (sql.charAt(i) == '\'') {
-                if (i + 1 < sql.length() && sql.charAt(i + 1) == '\'') {
-                    i++;
-                    continue;
-                }
-                return i;
-            }
-        }
-        return sql.length() - 1;
-    }
-
-    private static int skipDoubleQuoted(String sql, int start) {
-        for (int i = start + 1; i < sql.length(); i++) {
-            if (sql.charAt(i) == '"') {
-                if (i + 1 < sql.length() && sql.charAt(i + 1) == '"') {
+            if (sql.charAt(i) == quote) {
+                if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
                     i++;
                     continue;
                 }

@@ -58,19 +58,7 @@ object QueryParameterParser {
             return type
         }
 
-        return findGenericArgument(repositoryType, typeParameter.name.asString()) ?: type
-    }
-
-    private fun findGenericArgument(type: KSType, targetName: String): KSType? {
-        val declaration = type.declaration as? KSClassDeclaration ?: return null
-        val index = declaration.typeParameters.indexOfFirst { it.name.asString() == targetName }
-        if (index >= 0) {
-            return type.arguments.getOrNull(index)?.type?.resolve()
-        }
-
-        return declaration.superTypes
-            .map { it.resolve() }
-            .firstNotNullOfOrNull { findGenericArgument(it, targetName) }
+        return DbUtils.findGenericArgument(repositoryType, typeParameter.name.asString()) ?: type
     }
 
     private fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, parameter: KSValueParameter, type: KSType): QueryParameter {

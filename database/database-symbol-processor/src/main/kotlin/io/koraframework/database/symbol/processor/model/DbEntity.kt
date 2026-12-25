@@ -109,7 +109,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
         for (field in fields) {
             if (field !is EmbeddedEntityField) continue
             if (!field.parent.type.isMarkedNullable) {
-                b.addStatement("val %N = %L", field.parent.property.simpleName.asString(), field.buildInstance())
+                b.addStatement("val %N = %L", field.parent.property.simpleName.asString(), buildInstance(field.type, field.fields.map { it.variableName }))
                 continue
             }
             b.controlFlow("val %N = when ", field.property.simpleName.asString()) {
@@ -124,7 +124,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
                         )
                     }
                 }
-                b.add("else -> %L", field.buildInstance())
+                b.add("else -> %L", buildInstance(field.type, field.fields.map { it.variableName }))
             }
         }
         for (field in fields) {
@@ -143,10 +143,18 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
                         }
                     }
                 }
-                addStatement("%N.add(%L)", collectionName, field.buildElementInstance())
+                addStatement("%N.add(%L)", collectionName, buildInstance(field.elementType, field.fields.map { it.variableName }))
             }
         }
         return b.build()
+    }
+
+    private fun buildInstance(type: KSType, argumentNames: List<String>): CodeBlock {
+        return CodeBlock.builder()
+            .add("%T(", (type.declaration as KSClassDeclaration).toClassName()).indent().add("\n")
+            .add(argumentNames.map { CodeBlock.of("%N", it) }.joinToCode(",\n"))
+            .unindent().add(")\n")
+            .build()
     }
 
     sealed interface EntityField {
@@ -157,20 +165,6 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
 
     class SimpleEntityField(override val property: KSPropertyDeclaration, override val type: KSType, val columnName: String, override val mapping: MappersData) : EntityField
     private class EmbeddedEntityField(val parent: SimpleEntityField, override val property: KSPropertyDeclaration, override val type: KSType, val fields: List<Field>) : EntityField {
-        fun buildInstance(): CodeBlock {
-            val b = CodeBlock.builder()
-            b.add("%T(", type.declaration.let { it as KSClassDeclaration }.toClassName()).indent().add("\n")
-            for (i in fields.indices) {
-                val field = fields[i]
-                if (i > 0) {
-                    b.add(",\n")
-                }
-                b.add("%N", field.variableName)
-            }
-            b.unindent().add(")\n")
-            return b.build()
-        }
-
         data class Field(val parent: SimpleEntityField, val property: KSPropertyDeclaration, val type: KSType, val columnName: String, val mapping: MappersData) {
             val variableName = parent.property.simpleName.asString() + "_" + property.simpleName.asString()
         }
@@ -186,20 +180,6 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
         val elementType: KSType,
         val fields: List<Field>
     ) : EntityField {
-        fun buildElementInstance(): CodeBlock {
-            val b = CodeBlock.builder()
-            b.add("%T(", elementType.declaration.let { it as KSClassDeclaration }.toClassName()).indent().add("\n")
-            for (i in fields.indices) {
-                val field = fields[i]
-                if (i > 0) {
-                    b.add(",\n")
-                }
-                b.add("%N", field.variableName)
-            }
-            b.unindent().add(")\n")
-            return b.build()
-        }
-
         data class Field(val parent: SimpleEntityField, val property: KSPropertyDeclaration, val type: KSType, val columnName: String, val mapping: MappersData) {
             val variableName = parent.property.simpleName.asString() + "_" + property.simpleName.asString()
         }

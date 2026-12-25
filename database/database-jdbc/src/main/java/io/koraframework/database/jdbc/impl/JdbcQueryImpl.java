@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import java.sql.*;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.stream.StreamSupport;
 
 public final class JdbcQueryImpl implements JdbcQuery {
 
@@ -275,7 +276,7 @@ public final class JdbcQueryImpl implements JdbcQuery {
         public NamedQueryBuilder bindIn(String name, Iterable<?> values) {
             Objects.requireNonNull(name);
             Objects.requireNonNull(values);
-            this.params.put(name, new ParameterValue(values(values), true, item -> (statement, index) -> statement.setObject(index, item)));
+            this.params.put(name, new ParameterValue(StreamSupport.stream(values.spliterator(), false).toList(), true, item -> (statement, index) -> statement.setObject(index, item)));
             return this;
         }
 
@@ -283,7 +284,7 @@ public final class JdbcQueryImpl implements JdbcQuery {
         public NamedQueryBuilder bindIn(String name, Iterable<?> values, int sqlType) {
             Objects.requireNonNull(name);
             Objects.requireNonNull(values);
-            this.params.put(name, new ParameterValue(values(values), true, item -> (statement, index) -> {
+            this.params.put(name, new ParameterValue(StreamSupport.stream(values.spliterator(), false).toList(), true, item -> (statement, index) -> {
                 if (item == null) {
                     statement.setNull(index, sqlType);
                 } else {
@@ -298,7 +299,7 @@ public final class JdbcQueryImpl implements JdbcQuery {
             Objects.requireNonNull(name);
             Objects.requireNonNull(values);
             Objects.requireNonNull(sqlType);
-            this.params.put(name, new ParameterValue(values(values), true, item -> (statement, index) -> statement.setObject(index, item, sqlType)));
+            this.params.put(name, new ParameterValue(StreamSupport.stream(values.spliterator(), false).toList(), true, item -> (statement, index) -> statement.setObject(index, item, sqlType)));
             return this;
         }
 
@@ -308,7 +309,7 @@ public final class JdbcQueryImpl implements JdbcQuery {
             Objects.requireNonNull(name);
             Objects.requireNonNull(values);
             Objects.requireNonNull(mapper);
-            this.params.put(name, new ParameterValue(values(values), true, item -> (statement, index) -> mapper.set(statement, index, (T) item)));
+            this.params.put(name, new ParameterValue(StreamSupport.stream(values.spliterator(), false).toList(), true, item -> (statement, index) -> mapper.set(statement, index, (T) item)));
             return this;
         }
 
@@ -669,14 +670,6 @@ public final class JdbcQueryImpl implements JdbcQuery {
         for (var item : values) {
             parameters.add(new Parameter(name, item, value.binder(item)));
         }
-    }
-
-    private static List<Object> values(Iterable<?> values) {
-        var result = new ArrayList<>();
-        for (var value : values) {
-            result.add(value);
-        }
-        return result;
     }
 
     private static Parameter templateParameter(@Nullable Object value, BinderFactory binderFactory) {

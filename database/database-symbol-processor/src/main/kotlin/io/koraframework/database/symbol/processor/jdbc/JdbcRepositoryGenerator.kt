@@ -11,8 +11,8 @@ import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.DbUtils.addMapper
+import io.koraframework.database.symbol.processor.DbUtils.addQueryContext
 import io.koraframework.database.symbol.processor.DbUtils.findQueryMethods
-import io.koraframework.database.symbol.processor.DbUtils.operationName
 import io.koraframework.database.symbol.processor.DbUtils.parseExecutorTag
 import io.koraframework.database.symbol.processor.DbUtils.queryMethodBuilder
 import io.koraframework.database.symbol.processor.DbUtils.resultMapperName
@@ -62,8 +62,6 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
         return typeBuilder.primaryConstructor(constructorBuilder.build()).build()
     }
 
-    private data class QueryReplace(val index: Int, val name: String)
-
     private fun generate(
         typeBuilder: TypeSpec.Builder,
         methodNumber: Int,
@@ -76,34 +74,8 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
     ): FunSpec {
         val batchParam = parameters.firstOrNull { it is QueryParameter.BatchParameter }
         val isGeneratedKeys = method.isAnnotationPresent(DbUtils.idAnnotation)
-        var sql = query.rawQuery
-
-        val replaceParams = query.parameters
-            .flatMap { p -> p.queryIndexes.map { i -> QueryReplace(i.start, p.sqlParameterName) } }
-            .sortedBy { it.index }
-            .toList()
-        var sqlIndexDiff = 0
-        for (parameter in replaceParams) {
-            val queryIndexAdjusted: Int = parameter.index - sqlIndexDiff
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name.length + 1)
-            sqlIndexDiff += parameter.name.length
-        }
-
         val returnTypeName = methodType.returnType?.toTypeName()!!
-        val queryContextFieldName = "_queryContext_$methodNumber"
-        typeBuilder.addProperty(
-            PropertySpec.builder(queryContextFieldName, DbUtils.queryContext, KModifier.PRIVATE)
-                .initializer(
-                    """
-                    %T(
-                      %S,
-                      %S,
-                      %S
-                    )
-                    """.trimIndent(), DbUtils.queryContext, query.rawQuery, sql, method.operationName()
-                )
-                .build()
-        )
+        val queryContextFieldName = typeBuilder.addQueryContext(query, methodNumber, method)
 
         val connection = parameters.firstOrNull { it is QueryParameter.ConnectionParameter }
             ?.let { CodeBlock.of("%L", it.variable) } ?: CodeBlock.of("_jdbcExecutor.currentConnection()")

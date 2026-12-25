@@ -57,41 +57,26 @@ public class CassandraTypesExtension implements KoraExtension {
             return this.generateResultRowMapper(roundEnvironment, dt);
         }
         if (ptn.rawType().equals(CassandraTypes.PARAMETER_COLUMN_MAPPER)) {
-            return this.generateParameterColumnMapper(roundEnvironment, dt);
+            return this.generateColumnMapper(dt, CassandraTypes.PARAMETER_COLUMN_MAPPER);
         }
         if (ptn.rawType().equals(CassandraTypes.RESULT_COLUMN_MAPPER)) {
-            return this.generateRowColumnMapper(roundEnvironment, dt);
+            return this.generateColumnMapper(dt, CassandraTypes.RESULT_COLUMN_MAPPER);
         }
         return null;
     }
 
-    private KoraExtensionDependencyGenerator generateRowColumnMapper(RoundEnvironment roundEnvironment, DeclaredType dt) {
+    @Nullable
+    private KoraExtensionDependencyGenerator generateColumnMapper(DeclaredType dt, ClassName mapper) {
         var entityType = dt.getTypeArguments().get(0);
         var element = (TypeElement) this.types.asElement(entityType);
         if (AnnotationUtils.findAnnotation(element, CassandraTypes.UDT_ANNOTATION) != null) {
-            return KoraExtensionDependencyGenerator.generatedFrom(elements, element, CassandraTypes.RESULT_COLUMN_MAPPER);
+            return KoraExtensionDependencyGenerator.generatedFrom(elements, element, mapper);
         }
         if (element.getQualifiedName().contentEquals("java.util.List")) {
             entityType = ((DeclaredType) entityType).getTypeArguments().get(0);
             element = (TypeElement) this.types.asElement(entityType);
             if (AnnotationUtils.findAnnotation(element, CassandraTypes.UDT_ANNOTATION) != null) {
-                return KoraExtensionDependencyGenerator.generatedFrom(elements, element, "List_CassandraRowColumnMapper");
-            }
-        }
-        return null;
-    }
-
-    private KoraExtensionDependencyGenerator generateParameterColumnMapper(RoundEnvironment roundEnvironment, DeclaredType dt) {
-        var entityType = dt.getTypeArguments().get(0);
-        var element = (TypeElement) this.types.asElement(entityType);
-        if (AnnotationUtils.findAnnotation(element, CassandraTypes.UDT_ANNOTATION) != null) {
-            return KoraExtensionDependencyGenerator.generatedFrom(elements, element, CassandraTypes.PARAMETER_COLUMN_MAPPER);
-        }
-        if (element.getQualifiedName().contentEquals("java.util.List")) {
-            entityType = ((DeclaredType) entityType).getTypeArguments().get(0);
-            element = (TypeElement) this.types.asElement(entityType);
-            if (AnnotationUtils.findAnnotation(element, CassandraTypes.UDT_ANNOTATION) != null) {
-                return KoraExtensionDependencyGenerator.generatedFrom(elements, element, "List_CassandraParameterColumnMapper");
+                return KoraExtensionDependencyGenerator.generatedFrom(elements, element, "List_" + mapper.simpleName());
             }
         }
         return null;

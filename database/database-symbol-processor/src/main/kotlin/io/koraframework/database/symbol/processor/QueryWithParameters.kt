@@ -247,12 +247,8 @@ data class QueryWithParameters(val rawQuery: String, val parameters: List<QueryP
             var i = 0
             while (i < sql.length) {
                 val c = sql[i]
-                if (c == '\'') {
-                    i = skipSingleQuoted(sql, i) + 1
-                    continue
-                }
-                if (c == '"') {
-                    i = skipDoubleQuoted(sql, i) + 1
+                if (c == '\'' || c == '"') {
+                    i = skipQuoted(sql, i, c) + 1
                     continue
                 }
                 if (c == '`') {
@@ -313,26 +309,11 @@ data class QueryWithParameters(val rawQuery: String, val parameters: List<QueryP
             return result
         }
 
-        private fun skipSingleQuoted(sql: String, start: Int): Int {
+        private fun skipQuoted(sql: String, start: Int, quote: Char): Int {
             var i = start + 1
             while (i < sql.length) {
-                if (sql[i] == '\'') {
-                    if (i + 1 < sql.length && sql[i + 1] == '\'') {
-                        i += 2
-                        continue
-                    }
-                    return i
-                }
-                i++
-            }
-            return sql.length - 1
-        }
-
-        private fun skipDoubleQuoted(sql: String, start: Int): Int {
-            var i = start + 1
-            while (i < sql.length) {
-                if (sql[i] == '"') {
-                    if (i + 1 < sql.length && sql[i + 1] == '"') {
+                if (sql[i] == quote) {
+                    if (i + 1 < sql.length && sql[i + 1] == quote) {
                         i += 2
                         continue
                     }
