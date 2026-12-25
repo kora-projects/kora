@@ -1,6 +1,5 @@
-package io.koraframework.kora.app.annotation.processor.exception;
+package io.koraframework.kora.app.annotation.processor.common;
 
-import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.*;
@@ -19,29 +18,6 @@ import java.util.stream.Collectors;
 public final class DependencySourceFormatter {
 
     private DependencySourceFormatter() {}
-
-    public static String requiredAt(ComponentDeclaration declaration, @Nullable Element claimSource) {
-        var executable = findExecutable(claimSource);
-        if (executable == null) {
-            executable = findExecutable(declaration.source());
-        }
-        if (executable == null || !(executable.getEnclosingElement() instanceof TypeElement)) {
-            return declaration.declarationString();
-        }
-        return signature(executable, claimSource);
-    }
-
-    /**
-     * "Required at" section for a dependency claim of the component: its signature and the requested parameter.
-     * Starts with blank line so it can be appended right after the previous section.
-     */
-    public static String requiredAtSection(ComponentDeclaration declaration, @Nullable Element claimSource) {
-        var msg = "\n\nRequired at:\n  " + requiredAt(declaration, claimSource);
-        if (claimSource instanceof VariableElement parameter) {
-            msg += "\n  parameter: " + parameter(parameter);
-        }
-        return msg;
-    }
 
     /**
      * Section describing where the erroneous element is: "Required at" with the parameter for a parameter,
@@ -127,20 +103,6 @@ public final class DependencySourceFormatter {
      */
     public static String type(TypeMirror type) {
         return typeName(type, true);
-    }
-
-    @Nullable
-    private static ExecutableElement findExecutable(@Nullable Element element) {
-        while (element != null) {
-            if (element instanceof ExecutableElement executable) {
-                return executable;
-            }
-            if (element instanceof TypeElement) {
-                return null;
-            }
-            element = element.getEnclosingElement();
-        }
-        return null;
     }
 
     private static String parameterType(VariableElement parameter, boolean canonical) {

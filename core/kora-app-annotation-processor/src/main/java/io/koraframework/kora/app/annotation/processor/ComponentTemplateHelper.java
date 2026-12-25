@@ -1,5 +1,7 @@
 package io.koraframework.kora.app.annotation.processor;
 
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
+
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.*;
 import javax.lang.model.util.Types;

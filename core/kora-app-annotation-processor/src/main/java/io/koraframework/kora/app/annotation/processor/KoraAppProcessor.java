@@ -2,9 +2,10 @@ package io.koraframework.kora.app.annotation.processor;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclaration;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptors;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
@@ -27,8 +28,6 @@ import java.util.stream.Stream;
 @SupportedOptions("koraLogLevel")
 @NullMarked
 public class KoraAppProcessor extends AbstractKoraProcessor {
-
-    public static final int COMPONENTS_PER_HOLDER_CLASS = 500;
 
     private static final Logger logger = LoggerFactory.getLogger(KoraAppProcessor.class);
 

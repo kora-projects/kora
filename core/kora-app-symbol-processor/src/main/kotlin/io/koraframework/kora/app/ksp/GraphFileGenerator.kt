@@ -8,6 +8,7 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kora.app.ksp.component.ComponentDependency
 import io.koraframework.kora.app.ksp.component.DependencyClaim
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ModuleDeclaration
 import io.koraframework.kora.app.ksp.interceptor.ComponentInterceptors
@@ -61,16 +62,16 @@ class GraphFileGenerator(
         var holders = 0
 
         for ((i, component) in components.withIndex()) {
-            val componentNumber = i % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS
+            val componentNumber = i % ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS
             if (componentNumber == 0) {
                 if (currentClass != null) {
                     currentClass.primaryConstructor(currentConstructor!!.build())
                     classBuilder.addType(currentClass.build())
-                    val prevNumber = i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS - 1
+                    val prevNumber = i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS - 1
                     companion.addProperty("holder$prevNumber", graphTypeName.nestedClass("ComponentHolder$prevNumber"))
                 }
                 holders++
-                val className = graphTypeName.nestedClass("ComponentHolder" + i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS)
+                val className = graphTypeName.nestedClass("ComponentHolder" + i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS)
                 currentClass = TypeSpec.classBuilder(className)
                     .generated(KoraAppProcessor::class)
                 currentConstructor = FunSpec.constructorBuilder()
@@ -82,7 +83,7 @@ class GraphFileGenerator(
                         controlFlow("if (!field.name.startsWith(%S))", "component") { addStatement("continue") }
                         addStatement("map[field.name] = (field.genericType as %T).actualTypeArguments[0]", ParameterizedType::class.asClassName())
                     }
-                for (j in 0 until i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS) {
+                for (j in 0 until i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS) {
                     currentConstructor.addParameter("ComponentHolder$j", graphTypeName.nestedClass("ComponentHolder$j"))
                 }
             }
@@ -94,8 +95,8 @@ class GraphFileGenerator(
             currentConstructor!!.addCode(statement).addCode("\n")
         }
         if (components.size > 0) {
-            var lastComponentNumber = components.size / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS
-            if (components.size % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS == 0) {
+            var lastComponentNumber = components.size / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS
+            if (components.size % ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS == 0) {
                 lastComponentNumber--
             }
             currentClass!!.addFunction(currentConstructor!!.build())

@@ -5,12 +5,14 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.component.*;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclarations;
 import io.koraframework.kora.app.annotation.processor.declaration.DeclarationWithIndex;
 import io.koraframework.kora.app.annotation.processor.exception.CircularDependencyException;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.exception.ComponentDeclarationFormatter;
 import io.koraframework.kora.app.annotation.processor.exception.DuplicateDependencyException;
 import io.koraframework.kora.app.annotation.processor.exception.UnresolvedDependencyException;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
@@ -81,21 +83,6 @@ public class GraphBuilder {
         this.resolvedComponents = new ResolvedComponents(from.resolvedComponents);
         this.declarations = new ComponentDeclarations(from.declarations);
         this.conditionByTag = new HashMap<>(from.conditionByTag);
-    }
-
-    public sealed interface ResolutionFrame {
-        record Root(ComponentDeclaration componentDeclaration, int componentDeclarationIdx) implements ResolutionFrame {}
-
-        record Component(ComponentDeclaration declaration, int declarationIdx, List<DependencyClaim> dependenciesToFind, List<ComponentDependency> resolvedDependencies,
-                         int currentDependency) implements ResolutionFrame {
-            public Component(ComponentDeclaration declaration, int declarationIdx, List<DependencyClaim> dependenciesToFind) {
-                this(declaration, declarationIdx, dependenciesToFind, new ArrayList<>(dependenciesToFind.size()), 0);
-            }
-
-            public Component withCurrentDependency(int currentDependency) {
-                return new Component(declaration, declarationIdx, dependenciesToFind, resolvedDependencies, currentDependency);
-            }
-        }
     }
 
 
@@ -307,7 +294,7 @@ public class GraphBuilder {
                             """.formatted(
                                 DependencySourceFormatter.type(dependencyClaim.type()),
                                 e,
-                                DependencySourceFormatter.requiredAtSection(declaration, dependencyClaim.source())
+                                ComponentDeclarationFormatter.requiredAtSection(declaration, dependencyClaim.source())
                             ).stripTrailing(), dependencyClaim.source() == null ? declaration.source() : dependencyClaim.source());
                     }
                     var extensionComponent = switch (extensionResult) {
@@ -336,7 +323,7 @@ public class GraphBuilder {
                 );
             }
 
-            resolvedComponents.add(componentFrame.declarationIdx, declaration, resolvedDependencies);
+            resolvedComponents.add(componentFrame.declarationIdx(), declaration, resolvedDependencies);
         }
         for (var component : resolvedComponents.components()) {
             for (var dependency : component.dependencies()) {
@@ -422,7 +409,7 @@ public class GraphBuilder {
     private List<ResolutionFrame.Component> findInterceptors(ProcessingContext ctx, ResolvedComponents resolvedComponents, Deque<ResolutionFrame> resolutionStack, ComponentDeclaration declaration) {
         return GraphResolutionHelper.findInterceptorDeclarations(ctx, this.declarations.interceptors(), declaration.type())
             .stream()
-            .filter(declarationWithIndex -> resolvedComponents.getByDeclaration(declarationWithIndex) == null && resolutionStack.stream().noneMatch(rf -> rf instanceof ResolutionFrame.Component c && c.declarationIdx == declarationWithIndex.index()))
+            .filter(declarationWithIndex -> resolvedComponents.getByDeclaration(declarationWithIndex) == null && resolutionStack.stream().noneMatch(rf -> rf instanceof ResolutionFrame.Component c && c.declarationIdx() == declarationWithIndex.index()))
             .map(declarationWithIndex -> new ResolutionFrame.Component(declarationWithIndex.declaration(), declarationWithIndex.index(), ComponentDependencyHelper.parseDependencyClaims(ctx, declarationWithIndex.declaration())))
             .toList();
     }

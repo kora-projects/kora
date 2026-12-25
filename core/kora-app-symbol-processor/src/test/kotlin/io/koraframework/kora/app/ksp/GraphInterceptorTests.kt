@@ -9,6 +9,7 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.Nullability
 import io.koraframework.aop.symbol.processor.AopSymbolProcessorProvider
 import io.koraframework.application.graph.internal.NodeImpl
+import io.koraframework.kora.app.ksp.context.ServiceTypesHelper
 import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test

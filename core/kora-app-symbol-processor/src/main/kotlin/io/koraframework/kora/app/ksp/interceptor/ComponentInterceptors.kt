@@ -1,9 +1,9 @@
 package io.koraframework.kora.app.ksp.interceptor
 
 import com.google.devtools.ksp.processing.Resolver
-import io.koraframework.kora.app.ksp.ProcessingContext
-import io.koraframework.kora.app.ksp.ServiceTypesHelper
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
+import io.koraframework.kora.app.ksp.context.ProcessingContext
+import io.koraframework.kora.app.ksp.context.ServiceTypesHelper
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.ksp.common.TagUtils.tagMatches
 

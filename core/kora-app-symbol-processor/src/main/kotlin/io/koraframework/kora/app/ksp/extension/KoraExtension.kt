@@ -8,7 +8,7 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.ksp.common.CommonAopUtils
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClass

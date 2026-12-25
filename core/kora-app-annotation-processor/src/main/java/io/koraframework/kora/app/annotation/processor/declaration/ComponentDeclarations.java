@@ -3,7 +3,7 @@ package io.koraframework.kora.app.annotation.processor.declaration;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
-import io.koraframework.kora.app.annotation.processor.ProcessingContext;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;

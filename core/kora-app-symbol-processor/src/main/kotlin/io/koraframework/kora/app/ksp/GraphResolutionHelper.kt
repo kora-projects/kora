@@ -11,6 +11,7 @@ import io.koraframework.kora.app.ksp.component.DependencyClaim
 import io.koraframework.kora.app.ksp.component.DependencyClaim.DependencyClaimType.*
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
 import io.koraframework.kora.app.ksp.component.ResolvedComponents
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclarations
 import io.koraframework.kora.app.ksp.declaration.DeclarationWithIndex

@@ -1,7 +1,7 @@
-package io.koraframework.kora.app.annotation.processor;
+package io.koraframework.kora.app.annotation.processor.context;
 
 import com.palantir.javapoet.ClassName;
-import io.koraframework.kora.app.annotation.processor.DependencyModuleHintProvider.KoraHint;
+import io.koraframework.kora.app.annotation.processor.context.DependencyModuleHintProvider.KoraHint;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.json.JsonFactoryBuilder;

@@ -2,6 +2,7 @@ package io.koraframework.kora.app.ksp.exception
 
 import com.google.devtools.ksp.processing.Resolver
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.component.DependencyClaim
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.ksp.common.exception.ProcessingError
@@ -26,10 +27,10 @@ class DuplicateDependencyException(
             val msg = StringBuilder()
             msg.append("Multiple components match dependency:\n  ").append(claim.type.toTypeName())
             msg.append(DependencySourceFormatter.tagSuffix(resolver, claim.tag))
-            msg.append(DependencySourceFormatter.requiredAtSection(declaration, claim.source))
+            msg.append(ComponentDeclarationFormatter.requiredAtSection(declaration, claim.source))
             msg.append("\n\nCandidates:")
             for (candidate in foundDeclarations) {
-                msg.append(DependencySourceFormatter.candidate(resolver, candidate))
+                msg.append(ComponentDeclarationFormatter.candidate(resolver, candidate))
             }
             msg.append("\n\nFix:")
             msg.append("\n  - Add different @Tag(...) annotations to candidates and request the needed tag.")

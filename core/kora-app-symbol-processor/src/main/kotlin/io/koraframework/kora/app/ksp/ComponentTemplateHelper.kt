@@ -2,6 +2,7 @@ package io.koraframework.kora.app.ksp
 
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 
 object ComponentTemplateHelper {
     sealed interface TemplateMatch {

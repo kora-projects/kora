@@ -1,4 +1,4 @@
-package io.koraframework.kora.app.ksp
+package io.koraframework.kora.app.ksp.context
 
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getDeclaredFunctions

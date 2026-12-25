@@ -1,4 +1,4 @@
-package io.koraframework.kora.app.annotation.processor;
+package io.koraframework.kora.app.annotation.processor.context;
 
 import io.koraframework.kora.app.annotation.processor.extension.Extensions;
 

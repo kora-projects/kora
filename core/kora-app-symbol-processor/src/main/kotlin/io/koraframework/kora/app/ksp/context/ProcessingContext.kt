@@ -1,4 +1,4 @@
-package io.koraframework.kora.app.ksp
+package io.koraframework.kora.app.ksp.context
 
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger

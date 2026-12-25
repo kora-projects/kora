@@ -4,6 +4,7 @@ import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.ProcessingError;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import org.jspecify.annotations.Nullable;
@@ -45,7 +46,7 @@ public class CircularDependencyException extends ProcessingErrorException {
             msg.append(i == 0 ? "\n  @--- " : "\n  ^--- ").append(cycle.get(i).declarationString());
         }
         msg.append(" [CYCLE]");
-        msg.append(DependencySourceFormatter.requiredAtSection(requester, claim.source()));
+        msg.append(ComponentDeclarationFormatter.requiredAtSection(requester, claim.source()));
         if (note != null) {
             msg.append("\n\nNote:\n  ").append(note);
         }

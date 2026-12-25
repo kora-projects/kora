@@ -1,7 +1,7 @@
-package io.koraframework.kora.app.annotation.processor;
+package io.koraframework.kora.app.annotation.processor.context;
 
 import com.palantir.javapoet.TypeName;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -68,7 +68,7 @@ public class DependencyModuleHintProvider {
         }
     }
 
-    List<Hint> findHints(TypeMirror missingType, @Nullable String missingTag) {
+    public List<Hint> findHints(TypeMirror missingType, @Nullable String missingTag) {
         var typeName = TypeName.get(missingType);
         logger.trace("Checking hints for {}/{}", missingTag, typeName);
         var result = new ArrayList<Hint>();

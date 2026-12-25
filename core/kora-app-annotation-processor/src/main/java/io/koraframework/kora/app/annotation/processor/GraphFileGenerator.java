@@ -7,6 +7,7 @@ import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.kora.app.annotation.processor.component.ComponentDependency;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
 import io.koraframework.kora.app.annotation.processor.component.ResolvedComponent;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclaration;
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptors;
@@ -60,16 +61,16 @@ public class GraphFileGenerator {
         int holders = 0;
         var componentsList = new ArrayList<>(components);
         for (int i = 0; i < componentsList.size(); i++) {
-            var componentNumber = i % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS;
+            var componentNumber = i % ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS;
             if (componentNumber == 0) {
                 if (currentClass != null) {
                     currentClass.addMethod(currentConstructor.build());
                     classBuilder.addType(currentClass.build());
-                    var prevNumber = ((i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS) - 1);
+                    var prevNumber = ((i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS) - 1);
                     classBuilder.addField(graphTypeName.nestedClass("ComponentHolder" + prevNumber), "holder" + prevNumber, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL);
                 }
                 holders++;
-                var className = graphTypeName.nestedClass("ComponentHolder" + i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS);
+                var className = graphTypeName.nestedClass("ComponentHolder" + i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS);
                 currentClass = TypeSpec.classBuilder(className)
                     .addAnnotation(AnnotationUtils.generated(KoraAppProcessor.class))
                     .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL);
@@ -82,7 +83,7 @@ public class GraphFileGenerator {
                     .addStatement("if (!field.getName().startsWith($S)) continue", "component")
                     .addStatement("map.put(field.getName(), (($T) field.getGenericType()).getActualTypeArguments()[0])", ParameterizedType.class)
                     .endControlFlow();
-                for (int j = 0; j < i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS; j++) {
+                for (int j = 0; j < i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS; j++) {
                     currentConstructor.addParameter(graphTypeName.nestedClass("ComponentHolder" + j), "ComponentHolder" + j);
                 }
             }
@@ -106,8 +107,8 @@ public class GraphFileGenerator {
             currentConstructor.addStatement(statement);
         }
         if (components.size() > 0) {
-            var lastComponentNumber = components.size() / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS;
-            if (components.size() % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS == 0) {
+            var lastComponentNumber = components.size() / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS;
+            if (components.size() % ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS == 0) {
                 lastComponentNumber--;
             }
             currentClass.addMethod(currentConstructor.build());

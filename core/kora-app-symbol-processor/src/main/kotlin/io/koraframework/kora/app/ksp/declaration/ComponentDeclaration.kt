@@ -10,8 +10,8 @@ import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.kora.app.ksp.ProcessingContext
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault

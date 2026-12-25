@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-import static io.koraframework.kora.app.annotation.processor.KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS;
-
 public final class ResolvedComponent {
+    public static final int COMPONENTS_PER_HOLDER_CLASS = 500;
+
     private static final ClassName UNCONDITIONALLY = ClassName.get(ResolvedComponents.class);
 
     private int index;

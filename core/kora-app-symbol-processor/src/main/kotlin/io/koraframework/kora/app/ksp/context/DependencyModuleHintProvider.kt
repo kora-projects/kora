@@ -1,8 +1,8 @@
-package io.koraframework.kora.app.ksp
+package io.koraframework.kora.app.ksp.context
 
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSType
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import com.squareup.kotlinpoet.ksp.toTypeName
 import org.slf4j.LoggerFactory
 import tools.jackson.core.JsonParser

@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;

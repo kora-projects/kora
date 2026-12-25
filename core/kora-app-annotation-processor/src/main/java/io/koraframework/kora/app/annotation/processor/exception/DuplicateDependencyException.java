@@ -3,6 +3,7 @@ package io.koraframework.kora.app.annotation.processor.exception;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.ProcessingError;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 
@@ -25,7 +26,7 @@ public class DuplicateDependencyException extends ProcessingErrorException {
         var msg = new StringBuilder();
         msg.append("Multiple components match dependency:\n  ").append(TypeName.get(claim.type()));
         msg.append(DependencySourceFormatter.tagSuffix(elements, claim.tag()));
-        msg.append(DependencySourceFormatter.requiredAtSection(declaration, claim.source()));
+        msg.append(ComponentDeclarationFormatter.requiredAtSection(declaration, claim.source()));
         msg.append("\n\nCandidates:");
         for (var candidate : foundDeclarations) {
             msg.append("\n  - ").append(TypeName.get(candidate.type()))

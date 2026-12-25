@@ -1,41 +1,15 @@
-package io.koraframework.kora.app.ksp.exception
+package io.koraframework.kora.app.ksp.common
 
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
-import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 
 /**
  * Formats dependency sources for error messages: annotations are placed before the type,
  * the requested parameter is printed with canonical names and all other parameters with simple names.
  */
 object DependencySourceFormatter {
-
-    fun candidate(resolver: Resolver, candidate: ComponentDeclaration): String {
-        return "\n  - ${candidate.type.toTypeName()}${tagSuffix(resolver, candidate.tag)} from ${candidate.declarationString()}"
-    }
-
-    fun requiredAt(declaration: ComponentDeclaration, claimSource: KSAnnotated?): String {
-        val function = findFunction(claimSource) ?: findFunction(declaration.source)
-        if (function == null || function.parentDeclaration !is KSClassDeclaration) {
-            return declaration.declarationString()
-        }
-        return signature(function, claimSource)
-    }
-
-    /**
-     * "Required at" section for a dependency claim of the component: its signature and the requested parameter.
-     * Starts with blank line so it can be appended right after the previous section.
-     */
-    fun requiredAtSection(declaration: ComponentDeclaration, claimSource: KSAnnotated?): String {
-        var msg = "\n\nRequired at:\n  " + requiredAt(declaration, claimSource)
-        if (claimSource is KSValueParameter) {
-            msg += "\n  parameter: " + parameter(claimSource)
-        }
-        return msg
-    }
 
     /**
      * Section describing where the erroneous element is: "Required at" with the parameter for a parameter,
@@ -119,20 +93,6 @@ object DependencySourceFormatter {
         } else {
             ownerName + "#" + function.simpleName.asString()
         }
-    }
-
-    private fun findFunction(element: KSNode?): KSFunctionDeclaration? {
-        var e = element
-        while (e != null) {
-            if (e is KSFunctionDeclaration) {
-                return e
-            }
-            if (e is KSClassDeclaration) {
-                return null
-            }
-            e = e.parent
-        }
-        return null
     }
 
     private fun parameterType(parameter: KSValueParameter, canonical: Boolean): String {

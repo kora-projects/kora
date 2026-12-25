@@ -5,9 +5,10 @@ import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.TagUtils;
 import io.koraframework.annotation.processor.common.TypeUtils;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclaration;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ElementKind;

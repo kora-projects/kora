@@ -1,14 +1,16 @@
 package io.koraframework.kora.app.annotation.processor;
 
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.component.ComponentDependency;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
 import io.koraframework.kora.app.annotation.processor.component.ResolvedComponent;
 import io.koraframework.kora.app.annotation.processor.component.ResolvedComponents;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclarations;
 import io.koraframework.kora.app.annotation.processor.declaration.DeclarationWithIndex;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.exception.ComponentDeclarationFormatter;
 
 import javax.lang.model.element.*;
 import javax.lang.model.type.*;
@@ -142,7 +144,7 @@ public final class GraphResolutionHelper {
                 Fix:
                   - Check imports and module dependencies.
                   - Compile again after fixing earlier compiler errors.
-                """.formatted(DependencySourceFormatter.type(dependencyClaim.type()), DependencySourceFormatter.requiredAtSection(forDeclaration, dependencyClaim.source())).stripTrailing(), dependencyClaim.source() == null ? forDeclaration.source() : dependencyClaim.source());
+                """.formatted(DependencySourceFormatter.type(dependencyClaim.type()), ComponentDeclarationFormatter.requiredAtSection(forDeclaration, dependencyClaim.source())).stripTrailing(), dependencyClaim.source() == null ? forDeclaration.source() : dependencyClaim.source());
         }
 
         var claimType = dependencyClaim.claimType();

@@ -9,13 +9,14 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
 import io.koraframework.kora.app.ksp.GraphResolutionHelper.findDependencyDeclarationsFromTemplate
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.component.*
 import io.koraframework.kora.app.ksp.component.DependencyClaim.DependencyClaimType.*
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclarations
 import io.koraframework.kora.app.ksp.declaration.DeclarationWithIndex
 import io.koraframework.kora.app.ksp.exception.CircularDependencyException
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.exception.DuplicateDependencyException
 import io.koraframework.kora.app.ksp.exception.UnresolvedDependencyException
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
@@ -79,17 +80,6 @@ class GraphBuilder {
             stack.push(ResolutionFrame.Root(root.declaration, root.index))
         }
         this.conditionByTag = HashMap()
-    }
-
-    sealed interface ResolutionFrame {
-        data class Root(val declaration: ComponentDeclaration, val declIdx: Int) : ResolutionFrame
-        data class Component(
-            val declaration: ComponentDeclaration,
-            val declIdx: Int,
-            val dependenciesToFind: List<DependencyClaim> = ComponentDependencyHelper.parseDependencyClaim(declaration),
-            val resolvedDependencies: MutableList<ComponentDependency> = ArrayList(dependenciesToFind.size),
-            val currentDependency: Int = 0
-        ) : ResolutionFrame
     }
 
     fun build(): ResolvedGraph {
