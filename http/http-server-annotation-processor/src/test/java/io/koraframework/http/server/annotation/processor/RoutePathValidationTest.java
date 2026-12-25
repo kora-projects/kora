@@ -100,7 +100,7 @@ class RoutePathValidationTest extends AbstractHttpControllerTest {
         Assertions.assertThat(result.isFailed()).isTrue();
         Assertions.assertThat(result.errors())
             .extracting(diagnostic -> diagnostic.getMessage(Locale.US))
-            .anyMatch(message -> message.contains("Use @HttpController without an argument."));
+            .anySatisfy(message -> Assertions.assertThat(message).contains("Fix:", "Use @HttpController without an argument", "@HttpController(\"/api\")"));
     }
 
     private static String source(String controllerAnnotation, String routePath) {

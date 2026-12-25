@@ -128,7 +128,7 @@ class RoutePathValidationTest : AbstractHttpControllerTest() {
         ).assertFailure()
 
         Assertions.assertThat(result.messages)
-            .anyMatch { it.contains("Use @HttpController without an argument.") }
+            .anySatisfy { Assertions.assertThat(it).contains("Fix:", "Use @HttpController without an argument", "@HttpController(\"/api\")") }
     }
 
     private fun source(controllerAnnotation: String, routePath: String): String {

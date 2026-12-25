@@ -59,7 +59,12 @@ class HttpControllerProcessor(
             .firstOrNull { it.name?.asString() == "value" && it.origin != Origin.SYNTHETIC }
             ?.value as String?
         if (prefix == "") {
-            throw ProcessingErrorException("Explicit empty controller prefix is not allowed. Use @HttpController without an argument.", declaration)
+            throw ProcessingErrorException("""
+                Explicit empty controller prefix is not allowed.
+
+                Fix:
+                  Use @HttpController without an argument for routes with no common prefix, or specify the desired path prefix, for example @HttpController("/api").
+                """.trimIndent(), declaration)
         }
         val rootPath = prefix?.trim() ?: ""
         val routes = declaration.getAllFunctions().filter { it.findHttpRoute() != null }
