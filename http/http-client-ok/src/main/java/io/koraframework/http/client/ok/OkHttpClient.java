@@ -12,6 +12,7 @@ import okhttp3.RequestBody;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 
 public class OkHttpClient implements HttpClient {
 
@@ -59,8 +60,7 @@ public class OkHttpClient implements HttpClient {
         if ("timeout".equals(t.getMessage())) {
             return true;
         }
-        return t instanceof java.net.SocketTimeoutException
-            && (t.getMessage() == null || !t.getMessage().toLowerCase(java.util.Locale.ROOT).contains("connect timed out"));
+        return t instanceof SocketTimeoutException && "Read timed out".equals(t.getMessage());
     }
 
     @Nullable
