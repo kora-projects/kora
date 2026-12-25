@@ -32,28 +32,26 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
     private String shaBase64;
     private final String region;
 
-    static long calculateFullBodyLength(long uploadChunkSize, String uploadChunkSizeHex, long size, @Nullable String sha256Base64) {
+    static long calculateFullBodyLength(long uploadChunkSize, String uploadChunkSizeHex, long size) {
         var lastDataChunkSize = size % uploadChunkSize;
         var fullChunks = (long) Math.floor((double) size / uploadChunkSize);
         var fullChunkSize = uploadChunkSizeHex.length() + AWS_CHUNK_SUFFIX_SIZE + uploadChunkSize;
         var lastChunkSize = lastDataChunkSize == 0 ? 0 : lastDataChunkSize + Long.toHexString(lastDataChunkSize).length() + AWS_CHUNK_SUFFIX_SIZE;
-        var trailer = sha256Base64 == null ? SHA256_TRAILER_SIZE : S3RequestSigner.CLRF_BYTES.length;
 
         return fullChunks * fullChunkSize
                + lastChunkSize
-               + trailer
+               + SHA256_TRAILER_SIZE
                + AWS_CHUNK_ZERO_HEADER_SIZE;
     }
 
-    KnownSizeAwsChunkedHttpBody(S3RequestSigner signer, String region, int uploadChunkSize, String contentType, String rqSignature, S3Client.ContentWriter contentWriter, @Nullable String sha256Base64) {
+    KnownSizeAwsChunkedHttpBody(S3RequestSigner signer, String region, int uploadChunkSize, String contentType, String rqSignature, S3Client.ContentWriter contentWriter) {
         this.region = region;
         this.signer = signer;
         this.contentWriter = contentWriter;
         this.date = ZonedDateTime.now(ZoneOffset.UTC);
         this.contentType = contentType;
         this.uploadChunkSize = uploadChunkSize;
-        this.contentLength = calculateFullBodyLength(uploadChunkSize, Integer.toHexString(uploadChunkSize), contentWriter.length(), sha256Base64);
-        this.shaBase64 = sha256Base64;
+        this.contentLength = calculateFullBodyLength(uploadChunkSize, Integer.toHexString(uploadChunkSize), contentWriter.length());
         this.rqSignature = rqSignature;
     }
 
@@ -75,7 +73,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
 
     @Override
     public void write(OutputStream os) throws IOException {
-        try (var wrappedOs = new AwsChunkedOutputStream(os, new byte[uploadChunkSize], this.shaBase64 == null ? DigestUtils.sha256() : null)) {
+        try (var wrappedOs = new AwsChunkedOutputStream(os, new byte[uploadChunkSize])) {
             this.contentWriter.write(wrappedOs);
         }
     }
@@ -86,13 +84,11 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
         private int pos = 0;
         private String previousSignature = rqSignature;
         private boolean completed = false;
-        @Nullable
-        private final MessageDigest sha256;
+        private final MessageDigest sha256 = DigestUtils.sha256();
 
-        private AwsChunkedOutputStream(OutputStream os, byte[] buf, @Nullable MessageDigest sha256) {
+        private AwsChunkedOutputStream(OutputStream os, byte[] buf) {
             this.os = os;
             this.buf = buf;
-            this.sha256 = sha256;
         }
 
         @Override
@@ -111,9 +107,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
                     len -= toWrite;
                     this.pos += toWrite;
                     if (this.pos == this.buf.length) {
-                        if (this.sha256 != null) {
-                            this.sha256.update(this.buf, 0, this.buf.length);
-                        }
+                        this.sha256.update(this.buf, 0, this.buf.length);
                         this.previousSignature = KnownSizeAwsChunkedHttpBody.this.processChunk(this.previousSignature, this.buf, this.pos, this.os);
                         this.pos = 0;
                     }
@@ -130,20 +124,14 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
             if (!this.completed) {
                 this.completed = true;
                 if (this.pos > 0) {
-                    if (KnownSizeAwsChunkedHttpBody.this.shaBase64 == null) {
-                        this.sha256.update(this.buf, 0, this.pos);
-                    }
+                    this.sha256.update(this.buf, 0, this.pos);
                     this.previousSignature = KnownSizeAwsChunkedHttpBody.this.processChunk(this.previousSignature, this.buf, this.pos, this.os);
                     this.pos = 0;
                 }
                 this.previousSignature = KnownSizeAwsChunkedHttpBody.this.processFinalChunk(this.previousSignature, this.os);
 
-                if (this.sha256 != null) {
-                    KnownSizeAwsChunkedHttpBody.this.shaBase64 = Base64.getEncoder().encodeToString(this.sha256.digest());
-                    KnownSizeAwsChunkedHttpBody.this.processTrailer(this.previousSignature, KnownSizeAwsChunkedHttpBody.this.shaBase64, os);
-                } else {
-                    this.os.write("\r\n".getBytes(StandardCharsets.US_ASCII));
-                }
+                KnownSizeAwsChunkedHttpBody.this.shaBase64 = Base64.getEncoder().encodeToString(this.sha256.digest());
+                KnownSizeAwsChunkedHttpBody.this.processTrailer(this.previousSignature, KnownSizeAwsChunkedHttpBody.this.shaBase64, os);
             }
         }
     }

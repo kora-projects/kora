@@ -125,7 +125,7 @@ public final class S3RequestSigner implements S3Credentials {
         return new SignRequestResult(amzDate, authorization, signature);
     }
 
-    private static String getCanonicalizedQueryString(SortedMap<String, String> parameters) {
+    public static String getCanonicalizedQueryString(SortedMap<String, String> parameters) {
         if (parameters == null || parameters.isEmpty()) {
             return "";
         }

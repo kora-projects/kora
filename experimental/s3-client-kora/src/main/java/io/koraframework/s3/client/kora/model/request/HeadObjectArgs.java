@@ -1,6 +1,7 @@
 package io.koraframework.s3.client.kora.model.request;
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import io.koraframework.s3.client.kora.model.Range;
 import org.jspecify.annotations.Nullable;
 
@@ -221,56 +222,7 @@ public class HeadObjectArgs {
     }
 
     public StringBuilder toQueryString() {
-        var sb = new StringBuilder();
-        if (this.partNumber != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("partNumber=").append(this.partNumber);
-        }
-        if (this.responseCacheControl != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-cache-control=").append(this.responseCacheControl);
-        }
-        if (this.responseContentDisposition != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-disposition=").append(this.responseContentDisposition);
-        }
-        if (this.responseContentEncoding != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-encoding=").append(this.responseContentEncoding);
-        }
-        if (this.responseContentLanguage != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-language=").append(this.responseContentLanguage);
-        }
-        if (this.responseContentType != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-type=").append(this.responseContentType);
-        }
-        if (this.responseExpires != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-expires=").append(this.responseExpires);
-        }
-        if (this.versionId != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("versionId").append(this.versionId);
-        }
-        return sb;
+        return new StringBuilder(S3RequestSigner.getCanonicalizedQueryString(this.toQueryMap()));
     }
 
     public SortedMap<String, String> toQueryMap() {

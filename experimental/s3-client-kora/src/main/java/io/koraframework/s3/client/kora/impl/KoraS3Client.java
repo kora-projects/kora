@@ -7,6 +7,7 @@ import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.common.header.HttpHeaders;
+import io.koraframework.http.common.header.MutableHttpHeaders;
 import io.koraframework.s3.client.kora.S3Client;
 import io.koraframework.s3.client.kora.S3ClientConfig;
 import io.koraframework.s3.client.kora.S3Credentials;
@@ -24,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -62,15 +64,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeaders(headers);
                 }
                 var uri = this.uriHelper.uri(bucket, key, queryString);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "HEAD", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "HEAD", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("HEAD", uri, "/{bucket}/{object}", headers, HttpBody.empty(), this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request)) {
@@ -125,15 +119,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeaders(headers);
                 }
                 var uri = this.uriHelper.uri(bucket, key, queryString);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "GET", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "GET", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("GET", uri, "/{bucket}/{object}", headers, HttpBody.empty(), this.config.requestTimeout());
                 try {
@@ -185,15 +171,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeaders(headers);
                 }
                 var uri = this.uriHelper.uri(bucket, key, queryString);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "DELETE", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "DELETE", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("DELETE", uri, "/{bucket}/{key}", headers, HttpBody.empty(), this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request);
@@ -231,16 +209,7 @@ public class KoraS3Client implements S3Client {
                     "content-md5", bodyMd5
                 );
                 var uri = this.uriHelper.uri(bucket, "", "delete=");
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-
-                var signature = signer.processRequest(this.config.region(), "s3", "POST", uri, new TreeMap<>(Map.of("delete", "")), Map.of("content-md5", bodyMd5), payloadSha256);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", payloadSha256);
+                this.signRequest(signer(credentials), "POST", uri, new TreeMap<>(Map.of("delete", "")), Map.of("content-md5", bodyMd5), payloadSha256, headers);
 
                 var request = HttpClientRequest.of("POST", uri, "/{bucket}", headers, HttpBody.of(xml), this.config.requestTimeout());
 
@@ -292,15 +261,7 @@ public class KoraS3Client implements S3Client {
                 }
                 var uri = this.uriHelper.uri(bucket, key, null);
                 var httpBody = HttpBody.of(ByteBuffer.wrap(data, off, len));
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "PUT", uri, S3RequestSigner.EMPTY_QUERY, headersMap, sha256Hex);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", sha256Hex);
+                this.signRequest(signer(credentials), "PUT", uri, S3RequestSigner.EMPTY_QUERY, headersMap, sha256Hex, headers);
                 headers.set("content-md5", md5);
                 headers.set("x-amz-checksum-sha256", sha256Base64);
 
@@ -333,31 +294,16 @@ public class KoraS3Client implements S3Client {
             .call(() -> {
                 var length = contentWriter.length();
                 var payloadSha256Hex = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER";
-                var headersMap = new HashMap<String, String>();
-                headersMap.put("x-amz-trailer", "x-amz-checksum-sha256");
-                headersMap.put("x-amz-decoded-content-length", Long.toString(length));
-                headersMap.put("expect", "100-continue");
-                headersMap.put("content-encoding", "aws-chunked");
+                var headersMap = chunkedUploadHeaders(length);
                 var headers = HttpHeaders.of();
-                headers.set("x-amz-trailer", "x-amz-checksum-sha256");
-                headers.set("x-amz-decoded-content-length", Long.toString(length));
-                headers.set("expect", "100-continue");
-                headers.set("content-encoding", "aws-chunked");
+                headersMap.forEach(headers::set);
                 if (args != null) {
                     args.writeHeadersMap(headersMap);
                     args.writeHeaders(headers);
                 }
                 var uri = this.uriHelper.uri(bucket, key, null);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-
-                var signature = signer.processRequest(this.config.region(), "s3", "PUT", uri, S3RequestSigner.EMPTY_QUERY, headersMap, payloadSha256Hex);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", payloadSha256Hex);
+                var signer = signer(credentials);
+                var signature = this.signRequest(signer, "PUT", uri, S3RequestSigner.EMPTY_QUERY, headersMap, payloadSha256Hex, headers);
 
                 var httpBody = new KnownSizeAwsChunkedHttpBody(
                     signer,
@@ -365,8 +311,7 @@ public class KoraS3Client implements S3Client {
                     (int) this.config.upload().chunkSize().toBytes(),
                     args != null && args.contentType != null ? args.contentType : "application/octet-stream",
                     signature.signature(),
-                    contentWriter,
-                    null
+                    contentWriter
                 );
                 var request = HttpClientRequest.of("PUT", uri, "/{bucket}/{key}", headers, httpBody, this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request);
@@ -459,15 +404,7 @@ public class KoraS3Client implements S3Client {
                     }
 
                     var uri = this.uriHelper.uri(bucket, "", pathBuilder.toString());
-                    var signer = credentials instanceof S3RequestSigner s
-                        ? s
-                        : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-
-                    var signature = signer.processRequest(this.config.region(), "s3", "GET", uri, queryParameters, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-                    headers.set("x-amz-date", signature.amzDate());
-                    headers.set("authorization", signature.authorization());
-                    headers.set("host", uri.getAuthority());
-                    headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                    this.signRequest(signer(credentials), "GET", uri, queryParameters, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                     var request = HttpClientRequest.of("GET", uri, "/{bucket}?list", headers, HttpBody.empty(), this.config.requestTimeout());
 
@@ -532,20 +469,12 @@ public class KoraS3Client implements S3Client {
                     args.writeHeaders(headers);
                 }
                 var uri = this.uriHelper.uri(bucket, key, "uploads=true");
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
                 headersMap.put("x-amz-checksum-algorithm", "SHA256");
                 headersMap.put("x-amz-checksum-type", "COMPOSITE");
                 headers.add("x-amz-checksum-algorithm", "SHA256");
                 headers.add("x-amz-checksum-type", "COMPOSITE");
 
-                var signature = signer.processRequest(this.config.region(), "s3", "POST", uri, new TreeMap<>(Map.of("uploads", "true")), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "POST", uri, new TreeMap<>(Map.of("uploads", "true")), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("POST", uri, "/{bucket}?uploads=true", headers, HttpBody.empty(), this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request);
@@ -577,9 +506,6 @@ public class KoraS3Client implements S3Client {
         Observation.scoped(observation)
             .run(() -> {
                 var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
 
                 var headersMap = new HashMap<String, String>();
                 var headers = HttpHeaders.of();
@@ -587,11 +513,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeadersMap(headersMap);
                     args.writeHeaders(headers);
                 }
-                var signature = signer.processRequest(this.config.region(), "s3", "DELETE", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "DELETE", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("DELETE", uri, "/{bucket}/{key}?uploadId={uploadId}", headers, HttpBody.empty(), this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request);
@@ -636,9 +558,6 @@ public class KoraS3Client implements S3Client {
                 var xml = completeRequest.toXml();
                 var sha256 = DigestUtils.sha256(xml, 0, xml.length).hex();
                 var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
                 var completeSize = Long.toString(parts.stream().mapToLong(UploadedPart::size).sum());
                 var headers = HttpHeaders.of();
                 var headersMap = new HashMap<String, String>();
@@ -648,12 +567,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeadersMap(headersMap);
                 }
 
-                var signature = signer.processRequest(this.config.region(), "s3", "POST", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, sha256);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", sha256);
+                this.signRequest(signer(credentials), "POST", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, sha256, headers);
                 headers.set("x-amz-mp-object-size", completeSize);
 
                 var request = HttpClientRequest.of("POST", uri, "/{bucket}/{key}?uploadId={uploadId}", headers, HttpBody.of("text/xml", xml), this.config.requestTimeout());
@@ -698,15 +612,7 @@ public class KoraS3Client implements S3Client {
                     queryMap.putAll(args.toQueryMap());
                 }
                 var uri = this.uriHelper.uri(bucket, "", query.toString());
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "GET", uri, queryMap, Map.of(), S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "GET", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("GET", uri, "/{bucket}/{object}", headers, HttpBody.empty(), this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request)) {
@@ -769,15 +675,7 @@ public class KoraS3Client implements S3Client {
                 queryParams.put("uploadId", uploadId);
                 var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + uploadId);
                 var httpBody = HttpBody.of(ByteBuffer.wrap(data, off, len));
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "PUT", uri, queryParams, headersMap, sha256Hex);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", sha256Hex);
+                this.signRequest(signer(credentials), "PUT", uri, queryParams, headersMap, sha256Hex, headers);
                 headers.set("content-md5", md5);
                 headers.set("x-amz-checksum-sha256", sha256Base64);
 
@@ -813,16 +711,9 @@ public class KoraS3Client implements S3Client {
             .call(() -> {
                 var len = contentWriter.length();
                 var payloadSha256Hex = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER";
-                var headersMap = new HashMap<String, String>();
-                headersMap.put("x-amz-trailer", "x-amz-checksum-sha256");
-                headersMap.put("x-amz-decoded-content-length", Long.toString(len));
-                headersMap.put("expect", "100-continue");
-                headersMap.put("content-encoding", "aws-chunked");
+                var headersMap = chunkedUploadHeaders(len);
                 var headers = HttpHeaders.of();
-                headers.set("x-amz-trailer", "x-amz-checksum-sha256");
-                headers.set("x-amz-decoded-content-length", Long.toString(len));
-                headers.set("expect", "100-continue");
-                headers.set("content-encoding", "aws-chunked");
+                headersMap.forEach(headers::set);
                 if (args != null) {
                     args.writeHeadersMap(headersMap);
                     args.writeHeaders(headers);
@@ -831,16 +722,8 @@ public class KoraS3Client implements S3Client {
                 queryParams.put("partNumber", Integer.toString(partNumber));
                 queryParams.put("uploadId", uploadId);
                 var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + uploadId);
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-
-                var signature = signer.processRequest(this.config.region(), "s3", "PUT", uri, queryParams, headersMap, payloadSha256Hex);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", payloadSha256Hex);
+                var signer = signer(credentials);
+                var signature = this.signRequest(signer, "PUT", uri, queryParams, headersMap, payloadSha256Hex, headers);
 
                 var httpBody = new KnownSizeAwsChunkedHttpBody(
                     signer,
@@ -848,8 +731,7 @@ public class KoraS3Client implements S3Client {
                     (int) this.config.upload().chunkSize().toBytes(),
                     "application/octet-stream",
                     signature.signature(),
-                    contentWriter,
-                    null
+                    contentWriter
                 );
                 var request = HttpClientRequest.of("PUT", uri, "/{bucket}/{key}?partNumber={partNumber}&uploadId={uploadId}", headers, httpBody, this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request);
@@ -894,15 +776,7 @@ public class KoraS3Client implements S3Client {
                     queryParams.putAll(args.toQueryMap());
                 }
                 var uri = this.uriHelper.uri(bucket, key, query.toString());
-                var signer = credentials instanceof S3RequestSigner s
-                    ? s
-                    : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "GET", uri, queryParams, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
-
-                headers.set("x-amz-date", signature.amzDate());
-                headers.set("authorization", signature.authorization());
-                headers.set("host", uri.getAuthority());
-                headers.set("x-amz-content-sha256", S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                this.signRequest(signer(credentials), "GET", uri, queryParams, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
 
                 var request = HttpClientRequest.of("GET", uri, "/{bucket}/{key}?uploadId={uploadId}", headers, HttpBody.empty(), this.config.requestTimeout());
                 try (var rs = this.httpClient.execute(request);
@@ -943,6 +817,30 @@ public class KoraS3Client implements S3Client {
                     observation.end();
                 }
             });
+    }
+
+    private static Map<String, String> chunkedUploadHeaders(long decodedContentLength) {
+        var headers = new HashMap<String, String>();
+        headers.put("x-amz-trailer", "x-amz-checksum-sha256");
+        headers.put("x-amz-decoded-content-length", Long.toString(decodedContentLength));
+        headers.put("expect", "100-continue");
+        headers.put("content-encoding", "aws-chunked");
+        return headers;
+    }
+
+    private S3RequestSigner.SignRequestResult signRequest(S3RequestSigner signer, String method, URI uri, SortedMap<String, String> queryParameters, Map<String, String> signedHeaders, String payloadSha256Hex, MutableHttpHeaders headers) {
+        var signature = signer.processRequest(this.config.region(), "s3", method, uri, queryParameters, signedHeaders, payloadSha256Hex);
+        headers.set("x-amz-date", signature.amzDate());
+        headers.set("authorization", signature.authorization());
+        headers.set("host", uri.getAuthority());
+        headers.set("x-amz-content-sha256", payloadSha256Hex);
+        return signature;
+    }
+
+    private static S3RequestSigner signer(S3Credentials credentials) {
+        return credentials instanceof S3RequestSigner s
+            ? s
+            : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
     }
 
     static S3ClientException parseS3Exception(HttpClientResponse rs, HttpBodyInput body) {
