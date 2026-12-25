@@ -68,7 +68,7 @@ public final class TypeUtils {
 
         private final Types types;
 
-        public EnrichGenericTypeArgumentVisitor(Types types) {
+        private EnrichGenericTypeArgumentVisitor(Types types) {
             this.types = types;
         }
 

@@ -171,11 +171,7 @@ public final class ZeebeResourceDeployment implements Lifecycle {
 
         private ClasspathResourceUtils() {}
 
-        public static Optional<Resource> findResource(String path) {
-            return findResources(path).stream().findFirst();
-        }
-
-        public static List<Resource> findResources(Collection<String> paths) {
+        private static List<Resource> findResources(Collection<String> paths) {
             return paths.stream()
                 .distinct()
                 .flatMap(p -> findResources(p).stream())
@@ -189,7 +185,7 @@ public final class ZeebeResourceDeployment implements Lifecycle {
          * @param path to start scan from
          * @return list of resources under target package or path
          */
-        public static List<Resource> findResources(String path) {
+        static List<Resource> findResources(String path) {
             if (path == null || path.isBlank()) {
                 return Collections.emptyList();
             }

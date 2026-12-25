@@ -77,12 +77,12 @@ public final class MultipartReaderUtils {
 
         private final List<MultipartFile> parts = new ArrayList<>();
 
-        public MultipartDecoder(String boundary) {
+        private MultipartDecoder(String boundary) {
             this.boundary = boundary.getBytes(StandardCharsets.US_ASCII);
             this.boundaryBuf = new byte[this.boundary.length];
         }
 
-        public void onNext(byte[] buf, int offset, int len) {
+        private void onNext(byte[] buf, int offset, int len) {
             this.ensureWritable(len);
             this.buf.put(buf, offset, len);
             loop:

@@ -4,10 +4,10 @@ import io.koraframework.application.graph.NodeWithMapper;
 
 import java.util.Optional;
 
-public class PromiseOfOneConditionalImpl<N, V> extends BasePromiseOf<V> {
+class PromiseOfOneConditionalImpl<N, V> extends BasePromiseOf<V> {
     private final NodeWithMapper<N, V>[] nodes;
 
-    public PromiseOfOneConditionalImpl(NodeWithMapper<N, V>[] nodes) {
+    PromiseOfOneConditionalImpl(NodeWithMapper<N, V>[] nodes) {
         this.nodes = nodes;
     }
 

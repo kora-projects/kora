@@ -19,12 +19,10 @@ import java.util.function.Supplier;
 
 final class KafkaPublisherTransactionalGenerator {
 
-    private final Types types;
     private final Elements elements;
     private final ProcessingEnvironment processingEnv;
 
     KafkaPublisherTransactionalGenerator(Types types, Elements elements, ProcessingEnvironment processingEnv) {
-        this.types = types;
         this.elements = elements;
         this.processingEnv = processingEnv;
     }

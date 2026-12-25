@@ -19,7 +19,7 @@ record GraphMockkMock(GraphCandidate candidate,
                       boolean relaxed,
                       boolean relaxUnitFun) implements GraphModification {
 
-    public static GraphModification ofAnnotated(GraphCandidate candidate, AnnotatedElement element, String defaultName) {
+    static GraphModification ofAnnotated(GraphCandidate candidate, AnnotatedElement element, String defaultName) {
         var annotation = MockUtils.getAnnotation(element, MockK.class);
 
         if (annotation == null) {

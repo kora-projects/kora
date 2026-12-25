@@ -27,13 +27,11 @@ import java.util.stream.IntStream;
 public class ControllerModuleGenerator {
     private final Types types;
     private final Elements elements;
-    private final RoundEnvironment roundEnv;
     private final RequestHandlerGenerator requestHandlerGenerator;
 
     public ControllerModuleGenerator(Types types, Elements elements, RoundEnvironment roundEnv, RequestHandlerGenerator requestHandlerGenerator) {
         this.types = types;
         this.elements = elements;
-        this.roundEnv = roundEnv;
         this.requestHandlerGenerator = requestHandlerGenerator;
     }
 

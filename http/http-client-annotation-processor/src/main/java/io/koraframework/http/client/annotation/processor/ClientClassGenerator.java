@@ -897,7 +897,7 @@ public class ClientClassGenerator {
             }
         }
 
-        public TypeName futureResponseMapperType(TypeMirror returnType) {
+        private TypeName futureResponseMapperType(TypeMirror returnType) {
             if (this.mapper() != null) {
                 var mapperElement = (TypeElement) this.mapper().asElement();
                 if (mapperElement.getTypeParameters().isEmpty()) {

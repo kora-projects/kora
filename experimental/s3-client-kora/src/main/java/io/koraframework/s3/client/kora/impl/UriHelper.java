@@ -13,7 +13,7 @@ final class UriHelper {
     private final String scheme;
     private final String endpoint;
 
-    public UriHelper(S3ClientConfig config) {
+    UriHelper(S3ClientConfig config) {
         var addressStyle = config.addressStyle();
         if (addressStyle == null) {
             throw new NullPointerException("addressStyle is null");

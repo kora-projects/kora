@@ -27,12 +27,10 @@ import static io.koraframework.kafka.annotation.processor.KafkaClassNames.*;
 
 final class KafkaPublisherGenerator {
 
-    private final Types types;
     private final Elements elements;
     private final ProcessingEnvironment processingEnv;
 
     KafkaPublisherGenerator(Types types, Elements elements, ProcessingEnvironment processingEnv) {
-        this.types = types;
         this.elements = elements;
         this.processingEnv = processingEnv;
     }
@@ -171,7 +169,7 @@ final class KafkaPublisherGenerator {
         return builder.build();
     }
 
-    public void generatePublisherImplementation(TypeElement publisher, List<ExecutableElement> publishMethods, AnnotationMirror publisherAnnotation) throws IOException {
+    void generatePublisherImplementation(TypeElement publisher, List<ExecutableElement> publishMethods, AnnotationMirror publisherAnnotation) throws IOException {
         var packageName = this.elements.getPackageOf(publisher).getQualifiedName().toString();
         var implementationName = NameUtils.generatedType(publisher, "Impl");
         var topicConfigName = NameUtils.generatedType(publisher, "TopicConfig");

@@ -26,14 +26,12 @@ final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.
     private static final String GZIP = "gzip";
 
     private static final class OpenapiFile {
-        private final String fileName;
         private final String filePath;
         private final String contentType;
         private volatile byte[] gzip;
         private volatile byte[] plain;
 
         private OpenapiFile(String fileName, String filePath, String contentType) {
-            this.fileName = fileName;
             this.filePath = filePath;
             this.contentType = contentType;
         }

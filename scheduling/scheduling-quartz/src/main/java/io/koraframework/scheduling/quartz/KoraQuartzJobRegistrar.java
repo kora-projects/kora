@@ -49,12 +49,12 @@ public class KoraQuartzJobRegistrar implements Lifecycle, RefreshListener {
 
         private final Class<?> job;
 
-        public QuartzJobException(Class<?> job, SchedulerException cause) {
+        private QuartzJobException(Class<?> job, SchedulerException cause) {
             super(cause);
             this.job = job;
         }
 
-        public Class<?> getJob() {
+        private Class<?> getJob() {
             return job;
         }
     }

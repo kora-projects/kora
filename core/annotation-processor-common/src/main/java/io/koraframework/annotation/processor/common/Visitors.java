@@ -5,7 +5,6 @@ import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVisitor;
 import javax.lang.model.util.TypeKindVisitor14;
-import javax.lang.model.util.TypeKindVisitor8;
 import java.util.function.Function;
 
 public class Visitors {
@@ -29,13 +28,5 @@ public class Visitors {
                 return function.apply(t);
             }
         };
-    }
-
-
-    private static class AbstractVisitor<R, P> extends TypeKindVisitor8<R, P> {
-        @Override
-        protected R defaultAction(TypeMirror e, P p) {
-            return super.visitUnknown(e, p);
-        }
     }
 }

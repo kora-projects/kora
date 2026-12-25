@@ -13,7 +13,7 @@ import static com.datastax.oss.driver.api.core.config.DefaultDriverOption.*;
 import static com.datastax.oss.driver.api.core.config.DefaultDriverOption.CONNECTION_WARN_INIT_ERROR;
 
 public record CassandraParams(String host, int port, String dc, String keyspace, String username, String password) {
-    public CqlSession getSession() {
+    CqlSession getSession() {
         var configLoader = new DefaultProgrammaticDriverConfigLoaderBuilder();
          configLoader.withDuration(CONNECTION_CONNECT_TIMEOUT, Duration.ofMinutes(1));
          configLoader.withDuration(CONNECTION_INIT_QUERY_TIMEOUT, Duration.ofMinutes(1));
@@ -47,7 +47,7 @@ public record CassandraParams(String host, int port, String dc, String keyspace,
         }
     }
 
-    public CassandraParams witKeyspace(String keyspace) {
+    CassandraParams witKeyspace(String keyspace) {
         return new CassandraParams(
             host, port, dc, keyspace, username, password
         );

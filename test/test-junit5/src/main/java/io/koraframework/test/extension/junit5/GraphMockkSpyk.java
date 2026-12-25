@@ -40,7 +40,7 @@ record GraphMockkSpyk(GraphCandidate candidate,
         return new GraphMockkSpyk(candidate, classToMock, fieldValue, name, annotation.recordPrivateCalls());
     }
 
-    public boolean isSpyGraph() {
+    boolean isSpyGraph() {
         return value == null;
     }
 

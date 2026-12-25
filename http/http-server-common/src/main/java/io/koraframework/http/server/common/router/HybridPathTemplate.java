@@ -166,10 +166,6 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
         return this.delegate.base();
     }
 
-    Set<String> parameterNames() {
-        return this.delegate.parameterNames();
-    }
-
     boolean trailingSlash() {
         return this.trailingSlash;
     }
@@ -177,11 +173,6 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
     @Nullable
     String wildcardPrefix() {
         return this.delegate.wildcardPrefix();
-    }
-
-    @Nullable
-    String wildcardSuffix() {
-        return this.delegate.wildcardSuffix();
     }
 
     int parameterCount() {

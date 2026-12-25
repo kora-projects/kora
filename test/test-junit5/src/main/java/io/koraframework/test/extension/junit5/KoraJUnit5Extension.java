@@ -63,7 +63,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
                               Set<GraphCandidate> parameterComponents,
                               Set<GraphModification> parameterMocks) {
 
-        public Set<GraphCandidate> getComponents() {
+        private Set<GraphCandidate> getComponents() {
             final Set<GraphCandidate> roots = new HashSet<>();
             roots.addAll(classMetadata.annotationComponents);
             roots.addAll(classMetadata.annotationComponentsFromModules);
@@ -73,11 +73,11 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
             return roots;
         }
 
-        public Set<GraphCandidate> getMocks() {
+        private Set<GraphCandidate> getMocks() {
             return getGraphMockCandidates(m -> m instanceof GraphMockitoMock || m instanceof GraphMockkMock);
         }
 
-        public Set<GraphCandidate> getSpy() {
+        private Set<GraphCandidate> getSpy() {
             return getGraphMockCandidates(m -> m instanceof GraphMockitoSpy || m instanceof GraphMockkSpyk);
         }
 
@@ -145,7 +145,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
             @Nullable
             private Properties prevProperties;
 
-            public FileConfig(KoraConfigModification config) {
+            private FileConfig(KoraConfigModification config) {
                 this.config = config;
                 this.systemProperties = config.systemProperties();
             }

@@ -20,7 +20,7 @@ record GraphMockitoMock(GraphCandidate candidate,
                         Mock annotation,
                         GraphMockitoContext mockitoContext) implements GraphModification {
 
-    public static GraphModification ofAnnotated(GraphCandidate candidate,
+    static GraphModification ofAnnotated(GraphCandidate candidate,
                                                 GraphMockitoContext mockitoContext,
                                                 AnnotatedElement element,
                                                 String defaultName) {

@@ -147,7 +147,7 @@ record FallbackMeta(String method, List<String> arguments, TypeMirror reasonType
         return method + "(" + String.join(", ", args) + ")";
     }
 
-    public boolean hasReason() {
+    boolean hasReason() {
         return reasonType != null;
     }
 

@@ -61,7 +61,7 @@ public class JdkHttpClientResponse implements HttpClientResponse {
         private volatile long contentLength = EMPTY_CONTENT_LENGTH;
         private volatile String contentType = EMPTY_CONTENT_TYPE;
 
-        public BodyPublisher(HttpResponse<InputStream> response) {
+        private BodyPublisher(HttpResponse<InputStream> response) {
             this.headers = response.headers();
             var body = response.body();
             // a failed proxy CONNECT (e.g. 407) completes with a null body

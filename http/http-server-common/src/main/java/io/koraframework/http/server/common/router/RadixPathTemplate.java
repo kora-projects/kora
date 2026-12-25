@@ -564,18 +564,9 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         return this.base;
     }
 
-    Set<String> parameterNames() {
-        return this.parameterNames;
-    }
-
     @Nullable
     String wildcardPrefix() {
         return this.wildcardPrefix;
-    }
-
-    @Nullable
-    String wildcardSuffix() {
-        return this.wildcardSuffix;
     }
 
     int parameterCount() {

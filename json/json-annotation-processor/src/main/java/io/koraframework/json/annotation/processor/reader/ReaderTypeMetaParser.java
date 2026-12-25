@@ -20,12 +20,10 @@ import java.util.ArrayList;
 import java.util.Objects;
 
 public class ReaderTypeMetaParser {
-    private final ProcessingEnvironment env;
     private final Elements elements;
     private final KnownType knownTypes;
 
     public ReaderTypeMetaParser(ProcessingEnvironment env, KnownType knownTypes) {
-        this.env = env;
         this.elements = env.getElementUtils();
         this.knownTypes = knownTypes;
     }

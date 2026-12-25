@@ -669,7 +669,7 @@ public final class GraphImpl implements InitializedGraph {
 
 
     private static class TmpValueOf<T> implements ValueOf<T> {
-        public volatile Graph tmpGraph;
+        private volatile Graph tmpGraph;
         private final NodeImpl<? extends T> node;
 
         private TmpValueOf(NodeImpl<? extends T> node, Graph tmpGraph) {

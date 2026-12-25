@@ -17,12 +17,10 @@ public class AopProcessor {
 
     private final List<KoraAspect> aspects;
     private final Types types;
-    private final Elements elements;
 
     public AopProcessor(Types types, Elements elements, List<KoraAspect> aspects) {
         this.aspects = aspects;
         this.types = types;
-        this.elements = elements;
     }
 
     private static class TypeFieldFactory implements KoraAspect.FieldFactory {

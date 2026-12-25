@@ -159,7 +159,7 @@ public class ApplicationGraphDraw {
         final List<NodeImpl<?>> nodes;
         final NodeImpl<T> node;
 
-        public ReplacedGraphFactory(List<NodeImpl<?>> nodes, NodeImpl<T> node) {
+        private ReplacedGraphFactory(List<NodeImpl<?>> nodes, NodeImpl<T> node) {
             this.nodes = nodes;
             this.node = node;
         }

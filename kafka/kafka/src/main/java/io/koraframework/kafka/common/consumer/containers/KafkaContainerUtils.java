@@ -7,14 +7,14 @@ final class KafkaContainerUtils {
 
     private KafkaContainerUtils() {}
 
-    public static class NamedThreadFactory implements ThreadFactory {
+    static class NamedThreadFactory implements ThreadFactory {
 
         private static final String CONSUMER_PREFIX = "kafka-listener-";
 
         private final AtomicInteger threadNumber = new AtomicInteger(1);
         private final String namePrefix;
 
-        public NamedThreadFactory(String prefix) {
+        NamedThreadFactory(String prefix) {
             namePrefix = prefix;
         }
 

@@ -14,7 +14,7 @@ final class ResourceUtils {
     private ResourceUtils() {}
 
     @Nullable
-    public static InputStream getFileAsStream(String path) {
+    static InputStream getFileAsStream(String path) {
         var resourceAsStream = ResourceUtils.class.getResourceAsStream(path);
         if (resourceAsStream != null) {
             return new BufferedInputStream(resourceAsStream);
@@ -27,7 +27,7 @@ final class ResourceUtils {
     }
 
     @Nullable
-    public static String getFileAsString(String path) {
+    static String getFileAsString(String path) {
         var is = ResourceUtils.getFileAsStream(path);
         if (is == null) {
             return null;
@@ -40,7 +40,7 @@ final class ResourceUtils {
         }
     }
 
-    public static String getFileName(String filePath) {
+    static String getFileName(String filePath) {
         int i = filePath.lastIndexOf('/');
         String fileName = (i == -1) ? filePath : filePath.substring(i + 1);
         if (fileName.endsWith(".json")) {

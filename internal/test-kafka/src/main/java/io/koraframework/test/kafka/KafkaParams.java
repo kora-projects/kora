@@ -31,7 +31,7 @@ public record KafkaParams(String bootstrapServers, String topicPrefix, Set<Strin
         withAdmin(1, consumer);
     }
 
-    public void withAdmin(int attempts, Consumer<Admin> consumer) {
+    private void withAdmin(int attempts, Consumer<Admin> consumer) {
         for (int attempt = 1; ; attempt++) {
             // new client per attempt: a client that failed to bootstrap may keep stale connection state
             try (var admin = KafkaAdminClient.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, this.bootstrapServers))) {
@@ -94,7 +94,7 @@ public record KafkaParams(String bootstrapServers, String topicPrefix, Set<Strin
         });
     }
 
-    public KafkaParams withTopicPrefix(String topicPrefix) {
+    KafkaParams withTopicPrefix(String topicPrefix) {
         return new KafkaParams(
             bootstrapServers, topicPrefix, new HashSet<>()
         );

@@ -45,7 +45,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
                + AWS_CHUNK_ZERO_HEADER_SIZE;
     }
 
-    public KnownSizeAwsChunkedHttpBody(S3RequestSigner signer, String region, int uploadChunkSize, String contentType, String rqSignature, S3Client.ContentWriter contentWriter, @Nullable String sha256Base64) {
+    KnownSizeAwsChunkedHttpBody(S3RequestSigner signer, String region, int uploadChunkSize, String contentType, String rqSignature, S3Client.ContentWriter contentWriter, @Nullable String sha256Base64) {
         this.region = region;
         this.signer = signer;
         this.contentWriter = contentWriter;
@@ -223,7 +223,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
         return signature;
     }
 
-    public String sha256() {
+    String sha256() {
         if (this.shaBase64 != null) {
             return this.shaBase64;
         }

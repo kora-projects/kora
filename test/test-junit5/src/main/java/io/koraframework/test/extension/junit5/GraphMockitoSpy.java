@@ -18,14 +18,14 @@ record GraphMockitoSpy(GraphCandidate candidate,
                        @Nullable Object value,
                        GraphMockitoContext mockitoContext) implements GraphModification {
 
-    public static GraphModification ofAnnotated(GraphCandidate candidate,
+    static GraphModification ofAnnotated(GraphCandidate candidate,
                                                 GraphMockitoContext mockitoContext,
                                                 AnnotatedElement element) {
         var classToMock = getClassToMock(candidate);
         return new GraphMockitoSpy(candidate, classToMock, null, mockitoContext);
     }
 
-    public static GraphModification ofField(GraphCandidate candidate,
+    static GraphModification ofField(GraphCandidate candidate,
                                             GraphMockitoContext mockitoContext,
                                             Field field,
                                             Object fieldValue) {
@@ -33,7 +33,7 @@ record GraphMockitoSpy(GraphCandidate candidate,
         return new GraphMockitoSpy(candidate, classToMock, fieldValue, mockitoContext);
     }
 
-    public boolean isSpyGraph() {
+    boolean isSpyGraph() {
         return value == null;
     }
 

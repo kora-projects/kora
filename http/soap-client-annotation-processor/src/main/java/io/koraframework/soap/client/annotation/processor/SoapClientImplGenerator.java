@@ -84,7 +84,7 @@ public class SoapClientImplGenerator {
     }
 
     record ObjectFactory(ClassName className, String fieldName, DeclaredType typeMirror, TypeElement typeElement) {
-        public TypeMirror findWrappedResponseType(ProcessingEnvironment processingEnv, String wrapperClass) {
+        private TypeMirror findWrappedResponseType(ProcessingEnvironment processingEnv, String wrapperClass) {
             var objectFactoryMethods = CommonUtils.findMethods(typeElement, modifiers -> modifiers.contains(Modifier.PUBLIC));
             for (var executableElement : objectFactoryMethods) {
                 if (executableElement.getParameters().isEmpty() && executableElement.getReturnType().toString().equals(wrapperClass)) {
