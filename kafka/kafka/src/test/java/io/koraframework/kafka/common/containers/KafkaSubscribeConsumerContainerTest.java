@@ -25,8 +25,10 @@ import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(KafkaTestContainer.class)
 class KafkaSubscribeConsumerContainerTest {
@@ -40,32 +42,7 @@ class KafkaSubscribeConsumerContainerTest {
 
     @Test
     void test() throws InterruptedException {
-        var p = KafkaTestContainer.getParams();
-
-        var driverProps = new Properties();
-        driverProps.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, params.bootstrapServers());
-        driverProps.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        driverProps.put(CommonClientConfigs.GROUP_ID_CONFIG, UUID.randomUUID().toString());
-        var testTopic = params.createTopic("test-topic", 3);
-        var config = new $KafkaListenerConfig_ConfigValueMapper.KafkaListenerConfig_Impl(
-            driverProps,
-            List.of(testTopic),
-            null,
-            null,
-            Either.right(KafkaListenerConfig.Offset.earliest),
-            Duration.ofMillis(100),
-            Duration.ofMillis(100),
-            Integer.valueOf(1),
-            Duration.ofMillis(10000),
-            Duration.ofMillis(10000),
-            true,
-            null,
-            new $KafkaConsumerTelemetryConfig_ConfigValueMapper.KafkaConsumerTelemetryConfig_Impl(
-                new $KafkaConsumerTelemetryConfig_KafkaConsumerLoggingConfig_ConfigValueMapper.KafkaConsumerLoggingConfig_Defaults(),
-                new $KafkaConsumerTelemetryConfig_KafkaConsumerMetricsConfig_ConfigValueMapper.KafkaConsumerMetricsConfig_Defaults(),
-                new $KafkaConsumerTelemetryConfig_KafkaConsumerTracingConfig_ConfigValueMapper.KafkaConsumerTracingConfig_Defaults()
-            )
-        );
+        var config = config(params.createTopic("test-topic", 3), null);
         var queue = new ArrayBlockingQueue<>(3);
         var container = new KafkaSubscribeConsumerContainer<>("test", "test", config, new StringDeserializer(), new IntegerDeserializer(), (observation, records, consumer, commitAllowed) -> {
             for (var record : records) {
@@ -89,5 +66,83 @@ class KafkaSubscribeConsumerContainerTest {
         } finally {
             container.release();
         }
+    }
+
+    @Test
+    void initTimeoutMessageNamesListenerAndTimeout() {
+        var container = container(config(params.createTopic("test-topic", 1), Duration.ZERO));
+        try {
+            assertThatThrownBy(container::init).hasMessage("KafkaListener 'test' failed to start, due to timeout in 0s");
+        } finally {
+            container.release();
+        }
+    }
+
+    @Test
+    void listenerRecoversAfterHandlerInterruptsItsThread() throws InterruptedException {
+        var config = config(params.createTopic("test-topic", 1), null);
+        var failed = new AtomicBoolean();
+        var values = new ArrayBlockingQueue<Integer>(1);
+        var container = new KafkaSubscribeConsumerContainer<>("test", "test", config, new StringDeserializer(), new IntegerDeserializer(), (observation, records, consumer, commitAllowed) -> {
+            for (var record : records) {
+                if (failed.compareAndSet(false, true)) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("test");
+                }
+                values.offer(record.value());
+            }
+        }, new NoopKafkaConsumerTelemetry(), null);
+        try {
+            container.init();
+            params.send("test-topic", 0, "1", 1);
+            assertThat(values.poll(30, TimeUnit.SECONDS)).isEqualTo(1);
+        } finally {
+            container.release();
+        }
+    }
+
+    @Test
+    void initAndReleaseKeepInterruptStatus() {
+        var container = container(config(params.createTopic("test-topic", 1), Duration.ofMinutes(1)));
+        try {
+            Thread.currentThread().interrupt();
+            container.init();
+            assertThat(Thread.interrupted()).isTrue();
+
+            Thread.currentThread().interrupt();
+        } finally {
+            container.release();
+            assertThat(Thread.interrupted()).isTrue();
+        }
+    }
+
+    private static KafkaSubscribeConsumerContainer<String, Integer> container(KafkaListenerConfig config) {
+        return new KafkaSubscribeConsumerContainer<>("test", "test", config, new StringDeserializer(), new IntegerDeserializer(), (observation, records, consumer, commitAllowed) -> {}, new NoopKafkaConsumerTelemetry(), null);
+    }
+
+    private KafkaListenerConfig config(String topic, Duration initializationFailTimeout) {
+        var driverProps = new Properties();
+        driverProps.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, params.bootstrapServers());
+        driverProps.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        driverProps.put(CommonClientConfigs.GROUP_ID_CONFIG, UUID.randomUUID().toString());
+        return new $KafkaListenerConfig_ConfigValueMapper.KafkaListenerConfig_Impl(
+            driverProps,
+            List.of(topic),
+            null,
+            null,
+            Either.right(KafkaListenerConfig.Offset.earliest),
+            Duration.ofMillis(100),
+            Duration.ofMillis(100),
+            Integer.valueOf(1),
+            Duration.ofMillis(10000),
+            Duration.ofMillis(10000),
+            true,
+            initializationFailTimeout,
+            new $KafkaConsumerTelemetryConfig_ConfigValueMapper.KafkaConsumerTelemetryConfig_Impl(
+                new $KafkaConsumerTelemetryConfig_KafkaConsumerLoggingConfig_ConfigValueMapper.KafkaConsumerLoggingConfig_Defaults(),
+                new $KafkaConsumerTelemetryConfig_KafkaConsumerMetricsConfig_ConfigValueMapper.KafkaConsumerMetricsConfig_Defaults(),
+                new $KafkaConsumerTelemetryConfig_KafkaConsumerTracingConfig_ConfigValueMapper.KafkaConsumerTracingConfig_Defaults()
+            )
+        );
     }
 }
