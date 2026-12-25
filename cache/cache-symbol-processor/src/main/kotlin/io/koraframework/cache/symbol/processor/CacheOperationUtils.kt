@@ -161,6 +161,10 @@ class CacheOperationUtils {
                     )
                 }
 
+                val keyArguments = parameters.joinToString(", ") { parameter ->
+                    if (method.parameters.any { it.name!!.asString() == parameter }) CodeBlock.of("%N", parameter).toString() else parameter
+                }
+
                 var cacheKey: CacheOperation.CacheKey?
                 val cacheKeyMirror = superType.resolve().arguments[0]
                 val cacheKeyDeclaration = cacheKeyMirror.type!!.resolve().declaration as KSClassDeclaration
@@ -173,10 +177,10 @@ class CacheOperationUtils {
                     val fieldMapper = aspectContext.fieldFactory.constructorParam(mapper.mapper!!, tags)
                     cacheKey = CacheOperation.CacheKey(
                         cacheKeyMirror,
-                        CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", "))
+                        CodeBlock.of("%L.map(%L)", fieldMapper, keyArguments)
                     )
                 } else if (parameters.size == 1) {
-                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(parameters[0]))
+                    cacheKey = CacheOperation.CacheKey(cacheKeyMirror, CodeBlock.of(keyArguments))
                 } else if (type == CacheOperation.Type.EVICT_ALL) {
                     cacheKey = null
                 } else {
@@ -190,7 +194,7 @@ class CacheOperationUtils {
                     if (keyConstructor != null) {
                         cacheKey = CacheOperation.CacheKey(
                             cacheKeyMirror,
-                            CodeBlock.of("%T(%L)", cacheKeyMirror.toTypeName(), parameters.joinToString(", "))
+                            CodeBlock.of("%T(%L)", cacheKeyMirror.toTypeName(), keyArguments)
                         )
                     } else {
                         if (parameters.size > 9) {
@@ -211,7 +215,7 @@ class CacheOperationUtils {
                         val fieldMapper = aspectContext.fieldFactory.constructorParam(mapperType, listOf())
                         cacheKey = CacheOperation.CacheKey(
                             cacheKeyMirror,
-                            CodeBlock.of("%L.map(%L)", fieldMapper, parameters.joinToString(", "))
+                            CodeBlock.of("%L.map(%L)", fieldMapper, keyArguments)
                         )
                     }
                 }

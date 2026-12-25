@@ -180,7 +180,7 @@ class AopProcessor(private val aspects: List<KoraAspect>, private val resolver: 
             aspectsToApply.addAll(methodLevelAspects)
             aspectsToApply.addAll(methodParameterLevelAspects)
 
-            var superCall = "super." + function.simpleName.asString()
+            var superCall = CodeBlock.of("super.%N", function.simpleName.asString()).toString()
             val isDeprecated = function.annotations.any { it.shortName.asString() == "Deprecated" }
             val overridenMethod = FunSpec.builder(function.simpleName.asString())
                 .addModifiers(KModifier.OVERRIDE)
@@ -214,7 +214,7 @@ class AopProcessor(private val aspects: List<KoraAspect>, private val resolver: 
                     }
                 }
 
-                superCall = methodName
+                superCall = CodeBlock.of("%N", methodName).toString()
                 val f = FunSpec.builder(methodName)
                     .addModifiers(KModifier.PRIVATE)
                     .addCode(methodBody.codeBlock)
@@ -255,7 +255,7 @@ class AopProcessor(private val aspects: List<KoraAspect>, private val resolver: 
                         b.add(", ")
                     }
                     val parameter = function.parameters[i]
-                    b.add("%L", parameter)
+                    b.add("%N", parameter.name!!.asString())
                 }
                 b.add(")\n")
                 overridenMethod.addCode(b.build())
@@ -276,7 +276,7 @@ class AopProcessor(private val aspects: List<KoraAspect>, private val resolver: 
         val constructorBuilder = FunSpec.constructorBuilder()
         for (i in constructor.parameters.indices) {
             val parameter = constructor.parameters[i]
-            typeBuilder.addSuperclassConstructorParameter("%L", parameter.name!!.asString())
+            typeBuilder.addSuperclassConstructorParameter("%N", parameter.name!!.asString())
             val parameterSpec = ParameterSpec.builder(parameter.name!!.asString(), parameter.type.resolve().toTypeName())
 
             parameter.parseTag()?.let { tags ->

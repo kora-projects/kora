@@ -53,6 +53,26 @@ class RateLimitTests : ResilientAopSymbolTestSupport() {
         assertThrows<RateLimitExceededException> { call(service, "call") }
     }
 
+    @Test
+    fun keywordParameterNames() {
+        val service = compileRateLimitTarget("""
+            @RateLimited(TestRateLimiter::class)
+            open fun call(`in`: String, `object`: String): String = `in` + `object`
+        """)
+
+        assertEquals("ab", call(service, "call", "a", "b"))
+    }
+
+    @Test
+    fun keywordFunctionName() {
+        val service = compileRateLimitTarget("""
+            @RateLimited(TestRateLimiter::class)
+            open fun `in`(): String = "OK"
+        """)
+
+        assertEquals("OK", call(service, "in"))
+    }
+
     private fun compileRateLimitTarget(method: String): Any {
         return compileApp("""
             custom1 {

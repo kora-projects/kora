@@ -255,6 +255,56 @@ class AopAnnotationProcessorTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
+    fun keywordParameterNames() {
+        compile0(listOf(AopSymbolProcessorProvider()), """
+            open class AopTarget(private val `object`: String) {
+                @io.koraframework.aop.ksp.TestAnnotation1("test")
+                open fun test(`in`: String): String = `object` + `in`
+            }
+
+            """.trimIndent())
+        compileResult.assertSuccess()
+
+        val testObject = TestObject(loadClass("AopTarget").kotlin, new("\$AopTarget__AopProxy", "a", mock<TestMethodCallListener>()))
+
+        assertThat(testObject.invoke<String>("test", "b")).isEqualTo("ab")
+    }
+
+    @Test
+    fun keywordFunctionName() {
+        compile0(listOf(AopSymbolProcessorProvider()), """
+            open class AopTarget {
+                @io.koraframework.aop.ksp.TestAnnotation1("test")
+                @io.koraframework.aop.ksp.TestAnnotation2("test")
+                open fun `in`(value: String): String = value
+            }
+
+            """.trimIndent())
+        compileResult.assertSuccess()
+
+        val testObject = TestObject(loadClass("AopTarget").kotlin, new("\$AopTarget__AopProxy", mock<TestMethodCallListener>()))
+
+        assertThat(testObject.invoke<String>("in", "a")).isEqualTo("a")
+    }
+
+    @Test
+    fun functionNameWithSpaces() {
+        compile0(listOf(AopSymbolProcessorProvider()), """
+            open class AopTarget {
+                @io.koraframework.aop.ksp.TestAnnotation1("test")
+                @io.koraframework.aop.ksp.TestAnnotation2("test")
+                open fun `my call`(value: String): String = value
+            }
+
+            """.trimIndent())
+        compileResult.assertSuccess()
+
+        val testObject = TestObject(loadClass("AopTarget").kotlin, new("\$AopTarget__AopProxy", mock<TestMethodCallListener>()))
+
+        assertThat(testObject.invoke<String>("my call", "a")).isEqualTo("a")
+    }
+
+    @Test
     fun interfacesAreNotBeingProcessedByAopProcessor() {
         compile0(listOf(AopSymbolProcessorProvider()), """
             interface AopTarget {
