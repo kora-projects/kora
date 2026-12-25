@@ -68,6 +68,31 @@ class StripedApproxKoraCircuitBreakerTests extends Assertions {
     }
 
     @Test
+    void snapshotCountersStayIndependentWhenOutcomesAreMixedAndEvicted() {
+        var circuitBreaker = new StripedApproxKoraCircuitBreaker(
+            "default",
+            stripedConfig(1, 4, 4, 100, 1),
+            throwable -> throwable instanceof IllegalStateException,
+            NoopCircuitBreakerTelemetry.INSTANCE
+        );
+
+        circuitBreaker.releaseOnSuccess();
+        circuitBreaker.releaseOnError(new IllegalStateException());
+        circuitBreaker.releaseOnError(new IllegalStateException());
+        circuitBreaker.releaseOnError(new IllegalArgumentException());
+        assertEquals(new StripedApproxKoraCircuitBreaker.Snapshot(3, 2, 1), circuitBreaker.snapshot());
+
+        circuitBreaker.releaseOnError(new IllegalArgumentException());
+        circuitBreaker.releaseOnError(new IllegalArgumentException());
+        assertEquals(new StripedApproxKoraCircuitBreaker.Snapshot(1, 1, 3), circuitBreaker.snapshot());
+
+        for (int i = 0; i < 4; i++) {
+            circuitBreaker.releaseOnSuccess();
+        }
+        assertEquals(new StripedApproxKoraCircuitBreaker.Snapshot(4, 0, 0), circuitBreaker.snapshot());
+    }
+
+    @Test
     void switchFromClosedToOpen() {
         var circuitBreaker = stripedCircuitBreaker(stripedConfig(1, 10, 8, 30, 3));
 

@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 public class KoraCircuitBreaker implements CircuitBreaker {
 
-    private final CircuitBreaker delegate;
+    private final AbstractKoraCircuitBreaker delegate;
 
     public KoraCircuitBreaker(String name,
                               CircuitBreakerConfig config,
@@ -60,13 +60,7 @@ public class KoraCircuitBreaker implements CircuitBreaker {
     }
 
     State getState() {
-        return switch (this.delegate) {
-            case FixedWindowKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            case StripedApproxKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            case RingBufferKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            case TimeBasedKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            default -> throw new IllegalStateException("Unknown CircuitBreaker implementation: " + this.delegate.getClass());
-        };
+        return this.delegate.getState();
     }
 
     CircuitBreaker delegate() {
