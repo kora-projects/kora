@@ -576,7 +576,8 @@ public class KoraS3Client implements S3Client {
         observation.observeKey(key);
         Observation.scoped(observation)
             .run(() -> {
-                var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
+                var encodedUploadId = S3RequestSigner.uriEncode(uploadId);
+                var uri = this.uriHelper.uri(bucket, key, "uploadId=" + encodedUploadId);
                 var signer = credentials instanceof S3RequestSigner s
                     ? s
                     : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
@@ -587,7 +588,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeadersMap(headersMap);
                     args.writeHeaders(headers);
                 }
-                var signature = signer.processRequest(this.config.region(), "s3", "DELETE", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                var signature = signer.processRequest(this.config.region(), "s3", "DELETE", uri, new TreeMap<>(Map.of("uploadId", encodedUploadId)), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
                 headers.set("x-amz-date", signature.amzDate());
                 headers.set("authorization", signature.authorization());
                 headers.set("host", uri.getAuthority());
@@ -635,7 +636,8 @@ public class KoraS3Client implements S3Client {
                 var completeRequest = new CompleteMultipartUploadRequest(rqParts);
                 var xml = completeRequest.toXml();
                 var sha256 = DigestUtils.sha256(xml, 0, xml.length).hex();
-                var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
+                var encodedUploadId = S3RequestSigner.uriEncode(uploadId);
+                var uri = this.uriHelper.uri(bucket, key, "uploadId=" + encodedUploadId);
                 var signer = credentials instanceof S3RequestSigner s
                     ? s
                     : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
@@ -648,7 +650,7 @@ public class KoraS3Client implements S3Client {
                     args.writeHeadersMap(headersMap);
                 }
 
-                var signature = signer.processRequest(this.config.region(), "s3", "POST", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, sha256);
+                var signature = signer.processRequest(this.config.region(), "s3", "POST", uri, new TreeMap<>(Map.of("uploadId", encodedUploadId)), headersMap, sha256);
 
                 headers.set("x-amz-date", signature.amzDate());
                 headers.set("authorization", signature.authorization());
@@ -764,10 +766,11 @@ public class KoraS3Client implements S3Client {
                     args.writeHeadersMap(headersMap);
                     args.writeHeaders(headers);
                 }
+                var encodedUploadId = S3RequestSigner.uriEncode(uploadId);
                 var queryParams = new TreeMap<String, String>();
                 queryParams.put("partNumber", Integer.toString(partNumber));
-                queryParams.put("uploadId", uploadId);
-                var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + uploadId);
+                queryParams.put("uploadId", encodedUploadId);
+                var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + encodedUploadId);
                 var httpBody = HttpBody.of(ByteBuffer.wrap(data, off, len));
                 var signer = credentials instanceof S3RequestSigner s
                     ? s
@@ -827,10 +830,11 @@ public class KoraS3Client implements S3Client {
                     args.writeHeadersMap(headersMap);
                     args.writeHeaders(headers);
                 }
+                var encodedUploadId = S3RequestSigner.uriEncode(uploadId);
                 var queryParams = new TreeMap<String, String>();
                 queryParams.put("partNumber", Integer.toString(partNumber));
-                queryParams.put("uploadId", uploadId);
-                var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + uploadId);
+                queryParams.put("uploadId", encodedUploadId);
+                var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + encodedUploadId);
                 var signer = credentials instanceof S3RequestSigner s
                     ? s
                     : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
@@ -883,9 +887,10 @@ public class KoraS3Client implements S3Client {
             .call(() -> {
                 var headers = HttpHeaders.of();
                 var headersMap = new HashMap<String, String>();
+                var encodedUploadId = S3RequestSigner.uriEncode(uploadId);
                 var queryParams = new TreeMap<String, String>();
-                queryParams.put("uploadId", uploadId);
-                var query = new StringBuilder("uploadId=").append(uploadId);
+                queryParams.put("uploadId", encodedUploadId);
+                var query = new StringBuilder("uploadId=").append(encodedUploadId);
                 if (args != null) {
                     args.writeHeaders(headers);
                     args.writeHeadersMap(headersMap);
