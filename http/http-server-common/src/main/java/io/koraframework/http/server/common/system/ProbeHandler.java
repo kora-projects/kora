@@ -92,7 +92,10 @@ public abstract class ProbeHandler<Probe, ProbeFailure> implements HttpServerReq
 
             try {
                 return resultFuture.get(30, TimeUnit.SECONDS);
-            } catch (InterruptedException | TimeoutException e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return HttpServerResponse.of(408, HttpBody.plaintext("Probe failed: timeout"));
+            } catch (TimeoutException e) {
                 return HttpServerResponse.of(408, HttpBody.plaintext("Probe failed: timeout"));
             } catch (ExecutionException e) {
                 return HttpServerResponse.of(500, HttpBody.plaintext(Objects.requireNonNullElse(e.getMessage(), "")));

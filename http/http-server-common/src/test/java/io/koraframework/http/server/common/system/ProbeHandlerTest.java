@@ -53,6 +53,24 @@ class ProbeHandlerTest {
     }
 
     @Test
+    void interruptedProbeWaitRespondsWithTimeoutAndKeepsInterruptStatus() throws Exception {
+        ReadinessProbe hanging = () -> {
+            new CountDownLatch(1).await();
+            return null;
+        };
+        PromiseOf<ReadinessProbe> probe = () -> Optional.of(hanging);
+        var handler = new ReadinessHandler($SystemHttpServerConfig_ConfigValueMapper.DEFAULTS, All.of(probe));
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThat(handler.handle(null).code()).isEqualTo(408);
+            assertThat(Thread.interrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void livenessRespondsNotReadyWithoutWaitingForHangingProbe() throws Exception {
         var interrupted = new CountDownLatch(1);
         LivenessProbe hanging = () -> {

@@ -86,6 +86,7 @@ public class UndertowHttpServer implements HttpServer, ReadinessProbe {
         final long started = TimeUtils.started();
         this.gracefulShutdown.shutdown();
         final Duration shutdownAwait = this.httpServerConfig.get().shutdownWait();
+        var interrupted = false;
         try {
             logger.debug("HTTP Server {} (Undertow) awaiting graceful shutdown...", this.name);
             if (!this.gracefulShutdown.awaitShutdown(shutdownAwait.toMillis())) {
@@ -93,11 +94,15 @@ public class UndertowHttpServer implements HttpServer, ReadinessProbe {
             }
         } catch (InterruptedException e) {
             logger.warn("HTTP Server {} (Undertow) failed completing graceful shutdown in {}", this.name, shutdownAwait, e);
+            interrupted = true;
         }
 
         if (this.undertow != null) {
             this.undertow.stop();
             this.undertow = null;
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
         logger.info("HTTP Server {} (Undertow) stopped in {}", name, TimeUtils.tookForLogging(started));
     }

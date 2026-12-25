@@ -912,6 +912,30 @@ public abstract class HttpServerTestKit {
     }
 
     @Test
+    void releaseKeepsInterruptStatusWhenGracefulShutdownIsInterrupted() throws Exception {
+        var received = new CountDownLatch(1);
+        var respond = new CountDownLatch(1);
+        this.startServer(handler(GET, "/", (_) -> {
+            received.countDown();
+            respond.await();
+            return HttpServerResponse.of(200);
+        }));
+
+        try (var raw = new RawHttpClient(port())) {
+            raw.send(RawHttpClient.request("GET", "/"));
+            assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+
+            Thread.currentThread().interrupt();
+            this.httpServer.release();
+            this.httpServer = null;
+            assertThat(Thread.interrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+            respond.countDown();
+        }
+    }
+
+    @Test
     void serverWithBigResponse() throws IOException {
         var data = new byte[10 * 1024 * 1024];
         ThreadLocalRandom.current().nextBytes(data);
