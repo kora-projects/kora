@@ -79,17 +79,25 @@ final class UndertowCamundaHttpServer implements Lifecycle, ReadinessProbe {
             final long started = TimeUtils.started();
             this.gracefulShutdown.shutdown();
             final Duration shutdownAwait = this.config.get().shutdownWait();
+            boolean interrupted = false;
             try {
                 logger.debug("Camunda HTTP Server (Undertow) awaiting graceful shutdown...");
                 if (!this.gracefulShutdown.awaitShutdown(shutdownAwait.toMillis())) {
                     logger.warn("Camunda HTTP Server (Undertow) failed completing graceful shutdown in {}", shutdownAwait);
                 }
             } catch (InterruptedException e) {
+                interrupted = true;
                 logger.warn("Camunda HTTP Server (Undertow) failed completing graceful shutdown in {}", shutdownAwait, e);
             }
 
-            this.undertow.stop();
-            this.undertow = null;
+            try {
+                this.undertow.stop();
+                this.undertow = null;
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             logger.info("Camunda HTTP Server (Undertow) stopped in {}", TimeUtils.tookForLogging(started));
         }
     }
