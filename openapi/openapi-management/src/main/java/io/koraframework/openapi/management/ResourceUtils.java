@@ -4,17 +4,19 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.GZIPOutputStream;
 
 @NullMarked
-final class ResourceUtils {
+public final class ResourceUtils {
 
     private ResourceUtils() {}
 
     @Nullable
-    static InputStream getFileAsStream(String path) {
+    public static InputStream getFileAsStream(String path) {
         var resourceAsStream = ResourceUtils.class.getResourceAsStream(path);
         if (resourceAsStream != null) {
             return new BufferedInputStream(resourceAsStream);
@@ -40,7 +42,7 @@ final class ResourceUtils {
         }
     }
 
-    static String getFileName(String filePath) {
+    public static String getFileName(String filePath) {
         int i = filePath.lastIndexOf('/');
         String fileName = (i == -1) ? filePath : filePath.substring(i + 1);
         if (fileName.endsWith(".json")) {
@@ -52,5 +54,17 @@ final class ResourceUtils {
         }
 
         return fileName;
+    }
+
+    public static byte[] gzip(byte[] content) {
+        try {
+            var out = new ByteArrayOutputStream(content.length);
+            try (var gzip = new GZIPOutputStream(out)) {
+                gzip.write(content);
+            }
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Can't gzip OpenAPI resource", e);
+        }
     }
 }

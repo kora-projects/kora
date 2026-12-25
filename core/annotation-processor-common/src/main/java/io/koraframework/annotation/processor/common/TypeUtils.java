@@ -9,8 +9,24 @@ import javax.lang.model.type.*;
 import javax.lang.model.util.SimpleTypeVisitor14;
 import javax.lang.model.util.Types;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 public final class TypeUtils {
+
+    public static Set<TypeElement> collectInterfaces(Types types, TypeElement typeElement) {
+        var result = new LinkedHashSet<TypeElement>();
+        collectInterfaces(types, result, typeElement);
+        return result;
+    }
+
+    private static void collectInterfaces(Types types, Set<TypeElement> collected, TypeElement typeElement) {
+        if (collected.add(typeElement)) {
+            for (var directInterface : typeElement.getInterfaces()) {
+                collectInterfaces(types, collected, (TypeElement) types.asElement(directInterface));
+            }
+        }
+    }
 
     @Nullable
     public static DeclaredType findSupertype(@Nullable DeclaredType type,

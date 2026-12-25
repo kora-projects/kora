@@ -15,7 +15,6 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -72,14 +71,9 @@ public class DbUtils {
     }
 
     static Set<TypeElement> collectInterfaces(Types types, TypeElement typeElement) {
-        var result = new HashSet<TypeElement>();
-        collectInterfaces(types, result, typeElement);
-        return result;
-    }
-
-    private static void collectInterfaces(Types types, Set<TypeElement> collectedElements, TypeElement typeElement) {
-        if (collectedElements.add(typeElement)) {
-            if (typeElement.asType().getKind() == TypeKind.ERROR) {
+        var result = TypeUtils.collectInterfaces(types, typeElement);
+        for (var type : result) {
+            if (type.asType().getKind() == TypeKind.ERROR) {
                 throw new ProcessingErrorException("""
                     Repository type can't be processed:
                       %s
@@ -92,13 +86,10 @@ public class DbUtils {
 
                     Fix:
                       Make sure all repository parent interfaces are available and compile successfully before database annotation processing runs.
-                    """.formatted(typeElement), typeElement);
-            }
-            for (var directlyImplementedInterface : typeElement.getInterfaces()) {
-                var interfaceElement = (TypeElement) types.asElement(directlyImplementedInterface);
-                collectInterfaces(types, collectedElements, interfaceElement);
+                    """.formatted(type), type);
             }
         }
+        return result;
     }
 
     public static String operationName(ExecutableElement method) {

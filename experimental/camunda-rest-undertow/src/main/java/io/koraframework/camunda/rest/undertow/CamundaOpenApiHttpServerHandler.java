@@ -7,16 +7,14 @@ import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.request.HttpServerRequestHandler;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
+import io.koraframework.openapi.management.ResourceUtils;
 
-import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.zip.GZIPOutputStream;
 
 final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.HandlerFunction {
 
@@ -31,7 +29,7 @@ final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.
         private volatile byte[] gzip;
         private volatile byte[] plain;
 
-        private OpenapiFile(String fileName, String filePath, String contentType) {
+        private OpenapiFile(String filePath, String contentType) {
             this.filePath = filePath;
             this.contentType = contentType;
         }
@@ -50,8 +48,8 @@ final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.
             var contentType = filePath.endsWith(".json")
                 ? "text/json; charset=utf-8"
                 : "text/x-yaml; charset=utf-8";
-            var fileName = getFileName(filePath);
-            this.openapiFiles.put(fileName, new OpenapiFile(fileName, filePath, contentType));
+            var fileName = ResourceUtils.getFileName(filePath);
+            this.openapiFiles.put(fileName, new OpenapiFile(filePath, contentType));
         }
     }
 
@@ -106,7 +104,7 @@ final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.
             synchronized (openapiFile) {
                 result = openapiFile.gzip;
                 if (result == null) {
-                    result = gzip(loadOpenapi(openapiFile.filePath));
+                    result = ResourceUtils.gzip(loadOpenapi(openapiFile.filePath));
                     openapiFile.gzip = result;
                 }
             }
@@ -115,7 +113,7 @@ final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.
     }
 
     private byte[] loadOpenapi(String filePath) {
-        try (var openapiAsStream = getFileAsStream(filePath)) {
+        try (var openapiAsStream = ResourceUtils.getFileAsStream(filePath)) {
             if (openapiAsStream == null) {
                 throw HttpServerResponseException.of(404, "OpenAPI file not found while reading: " + filePath);
             }
@@ -165,43 +163,5 @@ final class CamundaOpenApiHttpServerHandler implements HttpServerRequestHandler.
             return true;
         }
         return false;
-    }
-
-    private static byte[] gzip(byte[] content) {
-        try {
-            var out = new ByteArrayOutputStream(content.length);
-            try (var gzip = new GZIPOutputStream(out)) {
-                gzip.write(content);
-            }
-            return out.toByteArray();
-        } catch (IOException e) {
-            throw new IllegalStateException("Can't gzip OpenAPI file", e);
-        }
-    }
-
-    private static BufferedInputStream getFileAsStream(String path) {
-        var resourceAsStream = CamundaOpenApiHttpServerHandler.class.getResourceAsStream(path);
-        if (resourceAsStream != null) {
-            return new BufferedInputStream(resourceAsStream);
-        }
-        var resourceWithSlashStream = CamundaOpenApiHttpServerHandler.class.getResourceAsStream("/" + path);
-        if (resourceWithSlashStream != null) {
-            return new BufferedInputStream(resourceWithSlashStream);
-        }
-        return null;
-    }
-
-    private static String getFileName(String filePath) {
-        int i = filePath.lastIndexOf('/');
-        String fileName = (i == -1) ? filePath : filePath.substring(i + 1);
-        if (fileName.endsWith(".json")) {
-            fileName = fileName.substring(0, fileName.length() - 5);
-        } else if (fileName.endsWith(".yml")) {
-            fileName = fileName.substring(0, fileName.length() - 4);
-        } else if (fileName.endsWith(".yaml")) {
-            fileName = fileName.substring(0, fileName.length() - 5);
-        }
-
-        return fileName;
     }
 }

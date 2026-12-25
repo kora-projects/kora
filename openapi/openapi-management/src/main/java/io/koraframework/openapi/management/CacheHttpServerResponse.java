@@ -5,11 +5,8 @@ import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.Locale;
 import java.util.function.Supplier;
-import java.util.zip.GZIPOutputStream;
 
 final class CacheHttpServerResponse {
 
@@ -35,7 +32,7 @@ final class CacheHttpServerResponse {
         if (acceptsGzip(request)) {
             var headers = HttpHeaders.of(CONTENT_ENCODING, GZIP, VARY, ACCEPT_ENCODING);
             return switch (cacheMode) {
-                case NONE -> HttpServerResponse.of(200, headers, HttpBody.of(contentType, gzip(contentLoader.get())));
+                case NONE -> HttpServerResponse.of(200, headers, HttpBody.of(contentType, ResourceUtils.gzip(contentLoader.get())));
                 case GZIP, FULL -> HttpServerResponse.of(200, headers, HttpBody.of(contentType, gzip()));
             };
         } else {
@@ -67,7 +64,7 @@ final class CacheHttpServerResponse {
             synchronized (this) {
                 result = this.gzip;
                 if (result == null) {
-                    result = gzip(contentLoader.get());
+                    result = ResourceUtils.gzip(contentLoader.get());
                     this.gzip = result;
                 }
             }
@@ -95,17 +92,5 @@ final class CacheHttpServerResponse {
             return true;
         }
         return false;
-    }
-
-    private static byte[] gzip(byte[] content) {
-        try {
-            var out = new ByteArrayOutputStream(content.length);
-            try (var gzip = new GZIPOutputStream(out)) {
-                gzip.write(content);
-            }
-            return out.toByteArray();
-        } catch (IOException e) {
-            throw new IllegalStateException("Can't gzip OpenAPI UI resource", e);
-        }
     }
 }
