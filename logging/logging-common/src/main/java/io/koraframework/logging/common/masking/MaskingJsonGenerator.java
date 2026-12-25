@@ -37,26 +37,7 @@ public final class MaskingJsonGenerator extends JsonGeneratorDelegate {
 
     @Override
     public JsonGenerator writeStartObject() throws JacksonException {
-        if (this.suppressDepth > 0) {
-            this.suppressDepth++;
-            return this;
-        }
-        var fieldName = this.pendingFieldName;
-        if (fieldName != null) {
-            var strategy = this.strategy(fieldName);
-            if (strategy != null) {
-                this.writeMask(strategy, null);
-                this.pendingFieldName = null;
-                this.suppressDepth = 1;
-                return this;
-            }
-            this.path.addLast(fieldName);
-            this.pathSegmentPushed.push(true);
-            this.pendingFieldName = null;
-        } else {
-            this.pathSegmentPushed.push(false);
-        }
-        return super.writeStartObject();
+        return this.openContainer() ? super.writeStartObject() : this;
     }
 
     @Override
@@ -72,26 +53,7 @@ public final class MaskingJsonGenerator extends JsonGeneratorDelegate {
 
     @Override
     public JsonGenerator writeStartArray() throws JacksonException {
-        if (this.suppressDepth > 0) {
-            this.suppressDepth++;
-            return this;
-        }
-        var fieldName = this.pendingFieldName;
-        if (fieldName != null) {
-            var strategy = this.strategy(fieldName);
-            if (strategy != null) {
-                this.writeMask(strategy, null);
-                this.pendingFieldName = null;
-                this.suppressDepth = 1;
-                return this;
-            }
-            this.path.addLast(fieldName);
-            this.pathSegmentPushed.push(true);
-            this.pendingFieldName = null;
-        } else {
-            this.pathSegmentPushed.push(false);
-        }
-        return super.writeStartArray();
+        return this.openContainer() ? super.writeStartArray() : this;
     }
 
     @Override
@@ -266,6 +228,29 @@ public final class MaskingJsonGenerator extends JsonGeneratorDelegate {
         } else {
             super.writeString(strategy.mask(value));
         }
+    }
+
+    private boolean openContainer() {
+        if (this.suppressDepth > 0) {
+            this.suppressDepth++;
+            return false;
+        }
+        var fieldName = this.pendingFieldName;
+        if (fieldName != null) {
+            var strategy = this.strategy(fieldName);
+            if (strategy != null) {
+                this.writeMask(strategy, null);
+                this.pendingFieldName = null;
+                this.suppressDepth = 1;
+                return false;
+            }
+            this.path.addLast(fieldName);
+            this.pathSegmentPushed.push(true);
+            this.pendingFieldName = null;
+        } else {
+            this.pathSegmentPushed.push(false);
+        }
+        return true;
     }
 
     private void popContainer() {

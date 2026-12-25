@@ -1,10 +1,12 @@
 package io.koraframework.logging.annotation.processor.aop;
 
+import com.palantir.javapoet.ClassName;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.VariableElement;
 import java.util.List;
@@ -17,35 +19,23 @@ public class LogAspectUtils {
 
     @Nullable
     public static String logInLevel(ExecutableElement method, ProcessingEnvironment env) {
-        var logAnnotation = AnnotationUtils.findAnnotation(method, log);
-        var logInAnnotation = AnnotationUtils.findAnnotation(method, logIn);
-        if (logAnnotation == null && logInAnnotation == null) {
-            return null;
-        }
-        if (logInAnnotation != null) {
-            var level = parseLogLevel(logInAnnotation, env);
-            if (level != null) {
-                return level;
-            }
-        }
-        if (logAnnotation != null) {
-            var level = parseLogLevel(logAnnotation, env);
-            if (level != null) {
-                return level;
-            }
-        }
-        return "INFO";
+        return messageLevel(method, logIn, env);
     }
 
     @Nullable
     public static String logOutLevel(ExecutableElement method, ProcessingEnvironment env) {
+        return messageLevel(method, logOut, env);
+    }
+
+    @Nullable
+    private static String messageLevel(ExecutableElement method, ClassName messageAnnotationName, ProcessingEnvironment env) {
         var logAnnotation = AnnotationUtils.findAnnotation(method, log);
-        var logOutAnnotation = AnnotationUtils.findAnnotation(method, logOut);
-        if (logAnnotation == null && logOutAnnotation == null) {
+        var messageAnnotation = AnnotationUtils.findAnnotation(method, messageAnnotationName);
+        if (logAnnotation == null && messageAnnotation == null) {
             return null;
         }
-        if (logOutAnnotation != null) {
-            var level = parseLogLevel(logOutAnnotation, env);
+        if (messageAnnotation != null) {
+            var level = parseLogLevel(messageAnnotation, env);
             if (level != null) {
                 return level;
             }
@@ -61,42 +51,25 @@ public class LogAspectUtils {
 
     @Nullable
     public static String logResultLevel(ExecutableElement method, String logOutLevel, ProcessingEnvironment env) {
-        var logOffAnnotation = AnnotationUtils.findAnnotation(method, logOff);
-        if (logOffAnnotation != null) {
-            return null;
-        }
-        var logResultAnnotation = AnnotationUtils.findAnnotation(method, logResult);
-        var level = parseLogLevel(logResultAnnotation, env);
-        if (level != null) {
-            if (LEVELS.indexOf(logOutLevel) > LEVELS.indexOf(level)) {
-                return logOutLevel;
-            }
-            return level;
-        }
-        if (LEVELS.indexOf(logOutLevel) > LEVELS.indexOf("DEBUG")) {
-            return logOutLevel;
-        }
-        return "DEBUG";
+        return valueLevel(method, logResult, logOutLevel, env);
     }
 
     @Nullable
     public static String logParameterLevel(VariableElement parameter, String logInLevel, ProcessingEnvironment env) {
-        var logOffAnnotation = AnnotationUtils.findAnnotation(parameter, logOff);
+        return valueLevel(parameter, log, logInLevel, env);
+    }
+
+    @Nullable
+    private static String valueLevel(Element element, ClassName levelAnnotationName, String messageLevel, ProcessingEnvironment env) {
+        var logOffAnnotation = AnnotationUtils.findAnnotation(element, logOff);
         if (logOffAnnotation != null) {
             return null;
         }
-        var logAnnotation = AnnotationUtils.findAnnotation(parameter, log);
-        var logLevel = parseLogLevel(logAnnotation, env);
-        if (logLevel != null) {
-            if (LEVELS.indexOf(logInLevel) > LEVELS.indexOf(logLevel)) {
-                return logInLevel;
-            }
-            return logLevel;
+        var level = parseLogLevel(AnnotationUtils.findAnnotation(element, levelAnnotationName), env);
+        if (level == null) {
+            level = "DEBUG";
         }
-        if (LEVELS.indexOf(logInLevel) > LEVELS.indexOf("DEBUG")) {
-            return logInLevel;
-        }
-        return "DEBUG";
+        return LEVELS.indexOf(messageLevel) > LEVELS.indexOf(level) ? messageLevel : level;
     }
 
     private static String parseLogLevel(AnnotationMirror annotation, ProcessingEnvironment env) {

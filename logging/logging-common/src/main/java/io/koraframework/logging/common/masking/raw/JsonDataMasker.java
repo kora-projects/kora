@@ -355,10 +355,6 @@ public final class JsonDataMasker extends AbstractDataMasker {
             this.out.stop(DAMAGED);
         }
 
-        private static boolean isWhitespace(byte c) {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-        }
-
         private static boolean isLiteral(byte c) {
             return (c >= '0' && c <= '9')
                 || (c >= 'a' && c <= 'z')

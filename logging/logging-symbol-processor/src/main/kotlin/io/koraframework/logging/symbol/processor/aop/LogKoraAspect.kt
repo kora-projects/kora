@@ -2,6 +2,7 @@ package io.koraframework.logging.symbol.processor.aop
 
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSValueParameter
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
@@ -99,6 +100,12 @@ class LogKoraAspect : KoraAspect {
             addStatement("%L.%L(%S)", loggerName, inLogLevel.logMethod(), MESSAGE_IN)
         }
 
+        fun CodeBlock.Builder.writeParameter(parameter: KSValueParameter) {
+            val parameterType = parameter.type.resolve().toTypeName()
+            val mapper = parameter.structuredArgumentMapperField(aspectContext, parameterType)
+            writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString(), parameterType)
+        }
+
         if (function.parameters.isEmpty()) {
             logInput()
             return
@@ -119,28 +126,7 @@ class LogKoraAspect : KoraAspect {
 
         val minimalParametersLogLevel = parametersByLevel.minOf { it.key }
         controlFlow("if (%N.%N())", loggerName, minimalParametersLogLevel.isEnabledMethod()) {
-            controlFlow("val %N = %T.marker(%S) { gen -> ", DATA_IN_FIELD_NAME, structuredArgument, DATA_PARAMETER_NAME) {
-                addStatement("gen.writeStartObject()")
-                parametersByLevel.forEach { (level, parameters) ->
-                    if (level <= inLogLevel) {
-                        parameters.forEach { parameter ->
-                            val parameterType = parameter.type.resolve().toTypeName()
-                            val mapper = parameter.structuredArgumentMapperField(aspectContext, parameterType)
-                            writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString(), parameterType)
-                        }
-                    } else {
-                        controlFlow("if (%N.%N())", loggerName, level.isEnabledMethod()) {
-                            parameters.forEach { parameter ->
-                                val parameterType = parameter.type.resolve().toTypeName()
-                                val mapper = parameter.structuredArgumentMapperField(aspectContext, parameterType)
-                                writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString(), parameterType)
-                            }
-                        }
-                    }
-                }
-                addStatement("gen.writeEndObject()")
-            }
-            addStatement("%N.%N(%L, %S)", loggerName, inLogLevel.logMethod(), DATA_IN_FIELD_NAME, MESSAGE_IN)
+            logInputParameters(loggerName, inLogLevel, parametersByLevel) { writeParameter(it) }
             if (minimalParametersLogLevel > inLogLevel) {
                 nextControlFlow("else") {
                     logInput()
@@ -187,18 +173,7 @@ class LogKoraAspect : KoraAspect {
 
         nextControlFlow("catch(%L: %T)", ERROR_FIELD_NAME, Throwable::class.asClassName())
         controlFlow("if (%N.isWarnEnabled())", loggerName) {
-            controlFlow("val %L = %T.marker(%S) { gen -> ", DATA_ERROR_FIELD_NAME, structuredArgument, DATA_PARAMETER_NAME) {
-                addStatement("gen.writeStartObject()")
-                addStatement("gen.writeStringProperty(%S, %L.javaClass.canonicalName)", "errorType", ERROR_FIELD_NAME)
-                addStatement("gen.writeStringProperty(%S, %L.message)", "errorMessage", ERROR_FIELD_NAME)
-                addStatement("gen.writeEndObject()")
-            }
-
-            beginControlFlow("if (%N.isDebugEnabled())", loggerName)
-            addStatement("%N.%N(%L, %S, %L)", loggerName, "warn", DATA_ERROR_FIELD_NAME, MESSAGE_OUT, ERROR_FIELD_NAME)
-            nextControlFlow("else")
-            addStatement("%N.%N(%L, %S)", loggerName, "warn", DATA_ERROR_FIELD_NAME, MESSAGE_OUT)
-            endControlFlow()
+            logError(loggerName)
         }
         addStatement("throw %L", ERROR_FIELD_NAME)
         endControlFlow()
@@ -212,6 +187,11 @@ class LogKoraAspect : KoraAspect {
 
         fun CodeBlock.Builder.logInput() {
             addStatement("%L.%L(%S)", loggerName, inLogLevel.logMethod(), MESSAGE_IN)
+        }
+
+        fun CodeBlock.Builder.writeParameter(parameter: KSValueParameter) {
+            val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.type.resolve().toTypeName())
+            writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString())
         }
 
         add("\n")
@@ -233,26 +213,7 @@ class LogKoraAspect : KoraAspect {
             val minimalParametersLogLevel = parametersByLevel.minOf { it.key }
             beginControlFlow("if (%N.%N())", loggerName, minimalParametersLogLevel.isEnabledMethod())
             controlFlow("%L = %L.%M", RESULT_FIELD_NAME, RESULT_FIELD_NAME, MemberName("kotlinx.coroutines.flow", "onStart")) {
-                controlFlow("val %N = %T.marker(%S) { gen -> ", DATA_IN_FIELD_NAME, structuredArgument, DATA_PARAMETER_NAME) {
-                    addStatement("gen.writeStartObject()")
-                    parametersByLevel.forEach { (level, parameters) ->
-                        if (level <= inLogLevel) {
-                            parameters.forEach { parameter ->
-                                val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.type.resolve().toTypeName())
-                                writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString())
-                            }
-                        } else {
-                            controlFlow("if (%N.%N())", loggerName, level.isEnabledMethod()) {
-                                parameters.forEach { parameter ->
-                                    val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.type.resolve().toTypeName())
-                                    writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString())
-                                }
-                            }
-                        }
-                    }
-                    addStatement("gen.writeEndObject()")
-                }
-                addStatement("%N.%N(%L, %S)", loggerName, inLogLevel.logMethod(), DATA_IN_FIELD_NAME, MESSAGE_IN)
+                logInputParameters(loggerName, inLogLevel, parametersByLevel) { writeParameter(it) }
             }
             if (minimalParametersLogLevel > inLogLevel) {
                 nextControlFlow("else") {
@@ -319,21 +280,47 @@ class LogKoraAspect : KoraAspect {
         add("\n")
         controlFlow("if (%N.isWarnEnabled())", loggerName) {
             controlFlow("%L = %L.%M { %L -> ", RESULT_FIELD_NAME, RESULT_FIELD_NAME, MemberName("kotlinx.coroutines.flow", "catch"), ERROR_FIELD_NAME) {
-                controlFlow("val %L = %T.marker(%S) { gen -> ", DATA_ERROR_FIELD_NAME, structuredArgument, DATA_PARAMETER_NAME) {
-                    addStatement("gen.writeStartObject()")
-                    addStatement("gen.writeStringProperty(%S, %L.javaClass.canonicalName)", "errorType", ERROR_FIELD_NAME)
-                    addStatement("gen.writeStringProperty(%S, %L.message)", "errorMessage", ERROR_FIELD_NAME)
-                    addStatement("gen.writeEndObject()")
-                }
-
-                beginControlFlow("if (%N.isDebugEnabled())", loggerName)
-                addStatement("%N.%N(%L, %S, %L)", loggerName, "warn", DATA_ERROR_FIELD_NAME, MESSAGE_OUT, ERROR_FIELD_NAME)
-                nextControlFlow("else")
-                addStatement("%N.%N(%L, %S)", loggerName, "warn", DATA_ERROR_FIELD_NAME, MESSAGE_OUT)
-                endControlFlow()
+                logError(loggerName)
                 addStatement("throw %L", ERROR_FIELD_NAME)
             }
         }
+    }
+
+    private fun CodeBlock.Builder.logInputParameters(
+        loggerName: String,
+        inLogLevel: Level,
+        parametersByLevel: Map<Level, List<KSValueParameter>>,
+        writeParameter: CodeBlock.Builder.(KSValueParameter) -> Unit
+    ) {
+        controlFlow("val %N = %T.marker(%S) { gen -> ", DATA_IN_FIELD_NAME, structuredArgument, DATA_PARAMETER_NAME) {
+            addStatement("gen.writeStartObject()")
+            parametersByLevel.forEach { (level, parameters) ->
+                if (level <= inLogLevel) {
+                    parameters.forEach { writeParameter(it) }
+                } else {
+                    controlFlow("if (%N.%N())", loggerName, level.isEnabledMethod()) {
+                        parameters.forEach { writeParameter(it) }
+                    }
+                }
+            }
+            addStatement("gen.writeEndObject()")
+        }
+        addStatement("%N.%N(%L, %S)", loggerName, inLogLevel.logMethod(), DATA_IN_FIELD_NAME, MESSAGE_IN)
+    }
+
+    private fun CodeBlock.Builder.logError(loggerName: String) {
+        controlFlow("val %L = %T.marker(%S) { gen -> ", DATA_ERROR_FIELD_NAME, structuredArgument, DATA_PARAMETER_NAME) {
+            addStatement("gen.writeStartObject()")
+            addStatement("gen.writeStringProperty(%S, %L.javaClass.canonicalName)", "errorType", ERROR_FIELD_NAME)
+            addStatement("gen.writeStringProperty(%S, %L.message)", "errorMessage", ERROR_FIELD_NAME)
+            addStatement("gen.writeEndObject()")
+        }
+
+        beginControlFlow("if (%N.isDebugEnabled())", loggerName)
+        addStatement("%N.%N(%L, %S, %L)", loggerName, "warn", DATA_ERROR_FIELD_NAME, MESSAGE_OUT, ERROR_FIELD_NAME)
+        nextControlFlow("else")
+        addStatement("%N.%N(%L, %S)", loggerName, "warn", DATA_ERROR_FIELD_NAME, MESSAGE_OUT)
+        endControlFlow()
     }
 
     private fun KSAnnotated.parseLogLevel(annotation: ClassName): Level? {

@@ -207,7 +207,7 @@ public final class XmlDataMasker extends AbstractDataMasker {
                 this.damaged();
                 return false;
             }
-            var end = indexOf(this.src, quote, this.pos + 1);
+            var end = AbstractDataMasker.indexOf(this.src, quote, this.pos + 1);
             if (end < 0 || this.depth >= this.maxDepth) {
                 this.damaged();
                 return false;
@@ -238,7 +238,7 @@ public final class XmlDataMasker extends AbstractDataMasker {
             var nesting = 1;
             var cursor = this.pos;
             while (cursor < this.src.length) {
-                var next = indexOf(this.src, (byte) '<', cursor);
+                var next = AbstractDataMasker.indexOf(this.src, (byte) '<', cursor);
                 if (next < 0) {
                     break;
                 }
@@ -259,7 +259,7 @@ public final class XmlDataMasker extends AbstractDataMasker {
                     continue;
                 }
 
-                var tagEnd = indexOf(this.src, (byte) '>', next);
+                var tagEnd = AbstractDataMasker.indexOf(this.src, (byte) '>', next);
                 if (tagEnd < 0) {
                     break;
                 }
@@ -291,7 +291,7 @@ public final class XmlDataMasker extends AbstractDataMasker {
         }
 
         private void closeTag() {
-            var end = indexOf(this.src, (byte) '>', this.pos);
+            var end = AbstractDataMasker.indexOf(this.src, (byte) '>', this.pos);
             if (end < 0 || this.depth == 0) {
                 this.damaged();
                 return;
@@ -312,7 +312,7 @@ public final class XmlDataMasker extends AbstractDataMasker {
         }
 
         private void text() {
-            var next = indexOf(this.src, (byte) '<', this.pos);
+            var next = AbstractDataMasker.indexOf(this.src, (byte) '<', this.pos);
             var end = next < 0 ? this.src.length : next;
             this.out.write(this.src, this.pos, end);
             this.pos = end;
@@ -358,7 +358,7 @@ public final class XmlDataMasker extends AbstractDataMasker {
                 return false;
             }
             for (int i = 0; i < end - start; i++) {
-                if (toLowerAscii(src[start + i]) != toLowerAscii(src[otherStart + i])) {
+                if (MaskingPathRules.Encoded.toLowerAscii(src[start + i]) != MaskingPathRules.Encoded.toLowerAscii(src[otherStart + i])) {
                     return false;
                 }
             }
@@ -389,15 +389,6 @@ public final class XmlDataMasker extends AbstractDataMasker {
             return true;
         }
 
-        private static int indexOf(byte[] src, byte value, int from) {
-            for (int i = from; i < src.length; i++) {
-                if (src[i] == value) {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
         private static int indexOf(byte[] src, int from, byte[] value) {
             for (int i = from; i + value.length <= src.length; i++) {
                 if (startsWith(src, i, value)) {
@@ -405,14 +396,6 @@ public final class XmlDataMasker extends AbstractDataMasker {
                 }
             }
             return -1;
-        }
-
-        private static byte toLowerAscii(byte b) {
-            return b >= 'A' && b <= 'Z' ? (byte) (b + ('a' - 'A')) : b;
-        }
-
-        private static boolean isWhitespace(byte c) {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r';
         }
 
         private static boolean isNameByte(byte c) {

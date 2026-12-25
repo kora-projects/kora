@@ -164,7 +164,7 @@ public class MaskingPathRules {
             return true;
         }
 
-        private static byte toLowerAscii(byte b) {
+        public static byte toLowerAscii(byte b) {
             return b >= 'A' && b <= 'Z' ? (byte) (b + ('a' - 'A')) : b;
         }
     }

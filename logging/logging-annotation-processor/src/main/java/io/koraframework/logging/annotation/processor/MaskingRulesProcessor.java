@@ -90,7 +90,7 @@ public final class MaskingRulesProcessor {
             var fieldPath = new ArrayList<>(path);
             fieldPath.add(field.jsonName());
             if (field.mask() != null) {
-                rules.add(new MaskingRuleMeta(fieldPath, this.maskStrategy(field.mask(), typeMask), false));
+                rules.add(new MaskingRuleMeta(fieldPath, this.maskStrategy(field.mask(), typeMask)));
                 continue;
             }
             this.visitFieldType(field.type(), fieldPath, branch, rules);
@@ -228,7 +228,7 @@ public final class MaskingRulesProcessor {
 
     private record MaskingField(String jsonName, TypeMirror type, AnnotationMirror mask) {}
 
-    private record MaskingRuleMeta(List<String> path, TypeMirror strategy, boolean fieldOnly) {}
+    private record MaskingRuleMeta(List<String> path, TypeMirror strategy) {}
 
     private record StrategyMeta(TypeMirror type, String fieldName) {}
 }

@@ -150,13 +150,4 @@ public final class FormUrlencodedDataMasker extends AbstractDataMasker {
         }
         return -1;
     }
-
-    private static int indexOf(byte[] content, byte value, int from) {
-        for (int i = from; i < content.length; i++) {
-            if (content[i] == value) {
-                return i;
-            }
-        }
-        return -1;
-    }
 }

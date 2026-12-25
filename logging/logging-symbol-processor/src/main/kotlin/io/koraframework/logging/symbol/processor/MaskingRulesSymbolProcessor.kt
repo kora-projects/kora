@@ -131,7 +131,7 @@ private class MaskingRulesGenerator(
             val fieldPath = path + field.jsonName
             val mask = field.mask
             if (mask != null) {
-                rules.add(MaskingRuleMeta(fieldPath, maskStrategy(mask, typeMask), false))
+                rules.add(MaskingRuleMeta(fieldPath, maskStrategy(mask, typeMask)))
                 continue
             }
             visitFieldType(field.type, fieldPath, branch, rules)
@@ -200,6 +200,6 @@ private object LoggingTypes {
 
 private data class MaskingField(val jsonName: String, val type: KSType, val mask: KSAnnotation?)
 
-private data class MaskingRuleMeta(val path: List<String>, val strategy: KSClassDeclaration, val fieldOnly: Boolean)
+private data class MaskingRuleMeta(val path: List<String>, val strategy: KSClassDeclaration)
 
 private data class StrategyMeta(val type: KSClassDeclaration, val parameterName: String)
