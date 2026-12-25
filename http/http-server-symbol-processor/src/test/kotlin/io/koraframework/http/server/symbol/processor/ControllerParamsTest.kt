@@ -721,14 +721,14 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
         val module = compile(
             """
             typealias Name = String
-            typealias Ids = List<Long>
+            typealias Ids<T> = List<T>
             typealias MaybeInt = Int?
             typealias Body = String
 
             @HttpController
             class Controller {
                 @HttpRoute(method = POST, path = "/a/{name}")
-                fun a(@Path name: Name, @Query ids: Ids, @Header("x-n") h: Name, @Query n: MaybeInt, @Cookie c: Name?, @io.koraframework.json.common.annotation.Json body: Body): HttpServerResponse {
+                fun a(@Path name: Name, @Query ids: Ids<Long>, @Header("x-n") h: Name, @Query n: MaybeInt, @Cookie c: Name?, @io.koraframework.json.common.annotation.Json body: Body): HttpServerResponse {
                     return HttpServerResponse.of(200, HttpBody.plaintext("" + name + ids + h + n + c + body))
                 }
             }
