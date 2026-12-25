@@ -465,7 +465,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
                                     String superCall,
                                     @Nullable CodeBlock validationReturnCode,
                                     @Nullable CodeBlock validationArgumentCode) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         var builder = CodeBlock.builder();
         if (MethodUtils.isVoid(method)) {
             if (validationArgumentCode != null) {
@@ -504,7 +504,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
                                                String superCall,
                                                @Nullable CodeBlock validationReturnCode,
                                                @Nullable CodeBlock validationArgumentCode) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
 
         var builder = CodeBlock.builder();
         if (validationArgumentCode != null) {
@@ -521,9 +521,5 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         }
 
         return builder.build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream().map(p -> CodeBlock.of("$L", p)).collect(joining(", ", call + "(", ")"));
     }
 }

@@ -71,7 +71,7 @@ class CircuitBreakerKoraAspect(val resolver: Resolver) : KoraAspect {
     private fun buildBodySync(
         method: KSFunctionDeclaration, superCall: String, fieldCircuitBreaker: String
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val methodCall = if(method.isVoid()) superMethod else CodeBlock.of("val t = %L", superMethod)
         val returnCall = if(method.isVoid()) CodeBlock.of("") else CodeBlock.of("t")
 
@@ -98,7 +98,7 @@ class CircuitBreakerKoraAspect(val resolver: Resolver) : KoraAspect {
     ): CodeBlock {
         val flowMember = MemberName("kotlinx.coroutines.flow", "flow")
         val emitMember = MemberName("kotlinx.coroutines.flow", "emitAll")
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         return CodeBlock.builder().add(
             """
             return %M {
@@ -121,7 +121,7 @@ class CircuitBreakerKoraAspect(val resolver: Resolver) : KoraAspect {
     private fun buildBodySuspend(
         method: KSFunctionDeclaration, superCall: String, fieldCircuitBreaker: String
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val methodCall = if (method.isVoid()) superMethod else CodeBlock.of("val t = %L", superMethod)
         val returnCall = if (method.isVoid()) CodeBlock.of("") else CodeBlock.of("t")
 
@@ -141,9 +141,5 @@ class CircuitBreakerKoraAspect(val resolver: Resolver) : KoraAspect {
             """.trimIndent(), fieldCircuitBreaker, methodCall, fieldCircuitBreaker,
             returnCall, PERMITTED_EXCEPTION, fieldCircuitBreaker
         ).build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
     }
 }

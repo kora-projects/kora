@@ -20,7 +20,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class TimeoutKoraAspect implements KoraAspect {
 
@@ -75,7 +74,7 @@ public class TimeoutKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodySync(ExecutableElement method, String superCall, String timeoutName) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
 
         if (MethodUtils.isVoid(method)) {
             return CodeBlock.builder().add("""
@@ -92,7 +91,7 @@ public class TimeoutKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodyCompletableStage(ExecutableElement method, String superCall, String timeoutName, String fieldTimeout) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
 
         return CodeBlock.builder().add("""
                 return $L.toCompletableFuture()
@@ -110,9 +109,5 @@ public class TimeoutKoraAspect implements KoraAspect {
                     });""", superMethod.toString(), fieldTimeout, TimeUnit.class,
             CompletionException.class, TimeoutException.class, CompletableFuture.class,
             EXHAUSTED_EXCEPTION, timeoutName, fieldTimeout, CompletableFuture.class).build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream().map(p -> CodeBlock.of("$L", p)).collect(joining(", ", call + "(", ")"));
     }
 }

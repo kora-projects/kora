@@ -67,7 +67,7 @@ class RateLimitKoraAspect(val resolver: Resolver) : KoraAspect {
     private fun buildBodySync(
         method: KSFunctionDeclaration, superCall: String, fieldRateLimiter: String
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val methodCall = if (method.isVoid()) superMethod else CodeBlock.of("val t = %L", superMethod)
         val returnCall = if (method.isVoid()) CodeBlock.of("") else CodeBlock.of("t")
 
@@ -92,7 +92,7 @@ class RateLimitKoraAspect(val resolver: Resolver) : KoraAspect {
     ): CodeBlock {
         val flowMember = MemberName("kotlinx.coroutines.flow", "flow")
         val emitMember = MemberName("kotlinx.coroutines.flow", "emitAll")
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         return CodeBlock.builder().add(
             """
             return %M {
@@ -108,9 +108,5 @@ class RateLimitKoraAspect(val resolver: Resolver) : KoraAspect {
             """.trimIndent(),
             flowMember, fieldRateLimiter, emitMember, superMethod.toString(), EXCEEDED_EXCEPTION
         ).build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
     }
 }

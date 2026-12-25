@@ -18,7 +18,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class RetryKoraAspect implements KoraAspect {
 
@@ -75,9 +74,9 @@ public class RetryKoraAspect implements KoraAspect {
         var builder = CodeBlock.builder();
 
         if (MethodUtils.isVoid(method)) {
-            builder.addStatement("$L.retry(() -> $L)", fieldRetry, buildMethodCall(method, superCall));
+            builder.addStatement("$L.retry(() -> $L)", fieldRetry, KoraAspect.callSuper(method, superCall));
         } else {
-            builder.addStatement("return $L.retry(() -> $L)", fieldRetry, buildMethodCall(method, superCall));
+            builder.addStatement("return $L.retry(() -> $L)", fieldRetry, KoraAspect.callSuper(method, superCall));
         }
 
         return builder.build();
@@ -85,7 +84,7 @@ public class RetryKoraAspect implements KoraAspect {
 
     private CodeBlock buildBodyCompletableStage(ExecutableElement method, String superCall, String fieldRetry) {
         var builder = CodeBlock.builder();
-        var methodCall = buildMethodCall(method, superCall);
+        var methodCall = KoraAspect.callSuper(method, superCall);
 
         builder.add("return $L.retry(() -> $L)", fieldRetry, methodCall);
         if (CompletableFuture.class.getCanonicalName().equals(((DeclaredType) method.getReturnType()).asElement().toString())) {
@@ -93,9 +92,5 @@ public class RetryKoraAspect implements KoraAspect {
         }
         builder.add(";\n");
         return builder.build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream().map(p -> CodeBlock.of("$L", p)).collect(joining(", ", call + "(", ")"));
     }
 }

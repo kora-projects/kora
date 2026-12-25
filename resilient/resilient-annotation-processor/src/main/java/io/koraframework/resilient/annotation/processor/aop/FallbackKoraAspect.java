@@ -17,7 +17,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class FallbackKoraAspect implements KoraAspect {
 
@@ -77,7 +76,7 @@ public class FallbackKoraAspect implements KoraAspect {
         var reasonGuard = fallbackCall.hasReason()
             ? CodeBlock.of("if (!(_e instanceof $T)) {\n  throw _e;\n}\n", TypeName.get(fallbackCall.reasonType()))
             : CodeBlock.of("");
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         if (MethodUtils.isVoid(method)) {
             return CodeBlock.builder().add("""
                 try {
@@ -117,7 +116,7 @@ public class FallbackKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodyCompletableStage(ExecutableElement method, FallbackMeta fallbackCall, String superCall, String fieldTelemetry) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         var reasonGuard = fallbackCall.hasReason()
             ? CodeBlock.of("if (!(_cause instanceof $T)) {\n  return $T.failedFuture(_cause);\n}\n", TypeName.get(fallbackCall.reasonType()), CompletableFuture.class)
             : CodeBlock.of("");
@@ -141,11 +140,5 @@ public class FallbackKoraAspect implements KoraAspect {
                     }
                 });""", superMethod, CompletionException.class, reasonGuard, fieldTelemetry, fallbackCall.call("_cause"), CompletableFuture.class)
             .build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream()
-            .map(p -> CodeBlock.of("$L", p))
-            .collect(joining(", ", call + "(", ")"));
     }
 }

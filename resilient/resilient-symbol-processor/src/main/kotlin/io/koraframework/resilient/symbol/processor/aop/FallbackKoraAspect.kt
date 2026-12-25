@@ -66,7 +66,7 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
         method: KSFunctionDeclaration, fallbackCall: FallbackMeta, superCall: String, fieldTelemetry: String
     ): CodeBlock {
         val prefix = if (method.isVoid()) "" else "return "
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val reasonGuard = fallbackCall.reasonTypeName()
             ?.let { CodeBlock.of("if (_e !is %T) throw _e\n", it) }
             ?: CodeBlock.of("")
@@ -97,7 +97,7 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
         val flowMember = MemberName("kotlinx.coroutines.flow", "flow")
         val catchMember = MemberName("kotlinx.coroutines.flow", "catch")
         val emitMember = MemberName("kotlinx.coroutines.flow", "emitAll")
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val reasonGuard = fallbackCall.reasonTypeName()
             ?.let { CodeBlock.of("if (_e !is %T) throw _e\n", it) }
             ?: CodeBlock.of("")
@@ -120,10 +120,6 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
             }
             """.trimIndent(), flowMember, emitMember, superMethod.toString(), catchMember, reasonGuard, fieldTelemetry, emitMember, fallbackCall.call()
         ).build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
     }
 
 }

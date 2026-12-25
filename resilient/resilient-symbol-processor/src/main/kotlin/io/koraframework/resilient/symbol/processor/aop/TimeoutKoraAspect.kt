@@ -83,7 +83,7 @@ class TimeoutKoraAspect(val resolver: Resolver) : KoraAspect {
     private fun buildBodySync(
         method: KSFunctionDeclaration, superCall: String, timeoutName: String
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         return if (method.isVoid()) {
             CodeBlock.builder().add(
                 """
@@ -102,7 +102,7 @@ class TimeoutKoraAspect(val resolver: Resolver) : KoraAspect {
     private fun buildBodySuspend(
         method: KSFunctionDeclaration, superCall: String, timeoutName: String, fieldTimeout: String
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         return CodeBlock.builder().add(
             """
             try {
@@ -120,7 +120,7 @@ class TimeoutKoraAspect(val resolver: Resolver) : KoraAspect {
     private fun buildBodyFlow(
         method: KSFunctionDeclaration, superCall: String, timeoutName: String, fieldTimeout: String
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         return CodeBlock.builder().add(
             """
             val limit = %M()
@@ -138,9 +138,5 @@ class TimeoutKoraAspect(val resolver: Resolver) : KoraAspect {
             atomicMember, flowMember, emitMember, superMethod.toString(), startMember, systemMember,
             fieldTimeout, whileMember, systemMember, timeoutKoraMember, timeoutName, fieldTimeout,
         ).build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
     }
 }

@@ -85,9 +85,9 @@ class RetryKoraAspect(val resolver: Resolver) : KoraAspect {
         val builder = CodeBlock.builder()
 
         if (method.isVoid()) {
-            builder.addStatement("%L.retry(%T { %L })", fieldRetrier, RETRY_RUNNER, buildMethodCall(method, superCall))
+            builder.addStatement("%L.retry(%T { %L })", fieldRetrier, RETRY_RUNNER, method.superCall(superCall))
         } else {
-            builder.addStatement("return %L.retry(%T { %L })", fieldRetrier, RETRY_CALLABLE, buildMethodCall(method, superCall))
+            builder.addStatement("return %L.retry(%T { %L })", fieldRetrier, RETRY_CALLABLE, method.superCall(superCall))
         }
 
         return builder.build()
@@ -103,12 +103,12 @@ class RetryKoraAspect(val resolver: Resolver) : KoraAspect {
             .add("%L.asState()", fieldRetrier).indent().add("\n")
             .controlFlow(".use { _state ->", fieldRetrier) {
                 beginControlFlow("if (_state.attemptsMax == 0)")
-                addStatement("return " + buildMethodCall(method, superCall).toString())
+                addStatement("return " + method.superCall(superCall).toString())
                 nextControlFlow("else")
                 addStatement("val _suppressed = %T<Exception>()", ArrayList::class)
                 controlFlow("while (true)") {
                     controlFlow("try") {
-                        add("return ").add(buildMethodCall(method, superCall)).add("\n")
+                        add("return ").add(method.superCall(superCall)).add("\n")
                         nextControlFlow("catch (_e: Exception)")
                         addStatement("val _status = _state.onException(_e)")
                         controlFlow("when (_status)") {
@@ -153,10 +153,10 @@ class RetryKoraAspect(val resolver: Resolver) : KoraAspect {
             .controlFlow("return %M", MEMBER_FLOW) {
                 controlFlow("return@flow %L.asState().use { _state ->", fieldRetrier) {
                     beginControlFlow("if (_state.attemptsMax == 0)")
-                    addStatement("%M (%L)", MEMBER_FLOW_EMIT, buildMethodCall(method, superCall).toString())
+                    addStatement("%M (%L)", MEMBER_FLOW_EMIT, method.superCall(superCall).toString())
                     nextControlFlow("else")
                     add("%M (", MEMBER_FLOW_EMIT).indent()
-                    add(buildMethodCall(method, superCall)).add(".").controlFlow("%M { _cause, _ ->", MEMBER_FLOW_RETRY) {
+                    add(method.superCall(superCall)).add(".").controlFlow("%M { _cause, _ ->", MEMBER_FLOW_RETRY) {
                         addStatement("val _status = _state.onException(_cause)")
                         controlFlow("when (_status)") {
                             addStatement("%T.REJECTED -> false", MEMBER_RETRY_STATUS)
@@ -173,9 +173,5 @@ class RetryKoraAspect(val resolver: Resolver) : KoraAspect {
                     endControlFlow()
                 }
             }.build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
     }
 }

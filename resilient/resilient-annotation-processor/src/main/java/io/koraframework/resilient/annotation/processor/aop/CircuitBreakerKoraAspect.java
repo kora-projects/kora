@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class CircuitBreakerKoraAspect implements KoraAspect {
 
@@ -72,7 +71,7 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodySync(ExecutableElement method, String superCall, String cbField) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         final CodeBlock methodCall = MethodUtils.isVoid(method)
             ? superMethod
             : CodeBlock.of("var _result = $L", superMethod.toString());
@@ -97,7 +96,7 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodyCompletableStage(ExecutableElement method, String superCall, String cbField) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
 
         return CodeBlock.builder().add("""
             try {
@@ -119,9 +118,5 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
                 throw _e;
             }
             """, cbField, superMethod, CompletionException.class, cbField, cbField, PERMITTED_EXCEPTION, CompletableFuture.class, cbField).build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream().map(p -> CodeBlock.of("$L", p)).collect(joining(", ", call + "(", ")"));
     }
 }

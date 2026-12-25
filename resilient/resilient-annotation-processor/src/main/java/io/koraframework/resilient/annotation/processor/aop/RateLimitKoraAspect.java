@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class RateLimitKoraAspect implements KoraAspect {
 
@@ -67,7 +66,7 @@ public class RateLimitKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodySync(ExecutableElement method, String superCall, String rlField) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         final CodeBlock methodCall = MethodUtils.isVoid(method)
             ? superMethod
             : CodeBlock.of("var _result = $L", superMethod.toString());
@@ -87,11 +86,5 @@ public class RateLimitKoraAspect implements KoraAspect {
                 throw _e;
             }
             """, rlField, methodCall.toString(), returnCall.toString(), EXCEEDED_EXCEPTION).build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream()
-            .map(p -> CodeBlock.of("$L", p))
-            .collect(joining(", ", call + "(", ")"));
     }
 }
