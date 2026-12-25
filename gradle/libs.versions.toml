@@ -30,7 +30,7 @@ reactor = "3.6.18"
 netty = "4.1.110.Final" # Pinned with grpc-java: Netty 4.1.111+ disables gRPC NettyAdaptiveCumulator (perf regression), see libs-version-policy.toml and https://github.com/grpc/grpc-java/issues/12236
 undertow = "2.4.4.Final"
 undertow-servlets = "2.3.27.Final"
-resteasy = "6.2.19.Final"
+resteasy = "6.2.21.Final"
 vertx = "4.3.8"
 
 # Data and messaging
@@ -45,14 +45,14 @@ protobuf-protoc = "3.21.12"
 
 # OpenAPI
 openapi-generator = "7.14.0"
-swagger = "2.2.55"
+swagger = "2.2.56"
 
 # SOAP
 cxf = "3.4.10"
 
 # BPM
 camunda7 = "7.21.0"
-zeebe = "8.7.45"
+zeebe = "8.7.49"
 
 # Tests
 junit-jupiter = "5.12.2"
@@ -121,7 +121,7 @@ jackson-datatype-guava = { module = "com.fasterxml.jackson.datatype:jackson-data
 jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 jackson-module-blackbird = { module = "com.fasterxml.jackson.module:jackson-module-blackbird", version.ref = "jackson" }
 jackson-module-afterburner = { module = "com.fasterxml.jackson.module:jackson-module-afterburner", version.ref = "jackson" }
-jdbc-postgresql = { module = "org.postgresql:postgresql", version = "42.7.14" }
+jdbc-postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
 hikari = { module = "com.zaxxer:HikariCP", version = "7.1.0" }
 jdbi-core = { module = "org.jdbi:jdbi3-core", version = "3.49.6" }
 flyway = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
@@ -162,11 +162,11 @@ vertx-sql-client = { module = "io.vertx:vertx-sql-client", version.ref = "vertx"
 scram-client = { module = "com.ongres.scram:client", version = "2.1" }
 
 r2dbc-spi = { module = "io.r2dbc:r2dbc-spi", version = "1.0.0.RELEASE" }
-r2dbc-pool = { module = "io.r2dbc:r2dbc-pool", version = "1.0.2.RELEASE" }
+r2dbc-pool = { module = "io.r2dbc:r2dbc-pool", version = "1.0.3.RELEASE" }
 r2dbc-postgres = { module = "org.postgresql:r2dbc-postgresql", version = "1.0.9.RELEASE" }
 
 javapoet = { module = "com.squareup:javapoet", version = "1.13.0" }
-classgraph = { module = "io.github.classgraph:classgraph", version = "4.8.200" }
+classgraph = { module = "io.github.classgraph:classgraph", version = "4.8.201" }
 
 lettuce-core = { module = "io.lettuce:lettuce-core", version = "6.8.2.RELEASE" }
 apache-pool = { module = "org.apache.commons:commons-pool2", version = "2.12.1" }
@@ -187,9 +187,9 @@ compile-testing = { module = "com.google.testing.compile:compile-testing", versi
 
 kafka-client = { module = "org.apache.kafka:kafka-clients", version.ref = "kafka" }
 # Transitive dependency of kafka-clients and minio, declared explicitly to override vulnerable versions (fixed in 1.1.10.9)
-snappy-java = { module = "org.xerial.snappy:snappy-java", version = "1.1.10.12" }
+snappy-java = { module = "org.xerial.snappy:snappy-java", version = "1.1.10.13" }
 # Transitive dependency of kafka-clients, declared explicitly to override a vulnerable version (fixed in 1.11.4)
-lz4-java = { module = "at.yawk.lz4:lz4-java", version = "1.14.0" }
+lz4-java = { module = "at.yawk.lz4:lz4-java", version = "1.14.1" }
 
 # gRPC - https://github.com/grpc/grpc-java/blob/master/SECURITY.md#netty
 grpc-kotlin-stub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpc-kotlin" }
