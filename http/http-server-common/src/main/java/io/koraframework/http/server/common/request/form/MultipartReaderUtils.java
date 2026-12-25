@@ -93,6 +93,7 @@ public final class MultipartReaderUtils {
                         // at the start of a line: either the first delimiter or a preamble line (RFC 2046 5.1.1)
                         var position = this.buf.position();
                         if (position - readPosition < this.boundary.length + 2) {
+                            this.discardPreamble();
                             break loop;
                         }
                         if (this.buf.get(readPosition) == '-' && this.buf.get(readPosition + 1) == '-' && this.isBoundaryAt(readPosition + 2)) {
@@ -107,12 +108,14 @@ public final class MultipartReaderUtils {
                                 continue loop;
                             }
                         }
+                        this.paddingScanPosition = 0;
                         this.state = State.PREAMBLE;
                     }
                     case PREAMBLE -> {
                         var nextLineBreak = this.findNextLineBreak();
                         if (nextLineBreak < 0) {
                             this.readPosition = Math.max(this.readPosition, this.buf.position() - 1);
+                            this.discardPreamble();
                             break loop;
                         }
                         this.readPosition = nextLineBreak + 2;
@@ -247,6 +250,17 @@ public final class MultipartReaderUtils {
                 }
             }
             return null;
+        }
+
+        private void discardPreamble() {
+            if (this.readPosition == 0) {
+                return;
+            }
+            this.buf.limit(this.buf.position())
+                .position(this.readPosition)
+                .compact();
+            this.readPosition = 0;
+            this.headerScanPosition = 0;
         }
 
         private boolean isBoundaryAt(int index) {
