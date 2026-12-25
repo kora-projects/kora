@@ -154,7 +154,7 @@ public class SoapRequestExecutor {
         }
         try {
             return Charset.forName(matcher.group(1));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException ignored) {
             return null;
         }
     }
