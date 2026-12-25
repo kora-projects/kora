@@ -3,11 +3,29 @@ package io.koraframework.validation.symbol.processor
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getDeclaredFunctions
 import com.google.devtools.ksp.symbol.*
+import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toClassName
 import io.koraframework.ksp.common.FunctionUtils.isFlow
+import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.validation.symbol.processor.ValidTypes.VALIDATED_BY_TYPE
 
 object ValidUtils {
+
+    internal fun KSType.isJsonNullable() = this.declaration.let { it is KSClassDeclaration && it.toClassName() == ValidTypes.jsonNullable }
+
+    internal fun Sequence<KSAnnotation>.hasNotNull() = this
+        .map { it.annotationType.resolveToUnderlying().declaration.let { it as KSClassDeclaration }.toClassName().simpleName }
+        .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
+
+    internal fun parameterCode(value: Any?): CodeBlock {
+        return when (value) {
+            is String -> CodeBlock.of("%S", value)
+            is KSClassDeclaration if value.classKind == ClassKind.ENUM_ENTRY -> CodeBlock.of("%T.%N", (value.parentDeclaration as KSClassDeclaration).toClassName(), value.simpleName.asString())
+            is List<*> -> CodeBlock.of("arrayOf(%L)", value.map { parameterCode(it) }.joinToCode(", "))
+            else -> CodeBlock.of("%L", value)
+        }
+    }
 
     fun KSPropertyDeclaration.getConstraints(): List<Constraint> {
         val type = this.type.resolve()
@@ -46,8 +64,7 @@ object ValidUtils {
      * @return validation put on type arguments of a collection or a map, like `List<@Valid Item>` or `Map<String, @Size(max = 5) String>`
      */
     fun getTypeUseValidated(type: KSType): List<Validated> {
-        val isJsonNullable = type.declaration.let { if (it is KSClassDeclaration) it.toClassName() else null } == ValidTypes.jsonNullable
-        val realType = if (isJsonNullable) type.arguments[0].type!!.resolve() else type
+        val realType = if (type.isJsonNullable()) type.arguments[0].type!!.resolve() else type
         val children = getTypeArgumentsValidation(realType)
         if (children.isEmpty()) {
             return listOf()
@@ -94,8 +111,7 @@ object ValidUtils {
     private fun KSType.asDeepType(): Type = this.asType().copy(generic = this.arguments.mapNotNull { it.type?.resolve()?.asDeepType() })
 
     private fun getConstraints(type: KSType, annotation: Sequence<KSAnnotation>): List<Constraint> {
-        val isJsonNullable = type.declaration.let { if (it is KSClassDeclaration) it.toClassName() else null } == ValidTypes.jsonNullable
-        val realType = if (isJsonNullable) type.arguments[0].type!!.resolve() else type
+        val realType = if (type.isJsonNullable()) type.arguments[0].type!!.resolve() else type
 
         return annotation
             .mapNotNull { origin ->

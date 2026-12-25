@@ -4,7 +4,6 @@ import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeVariableName
 import com.squareup.kotlinpoet.ksp.writeTo
@@ -13,7 +12,6 @@ import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.collectFinalSealedSubtypes
 import io.koraframework.ksp.common.KspCommonUtils.generated
-import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
@@ -23,6 +21,9 @@ import io.koraframework.validation.symbol.processor.ValidTypes.VALIDATOR_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.VALID_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.VIOLATION_TYPE
 import io.koraframework.validation.symbol.processor.ValidUtils.getConstraints
+import io.koraframework.validation.symbol.processor.ValidUtils.hasNotNull
+import io.koraframework.validation.symbol.processor.ValidUtils.isJsonNullable
+import io.koraframework.validation.symbol.processor.ValidUtils.parameterCode
 
 class ValidatorGenerator(val codeGenerator: CodeGenerator) {
 
@@ -214,14 +215,6 @@ class ValidatorGenerator(val codeGenerator: CodeGenerator) {
         return ValidSymbolProcessor.ValidatorSpec(meta, typeSpec, parameterSpecs)
     }
 
-    private fun parameterCode(value: Any?): CodeBlock {
-        return when (value) {
-            is String -> CodeBlock.of("%S", value)
-            is KSClassDeclaration if value.classKind == ClassKind.ENUM_ENTRY -> CodeBlock.of("%T.%N", (value.parentDeclaration as KSClassDeclaration).toClassName(), value.simpleName.asString())
-            is List<*> -> CodeBlock.of("arrayOf(%L)", value.map { parameterCode(it) }.joinToCode(", "))
-            else -> CodeBlock.of("%L", value)
-        }
-    }
 
     private fun getValidatorMeta(declaration: KSClassDeclaration): ValidatorMeta {
         if ((declaration.classKind == ClassKind.INTERFACE && !declaration.isConfigInterface()) || declaration.classKind == ClassKind.ENUM_CLASS) {
@@ -240,10 +233,8 @@ class ValidatorGenerator(val codeGenerator: CodeGenerator) {
             val validateds = getValid(fieldProperty)
             val resolvedType = fieldProperty.type.resolve()
             val isNullable = resolvedType.isMarkedNullable
-            val isNotNull = (fieldProperty.annotations + fieldProperty.type.annotations)
-                .map { it.annotationType.resolveToUnderlying().declaration.let { it as KSClassDeclaration }.toClassName().simpleName }
-                .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
-            val isJsonNullable = resolvedType.declaration.let { if (it is KSClassDeclaration) it.toClassName() else null } == ValidTypes.jsonNullable
+            val isNotNull = (fieldProperty.annotations + fieldProperty.type.annotations).hasNotNull()
+            val isJsonNullable = resolvedType.isJsonNullable()
 
             if (constraints.isNotEmpty() || validateds.isNotEmpty() || (isJsonNullable && isNotNull)) {
                 seen.add(fieldProperty.simpleName.asString())
@@ -275,10 +266,8 @@ class ValidatorGenerator(val codeGenerator: CodeGenerator) {
                 val validateds = getValid(function)
                 val resolvedType = function.returnType!!.resolve()
                 val isNullable = resolvedType.isMarkedNullable
-                val isNotNull = (function.annotations + function.returnType!!.annotations)
-                    .map { it.annotationType.resolveToUnderlying().declaration.let { it as KSClassDeclaration }.toClassName().simpleName }
-                    .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
-                val isJsonNullable = resolvedType.declaration.let { if (it is KSClassDeclaration) it.toClassName() else null } == ValidTypes.jsonNullable
+                val isNotNull = (function.annotations + function.returnType!!.annotations).hasNotNull()
+                val isJsonNullable = resolvedType.isJsonNullable()
 
                 if (constraints.isNotEmpty() || validateds.isNotEmpty() || (isJsonNullable && isNotNull)) {
                     if (!seen.add(function.simpleName.asString())) {
