@@ -97,6 +97,7 @@ public abstract class HttpServerTestKit {
 
     private volatile HttpServer httpServer = null;
     private volatile HttpServer privateHttpServer = null;
+    private final List<TrackingBody> trackingBodies = new ArrayList<>();
 
     protected final OkHttpClient client = new OkHttpClient.Builder()
         .connectionPool(new ConnectionPool(0, 1, TimeUnit.MICROSECONDS))
@@ -676,11 +677,7 @@ public abstract class HttpServerTestKit {
                 var head = raw.readHead();
 
                 // the client stops reading: the producer has to stall once socket and server buffers are full
-                Thread.sleep(250);
-                var stalledAt = produced.get();
-                Thread.sleep(250);
-                assertThat(stalledAt).isLessThan(total);
-                assertThat(produced.get() - stalledAt).isLessThanOrEqualTo(1024 * 1024);
+                assertThat(awaitStalled(produced)).isLessThan(total);
 
                 var received = raw.readBody(head);
                 assertThat(received).hasSize((int) total);
@@ -763,17 +760,19 @@ public abstract class HttpServerTestKit {
     /**
      * Response body that counts writes and closes, see {@link ResponseBodyTest}.
      */
-    protected static final class TrackingBody implements HttpBodyOutput {
+    protected final class TrackingBody implements HttpBodyOutput {
 
         private final long contentLength;
         private final HttpBodyOutput.HttpBodyWriter writer;
         private final AtomicInteger closes = new AtomicInteger();
         private final CountDownLatch closed = new CountDownLatch(1);
         public final AtomicInteger writes = new AtomicInteger();
+        private volatile @Nullable Thread writerThread;
 
         public TrackingBody(long contentLength, HttpBodyOutput.HttpBodyWriter writer) {
             this.contentLength = contentLength;
             this.writer = writer;
+            HttpServerTestKit.this.trackingBodies.add(this);
         }
 
         @Override
@@ -788,6 +787,7 @@ public abstract class HttpServerTestKit {
 
         @Override
         public void write(OutputStream os) throws IOException {
+            this.writerThread = Thread.currentThread();
             this.writes.incrementAndGet();
             this.writer.write(os);
         }
@@ -800,9 +800,15 @@ public abstract class HttpServerTestKit {
 
         public void assertClosedOnce() throws InterruptedException {
             assertThat(this.closed.await(5, TimeUnit.SECONDS)).as("body closed").isTrue();
-            // a second close would come from another completion path shortly after the first one
-            Thread.sleep(20);
             assertThat(this.closes).as("body close count").hasValue(1);
+        }
+
+        private void assertClosedOnceAfterRelease() throws InterruptedException {
+            var thread = this.writerThread;
+            if (thread != null) {
+                assertThat(thread.join(Duration.ofSeconds(5))).as("request thread finished").isTrue();
+            }
+            this.assertClosedOnce();
         }
     }
 
@@ -823,6 +829,19 @@ public abstract class HttpServerTestKit {
             Thread.sleep(10);
         }
         assertThat(counter).hasValue(expected);
+    }
+
+    protected static long awaitStalled(AtomicLong produced) throws InterruptedException {
+        var deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        var previous = -1L;
+        var current = produced.get();
+        while (current != previous && System.nanoTime() < deadline) {
+            Thread.sleep(250);
+            previous = current;
+            current = produced.get();
+        }
+        assertThat(current).as("bytes produced while the client does not read").isEqualTo(previous);
+        return current;
     }
 
     private static ByteBuffer buffer(byte[] data, ResponseBodyTest.BufferKind kind) {
@@ -888,7 +907,7 @@ public abstract class HttpServerTestKit {
             assertThat(response.code()).isEqualTo(200);
             assertThat(response.body().string()).isEqualTo("hello world");
         }
-        Thread.sleep(1000);
+        verify(this.observation, timeout(1000)).end();
         verifyResponse("GET", "/", 200, null);
     }
 
@@ -1580,6 +1599,9 @@ public abstract class HttpServerTestKit {
         }
         this.readinessProbePromise.setValue(readinessProbe);
         this.livenessProbePromise.setValue(livenessProbe);
+        for (var body : this.trackingBodies) {
+            body.assertClosedOnceAfterRelease();
+        }
     }
 
     protected static <T> ValueOf<T> valueOf(T instance) {

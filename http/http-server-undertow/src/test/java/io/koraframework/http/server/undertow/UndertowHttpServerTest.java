@@ -293,9 +293,7 @@ class UndertowHttpServerTest extends HttpServerTestKit {
                 var head = raw.readHead();
                 assertThat(head.header("Transfer-Encoding")).isEqualToIgnoringCase("chunked");
 
-                Thread.sleep(250);
-                var stalledAt = produced.get();
-                Thread.sleep(250);
+                var stalledAt = awaitStalled(produced);
                 assertThat(stalledAt).isLessThan(total);
                 assertThat(produced.get()).isLessThanOrEqualTo(stalledAt + (long) MAX_PENDING_CHUNKS * STREAM_CHUNK_SIZE);
 
