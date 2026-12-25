@@ -2,13 +2,15 @@ package io.koraframework.json.ksp
 
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.isConstructor
+import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.*
-import com.squareup.kotlinpoet.ParameterizedTypeName
-import com.squareup.kotlinpoet.STAR
-import com.squareup.kotlinpoet.TypeName
+import com.squareup.kotlinpoet.*
+import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
+import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
@@ -198,3 +200,102 @@ fun detectSealedHierarchyTypeVariables(jsonClassDeclaration: KSClassDeclaration,
     }
     return map
 }
+
+internal fun KSClassDeclaration.requireConcreteClass(mapperKind: String, noMapperReason: String, abstractProblem: String) {
+    if (this.classKind != ClassKind.CLASS) {
+        throw ProcessingErrorException(
+            """
+            Json$mapperKind can't be generated for type:
+              ${this.qualifiedName!!.asString()}
+
+            Problem:
+              @Json$mapperKind can be generated only for concrete classes and data classes.
+
+            Hint:
+              Interfaces, annotations, enums, primitives, and arrays $noMapperReason
+
+            Fix:
+              Move @Json$mapperKind/@Json to a concrete class or data class, or provide a custom Json$mapperKind<${this.qualifiedName!!.asString()}> component.
+            """.trimIndent(),
+            this
+        )
+    }
+    if (this.modifiers.contains(Modifier.ABSTRACT)) {
+        throw ProcessingErrorException(
+            """
+            Json$mapperKind can't be generated for abstract type:
+              ${this.qualifiedName!!.asString()}
+
+            Problem:
+              $abstractProblem
+
+            Hint:
+              Kora can generate ${mapperKind.lowercase()}s for concrete classes and data classes. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
+
+            Fix:
+              Make the type concrete, use a supported sealed hierarchy, or provide a custom Json$mapperKind<${this.qualifiedName!!.asString()}> component.
+            """.trimIndent(),
+            this
+        )
+    }
+}
+
+internal fun KSType.isJsonNullable() = declaration.let { it is KSClassDeclaration && it.toClassName() == JsonTypes.jsonNullable }
+
+internal data class AnnotatedFunction(val function: KSFunctionDeclaration, val isStatic: Boolean)
+
+internal fun KSClassDeclaration.findAnnotatedFunction(annotation: ClassName, functionKind: String): AnnotatedFunction? {
+    val companion = this.declarations
+        .filterIsInstance<KSClassDeclaration>()
+        .firstOrNull { it.isCompanionObject }
+    val companionFunctions = companion?.getAllFunctions().orEmpty().map { AnnotatedFunction(it, true) }
+    val bodyFunctions = this.getAllFunctions().filter { !it.isConstructor() }.map { AnnotatedFunction(it, false) }
+    val functions = (companionFunctions + bodyFunctions)
+        .filter { it.function.isAnnotationPresent(annotation) }
+        .toList()
+    if (functions.size > 1) {
+        throw ProcessingErrorException(
+            "Type ${this.simpleName.asString()} has multiple $functionKind, only one is allowed",
+            functions[1].function
+        )
+    }
+    return functions.firstOrNull()
+}
+
+internal fun TypeSpec.Builder.addSubtypeDelegates(
+    subtypes: List<KSClassDeclaration>,
+    typeArgMap: IdentityHashMap<KSTypeParameter, TypeName>,
+    delegateType: ClassName,
+    fieldName: (KSClassDeclaration) -> String
+) {
+    val constructor = FunSpec.constructorBuilder()
+    for (subtype in subtypes) {
+        val name = fieldName(subtype)
+        val type = delegateType.parameterizedBy(subtype.toTypeName(subtype.typeParameters.map { typeArgMap[it] ?: STAR }))
+        constructor.addParameter(name, type)
+        constructor.addStatement("this.%L = %L", name, name)
+        this.addProperty(name, type, KModifier.PRIVATE)
+    }
+    this.primaryConstructor(constructor.build())
+}
+
+internal data class EnumValue(val type: TypeName, val accessor: String)
+
+internal fun KSClassDeclaration.detectEnumValue(): EnumValue {
+    for (function in this.getAllFunctions()) {
+        if (function.isPublic() && function.parameters.isEmpty() && function.isAnnotationPresent(JsonTypes.json)) {
+            val typeName = function.returnType!!.toTypeName()
+            return EnumValue(typeName, function.simpleName.asString())
+        }
+    }
+    val typeName = String::class.asTypeName()
+    return EnumValue(typeName, "toString")
+}
+
+internal fun jsonPathFunction(): FunSpec = FunSpec.builder("__jsonPath")
+    .addModifiers(KModifier.PRIVATE)
+    .addParameter("__parser", JsonTypes.jsonParser)
+    .returns(String::class)
+    .addStatement("val __p = __parser.streamReadContext().pathAsPointer().toString()")
+    .addStatement("return if (__p.isEmpty()) %S else __p", "<root>")
+    .build()

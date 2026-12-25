@@ -6,8 +6,6 @@ import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 
@@ -20,14 +18,14 @@ public class EnumWriterGenerator {
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonWriter, typeName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(typeElement);
-        var enumValue = this.detectValueType(typeElement);
-        var delegateType = ParameterizedTypeName.get(JsonTypes.enumJsonWriter, typeName, enumValue.type.box());
+        var enumValue = JsonUtils.detectEnumValue(typeElement);
+        var delegateType = ParameterizedTypeName.get(JsonTypes.enumJsonWriter, typeName, enumValue.type().box());
 
         typeBuilder.addField(delegateType, "delegate", Modifier.PRIVATE, Modifier.FINAL);
         typeBuilder.addMethod(MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC)
-            .addParameter(ParameterizedTypeName.get(JsonTypes.jsonWriter, enumValue.type.box()), "valueWriter")
-            .addCode("this.delegate = new $T<>($T.values(), $T::$N, valueWriter);\n", JsonTypes.enumJsonWriter, typeName, typeName, enumValue.accessor)
+            .addParameter(ParameterizedTypeName.get(JsonTypes.jsonWriter, enumValue.type().box()), "valueWriter")
+            .addCode("this.delegate = new $T<>($T.values(), $T::$N, valueWriter);\n", JsonTypes.enumJsonWriter, typeName, typeName, enumValue.accessor())
             .build());
         typeBuilder.addMethod(MethodSpec.methodBuilder("write")
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -38,23 +36,5 @@ public class EnumWriterGenerator {
             .build()
         );
         return typeBuilder.build();
-    }
-
-    record EnumValue(TypeName type, String accessor) {}
-
-    private EnumValue detectValueType(TypeElement typeElement) {
-        for (var enclosedElement : typeElement.getEnclosedElements()) {
-            if (!enclosedElement.getModifiers().contains(Modifier.PUBLIC)) continue;
-            if (enclosedElement.getModifiers().contains(Modifier.STATIC)) continue;
-            if (enclosedElement.getKind() != ElementKind.METHOD) continue;
-            if (enclosedElement instanceof ExecutableElement executableElement && executableElement.getParameters().isEmpty()) {
-                if (AnnotationUtils.isAnnotationPresent(executableElement, JsonTypes.json)) {
-                    var typeName = TypeName.get(executableElement.getReturnType());
-                    return new EnumValue(typeName, executableElement.getSimpleName().toString());
-                }
-            }
-        }
-        var typeName = ClassName.get(String.class);
-        return new EnumValue(typeName, "toString");
     }
 }

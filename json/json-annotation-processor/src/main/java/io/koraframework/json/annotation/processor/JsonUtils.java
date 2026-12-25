@@ -1,7 +1,13 @@
 package io.koraframework.json.annotation.processor;
 
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeSpec;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
+import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 
@@ -10,6 +16,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.List;
+import java.util.function.Function;
 
 
 public final class JsonUtils {
@@ -136,4 +143,77 @@ public final class JsonUtils {
     }
 
     public record Discriminator(String field, @Nullable String defaultValue) {}
+
+    public static void requireConcreteClass(TypeElement jsonClass, String mapperKind, String noMapperReason, String abstractProblem) {
+        if (jsonClass.getKind() != ElementKind.CLASS && jsonClass.getKind() != ElementKind.RECORD) {
+            throw new ProcessingErrorException("""
+                Json%1$s can't be generated for type:
+                  %2$s
+
+                Problem:
+                  @Json%1$s can be generated only for concrete classes and records.
+
+                Hint:
+                  Interfaces, annotations, enums, primitives, and arrays %3$s
+
+                Fix:
+                  Move @Json%1$s/@Json to a concrete class or record, or provide a custom Json%1$s<%2$s> component.
+                """.formatted(mapperKind, jsonClass, noMapperReason), jsonClass);
+        }
+        if (jsonClass.getModifiers().contains(Modifier.ABSTRACT)) {
+            throw new ProcessingErrorException("""
+                Json%1$s can't be generated for abstract type:
+                  %2$s
+
+                Problem:
+                  %3$s
+
+                Hint:
+                  Kora can generate %4$ss for concrete classes and records. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
+
+                Fix:
+                  Make the type concrete, use a supported sealed hierarchy, or provide a custom Json%1$s<%2$s> component.
+                """.formatted(mapperKind, jsonClass, abstractProblem, CommonUtils.decapitalize(mapperKind)), jsonClass);
+        }
+    }
+
+    public static String jsonName(VariableElement param, @Nullable AnnotationMirror jsonField, CommonUtils.@Nullable NameConverter nameConverter) {
+        var name = param.getSimpleName().toString();
+        if (jsonField == null) {
+            return nameConverter == null ? name : nameConverter.convert(name);
+        }
+        var jsonFieldValue = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(jsonField, "value");
+        return jsonFieldValue == null || jsonFieldValue.isBlank() ? name : jsonFieldValue;
+    }
+
+    public static void addSubtypeDelegates(TypeSpec.Builder typeBuilder, List<? extends Element> subtypes, ClassName delegateType, Function<Element, String> fieldName) {
+        var constructor = MethodSpec.constructorBuilder()
+            .addModifiers(Modifier.PUBLIC);
+        for (var subtype : subtypes) {
+            var name = fieldName.apply(subtype);
+            var type = ParameterizedTypeName.get(delegateType, TypeName.get(subtype.asType()));
+            constructor.addParameter(type, name);
+            constructor.addStatement("this.$L = $L", name, name);
+            typeBuilder.addField(type, name, Modifier.PRIVATE, Modifier.FINAL);
+        }
+        typeBuilder.addMethod(constructor.build());
+    }
+
+    public record EnumValue(TypeName type, String accessor) {}
+
+    public static EnumValue detectEnumValue(TypeElement typeElement) {
+        for (var enclosedElement : typeElement.getEnclosedElements()) {
+            if (!enclosedElement.getModifiers().contains(Modifier.PUBLIC)) continue;
+            if (enclosedElement.getModifiers().contains(Modifier.STATIC)) continue;
+            if (enclosedElement.getKind() != ElementKind.METHOD) continue;
+            if (enclosedElement instanceof ExecutableElement executableElement && executableElement.getParameters().isEmpty()) {
+                if (AnnotationUtils.isAnnotationPresent(executableElement, JsonTypes.json)) {
+                    var typeName = TypeName.get(executableElement.getReturnType());
+                    return new EnumValue(typeName, executableElement.getSimpleName().toString());
+                }
+            }
+        }
+        var typeName = ClassName.get(String.class);
+        return new EnumValue(typeName, "toString");
+    }
 }

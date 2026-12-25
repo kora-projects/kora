@@ -44,7 +44,7 @@ public class JsonProcessor {
         this.elements = processingEnv.getElementUtils();
         this.types = processingEnv.getTypeUtils();
         var knownTypes = new KnownType();
-        this.readerTypeMetaParser = new ReaderTypeMetaParser(this.processingEnv, knownTypes);
+        this.readerTypeMetaParser = new ReaderTypeMetaParser(knownTypes);
         this.writerTypeMetaParser = new WriterTypeMetaParser(processingEnv, knownTypes);
         this.writerGenerator = new JsonWriterGenerator(this.processingEnv);
         this.readerGenerator = new JsonReaderGenerator(this.processingEnv);

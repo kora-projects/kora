@@ -7,8 +7,8 @@ import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.json.ksp.JsonTypes
+import io.koraframework.json.ksp.findAnnotatedFunction
 import io.koraframework.json.ksp.jsonWriterName
-import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
@@ -69,28 +69,7 @@ class DelegatingJsonWriterGenerator {
     }
 
     fun detectWriterMethod(declaration: KSClassDeclaration): WriterValue? {
-        val companion = declaration.declarations
-            .filterIsInstance<KSClassDeclaration>()
-            .firstOrNull { it.isCompanionObject }
-        val companionMethods = companion
-            ?.getAllFunctions()
-            ?.filter { it.isAnnotationPresent(JsonTypes.jsonWriterAnnotation) }
-            ?.toList()
-            .orEmpty()
-        val bodyMethods = declaration.getAllFunctions()
-            .filter { it.isAnnotationPresent(JsonTypes.jsonWriterAnnotation) }
-            .toList()
-        val methods = companionMethods + bodyMethods
-        if (methods.isEmpty()) {
-            return null
-        }
-        if (methods.size > 1) {
-            throw ProcessingErrorException(
-                "Type ${declaration.simpleName.asString()} has multiple @JsonWriter methods, only one is allowed",
-                methods[1]
-            )
-        }
-        val method = methods[0]
+        val (method, isStatic) = declaration.findAnnotatedFunction(JsonTypes.jsonWriterAnnotation, "@JsonWriter methods") ?: return null
         if (!method.isPublic()) {
             throw ProcessingErrorException("@JsonWriter method must be public", method)
         }
@@ -99,7 +78,6 @@ class DelegatingJsonWriterGenerator {
             throw ProcessingErrorException("@JsonWriter method must return a value", method)
         }
         val valueType = method.returnType!!.toTypeName()
-        val isStatic = method in companionMethods
         if (isStatic) {
             if (method.parameters.size != 1) {
                 throw ProcessingErrorException(

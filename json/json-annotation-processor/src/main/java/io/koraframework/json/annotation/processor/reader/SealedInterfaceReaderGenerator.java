@@ -13,7 +13,6 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import java.util.List;
 
 import static io.koraframework.annotation.processor.common.CommonUtils.decapitalize;
 
@@ -39,7 +38,7 @@ public class SealedInterfaceReaderGenerator {
         }
         var permittedSubclasses = SealedTypeUtils.collectFinalPermittedSubtypes(this.types, this.elements, jsonElement);
 
-        this.addReaders(typeBuilder, permittedSubclasses);
+        JsonUtils.addSubtypeDelegates(typeBuilder, permittedSubclasses, JsonTypes.jsonReader, this::getReaderFieldName);
 
         var discriminator = JsonUtils.discriminator(this.types, jsonElement);
         var discriminatorField = discriminator == null ? "@type" : discriminator.field();
@@ -92,20 +91,6 @@ public class SealedInterfaceReaderGenerator {
             .build());
 
         return typeBuilder.build();
-    }
-
-    private void addReaders(TypeSpec.Builder typeBuilder, List<? extends Element> jsonElements) {
-        var constructor = MethodSpec.constructorBuilder()
-            .addModifiers(Modifier.PUBLIC);
-        jsonElements.forEach(elem -> {
-            var fieldName = getReaderFieldName(elem);
-            var fieldType = ParameterizedTypeName.get(JsonTypes.jsonReader, TypeName.get(elem.asType()));
-            var readerField = FieldSpec.builder(fieldType, fieldName, Modifier.PRIVATE, Modifier.FINAL);
-            constructor.addParameter(fieldType, fieldName);
-            constructor.addStatement("this.$L = $L", fieldName, fieldName);
-            typeBuilder.addField(readerField.build());
-        });
-        typeBuilder.addMethod(constructor.build());
     }
 
     private String getReaderFieldName(Element elem) {

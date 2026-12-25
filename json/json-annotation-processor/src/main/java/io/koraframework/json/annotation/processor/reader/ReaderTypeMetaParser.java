@@ -11,54 +11,23 @@ import io.koraframework.json.annotation.processor.KnownType;
 import io.koraframework.json.annotation.processor.reader.JsonClassReaderMeta.FieldMeta;
 import io.koraframework.json.annotation.processor.reader.ReaderFieldType.KnownTypeReaderMeta;
 
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.util.Elements;
 import java.util.ArrayList;
 import java.util.Objects;
 
 public class ReaderTypeMetaParser {
-    private final Elements elements;
     private final KnownType knownTypes;
 
-    public ReaderTypeMetaParser(ProcessingEnvironment env, KnownType knownTypes) {
-        this.elements = env.getElementUtils();
+    public ReaderTypeMetaParser(KnownType knownTypes) {
         this.knownTypes = knownTypes;
     }
 
     public JsonClassReaderMeta parse(TypeElement jsonClass, TypeMirror typeMirror) throws ProcessingErrorException {
-        if (jsonClass.getKind() != ElementKind.CLASS && jsonClass.getKind() != ElementKind.RECORD) {
-            throw new ProcessingErrorException("""
-                JsonReader can't be generated for type:
-                  %s
-
-                Problem:
-                  @JsonReader can be generated only for concrete classes and records.
-
-                Hint:
-                  Interfaces, annotations, enums, primitives, and arrays don't have a constructor that can be used to create an object from JSON.
-
-                Fix:
-                  Move @JsonReader/@Json to a concrete class or record, or provide a custom JsonReader<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
-        if (jsonClass.getModifiers().contains(Modifier.ABSTRACT)) {
-            throw new ProcessingErrorException("""
-                JsonReader can't be generated for abstract type:
-                  %s
-
-                Problem:
-                  Abstract classes can't be instantiated while reading JSON.
-
-                Hint:
-                  Kora can generate readers for concrete classes and records. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
-
-                Fix:
-                  Make the type concrete, use a supported sealed hierarchy, or provide a custom JsonReader<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
+        JsonUtils.requireConcreteClass(jsonClass, "Reader",
+            "don't have a constructor that can be used to create an object from JSON.",
+            "Abstract classes can't be instantiated while reading JSON.");
 
         var jsonConstructor = Objects.requireNonNull(this.findJsonConstructor(jsonClass));
         var fields = new ArrayList<FieldMeta>(jsonConstructor.getParameters().size());
@@ -152,7 +121,7 @@ public class ReaderTypeMetaParser {
 
     private FieldMeta parseField(TypeElement jsonClass, VariableElement parameter, CommonUtils.NameConverter nameConverter) {
         var jsonField = this.findJsonField(jsonClass, parameter);
-        var jsonName = this.parseJsonName(parameter, jsonField, nameConverter);
+        var jsonName = JsonUtils.jsonName(parameter, jsonField, nameConverter);
         var reader = CommonUtils.parseMapping(parameter).getMapping(JsonTypes.jsonReader);
         if (reader == null) {
             var field = JsonUtils.fieldByParameter(jsonClass, parameter);
@@ -175,21 +144,5 @@ public class ReaderTypeMetaParser {
             return null;
         }
         return AnnotationUtils.findAnnotation(field, JsonTypes.jsonFieldAnnotation);
-    }
-
-    private String parseJsonName(VariableElement param, @Nullable AnnotationMirror jsonField, CommonUtils.@Nullable NameConverter nameConverter) {
-        if (jsonField == null) {
-            if (nameConverter != null) {
-                return nameConverter.convert(param.getSimpleName().toString());
-            } else {
-                return param.getSimpleName().toString();
-            }
-        }
-
-        var jsonFieldValue = (String) AnnotationUtils.parseAnnotationValue(this.elements, jsonField, "value");
-        if (jsonFieldValue != null && !jsonFieldValue.isBlank()) {
-            return jsonFieldValue;
-        }
-        return param.getSimpleName().toString();
     }
 }
