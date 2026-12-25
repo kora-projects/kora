@@ -108,7 +108,9 @@ public class KafkaTestContainer implements AfterEachCallback, TestInstancePostPr
             getParams().withAdmin(a -> {
                 try {
                     a.deleteTopics(params.createdTopics(), new DeleteTopicsOptions().timeoutMs(1000)).all().get();
-                } catch (InterruptedException | ExecutionException e) {
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ignored) {
                 }
             });
             context.getStore(NAMESPACE).remove(context.getRequiredTestMethod(), KafkaParams.class);

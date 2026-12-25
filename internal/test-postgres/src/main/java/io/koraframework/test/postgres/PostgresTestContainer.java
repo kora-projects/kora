@@ -57,7 +57,9 @@ public final class PostgresTestContainer implements TestExecutionListener, Param
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException ex) {
-                    throw new RuntimeException(e);
+                    Thread.currentThread().interrupt();
+                    ex.addSuppressed(e);
+                    throw new RuntimeException(ex);
                 }
             }
         }
