@@ -56,6 +56,8 @@ public class DefaultKafkaConsumerMetricsFactory {
             }
         }
 
+        private static final Tags PROCESS_TAGS = Tags.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "process");
+
         protected final Map<RecordsKey, Timer> batchDurationCache = new ConcurrentHashMap<>();
         protected final Map<RecordKey, Timer> recordDurationCache = new ConcurrentHashMap<>();
         protected final Map<LagKey, AtomicLong> lagGaugeCache = new ConcurrentHashMap<>();
@@ -131,108 +133,60 @@ public class DefaultKafkaConsumerMetricsFactory {
         protected Timer.Builder createMetricRecordsDuration(RecordsKey metricKey,
                                                             ConsumerRecords<?, ?> records,
                                                             @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-
-            var tags = new ArrayList<Tag>(8 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CONSUMER_GROUP_NAME.getKey(), context.groupId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "process"));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_CONFIG_PATH, context.listenerConfig()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_NAME_SIMPLE, context.listenerSimpleName()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_NAME_CANONICAL, context.listenerCanonicalName()));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = createTags(PROCESS_TAGS, Tags.of(createErrorTag(metricKey.errorType)), metricKey.extraTags);
 
             return Timer.builder("messaging.process.batch.duration")
                 .serviceLevelObjectives(context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Timer.Builder createMetricRecordDuration(RecordKey metricKey,
                                                            ConsumerRecord<?, ?> record,
                                                            @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-
-            var tags = new ArrayList<Tag>(10 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CONSUMER_GROUP_NAME.getKey(), context.groupId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "process"));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_CONFIG_PATH, context.listenerConfig()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_NAME_SIMPLE, context.listenerSimpleName()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_NAME_CANONICAL, context.listenerCanonicalName()));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.topic()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_PARTITION_ID.getKey(), String.valueOf(metricKey.partition())));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var dynamicTags = createPartitionTags(metricKey.topic, metricKey.partition).and(createErrorTag(metricKey.errorType));
+            var tags = createTags(PROCESS_TAGS, dynamicTags, metricKey.extraTags);
 
             return Timer.builder("messaging.process.duration")
                 .serviceLevelObjectives(context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Gauge.Builder<AtomicLong> createMetricLag(LagKey metricKey, TopicPartition partition, AtomicLong counter) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var tags = new ArrayList<Tag>(8 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CONSUMER_GROUP_NAME.getKey(), context.groupId()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_CONFIG_PATH, context.listenerConfig()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_NAME_SIMPLE, context.listenerSimpleName()));
-            tags.add(Tag.of(DefaultKafkaConsumerTelemetry.SYSTEM_NAME_CANONICAL, context.listenerCanonicalName()));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.topic()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_PARTITION_ID.getKey(), String.valueOf(metricKey.partition())));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = createTags(Tags.empty(), createPartitionTags(metricKey.topic, metricKey.partition), metricKey.extraTags);
 
             return Gauge.builder("messaging.kafka.consumer.lag", counter, AtomicLong::get)
-                .tags(Tags.of(tags));
+                .tags(tags);
+        }
+
+        private Tags createTags(Tags operationTags, Tags dynamicTags, @Nullable Tags extraTags) {
+            var configTags = new ArrayList<Tag>(context.config().metrics().tags().size());
+            for (var e : context.config().metrics().tags().entrySet()) {
+                configTags.add(Tag.of(e.getKey(), e.getValue()));
+            }
+            return Tags.of(
+                    MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA,
+                    MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId(),
+                    MessagingIncubatingAttributes.MESSAGING_CONSUMER_GROUP_NAME.getKey(), context.groupId(),
+                    DefaultKafkaConsumerTelemetry.SYSTEM_CONFIG_PATH, context.listenerConfig(),
+                    DefaultKafkaConsumerTelemetry.SYSTEM_NAME_SIMPLE, context.listenerSimpleName(),
+                    DefaultKafkaConsumerTelemetry.SYSTEM_NAME_CANONICAL, context.listenerCanonicalName())
+                .and(operationTags)
+                .and(configTags)
+                .and(dynamicTags)
+                .and(extraTags);
+        }
+
+        private static Tags createPartitionTags(String topic, int partition) {
+            return Tags.of(
+                MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), topic,
+                MessagingIncubatingAttributes.MESSAGING_DESTINATION_PARTITION_ID.getKey(), String.valueOf(partition));
+        }
+
+        private static Tag createErrorTag(@Nullable Class<? extends Throwable> errorType) {
+            var errorValue = errorType == null ? "" : Objects.requireNonNullElseGet(errorType.getCanonicalName(), errorType::getName);
+            return Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue);
         }
     }
 }

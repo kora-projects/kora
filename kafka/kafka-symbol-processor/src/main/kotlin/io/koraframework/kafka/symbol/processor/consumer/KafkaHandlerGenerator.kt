@@ -56,12 +56,10 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
         val valueType = recordType.typeArguments[1].copy(false)
         if (keyType == STAR || keyType == ANY) {
             keyType = BYTE_ARRAY
-        } else if (keyType !is ParameterizedTypeName && keyType !is ClassName) {
-            throw ProcessingErrorException(invalidRecordTypeError(function, "key", keyType.toString()), function)
+        } else {
+            checkRecordType(function, "key", keyType)
         }
-        if (valueType !is ParameterizedTypeName && valueType !is ClassName) {
-            throw ProcessingErrorException(invalidRecordTypeError(function, "value", valueType.toString()), function)
-        }
+        checkRecordType(function, "value", valueType)
         val catchesKeyException = parameters.any { it is ConsumerParameter.KeyDeserializationException || it is ConsumerParameter.Exception }
         val catchesValueException = parameters.any { it is ConsumerParameter.ValueDeserializationException || it is ConsumerParameter.Exception }
         val handlerType = recordHandler.parameterizedBy(keyType, valueType)
@@ -117,16 +115,13 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
         val recordsParameter = parameters.first { it is ConsumerParameter.Records } as ConsumerParameter.Records
 
         var keyTypeName = recordsParameter.key?.toTypeName()?.copy(false)
-        val valueTypeName = recordsParameter.value?.toTypeName()?.copy(false)
 
         if (keyTypeName == null || keyTypeName == STAR || keyTypeName == ANY) {
             keyTypeName = BYTE_ARRAY
-        } else if (keyTypeName !is ParameterizedTypeName && keyTypeName !is ClassName) {
-            throw ProcessingErrorException(invalidRecordTypeError(function, "key", keyTypeName.toString()), function)
+        } else {
+            checkRecordType(function, "key", keyTypeName)
         }
-        if (valueTypeName !is ParameterizedTypeName && valueTypeName !is ClassName) {
-            throw ProcessingErrorException(invalidRecordTypeError(function, "value", valueTypeName.toString()), function)
-        }
+        val valueTypeName = checkRecordType(function, "value", recordsParameter.value?.toTypeName()?.copy(false))
         val handlerType = recordsHandler.parameterizedBy(keyTypeName, valueTypeName)
         b.returns(handlerType)
         b.controlFlow("return %T { consumer, tctx, records ->", handlerType) {
@@ -155,7 +150,7 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
         }
 
         val keyTag = recordsParameter.key?.parseTag()
-        val valueTag = recordsParameter.value.parseTag()
+        val valueTag = recordsParameter.value?.parseTag()
 
         return HandlerFunction(b.build(), keyTypeName, keyTag, valueTypeName, valueTag)
     }
@@ -182,13 +177,11 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
             throw ProcessingErrorException(noPayloadParameterError(functionDeclaration), functionDeclaration)
         }
         var keyType = keyParameter?.parameter?.type?.toTypeName()?.copy(false)
-        if (keyType != null && keyType !is ClassName && keyType !is ParameterizedTypeName) {
-            throw ProcessingErrorException(invalidRecordTypeError(functionDeclaration, "key", keyType.toString()), functionDeclaration)
+        if (keyType != null) {
+            checkRecordType(functionDeclaration, "key", keyType)
         }
         val valueType = valueParameter.parameter.type.toTypeName().copy(false)
-        if (valueType !is ClassName && valueType !is ParameterizedTypeName) {
-            throw ProcessingErrorException(invalidRecordTypeError(functionDeclaration, "value", valueType.toString()), functionDeclaration)
-        }
+        checkRecordType(functionDeclaration, "value", valueType)
         if (keyType == null) {
             keyType = BYTE_ARRAY
         }
@@ -273,6 +266,13 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
         val valueTag = valueParameter.parameter.parseTag()
 
         return HandlerFunction(b.build(), keyType, keyTag, valueType, valueTag)
+    }
+
+    private fun checkRecordType(method: KSFunctionDeclaration, part: String, type: TypeName?): TypeName {
+        if (type !is ParameterizedTypeName && type !is ClassName) {
+            throw ProcessingErrorException(invalidRecordTypeError(method, part, type.toString()), method)
+        }
+        return type
     }
 
     private fun invalidRecordTypeError(method: KSFunctionDeclaration, part: String, type: String): String {
