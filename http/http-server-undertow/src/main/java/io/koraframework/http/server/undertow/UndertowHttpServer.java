@@ -71,7 +71,7 @@ public class UndertowHttpServer implements HttpServer, ReadinessProbe {
             var data = StructuredArgument.marker("port", port);
             logger.info(data, "HTTP Server {} (Undertow) started on port {} in {}", name, port, TimeUtils.tookForLogging(started));
         } catch (Exception e) {
-            if (e.getCause() instanceof BindException be) {
+            if (e.getCause() instanceof BindException be && String.valueOf(be.getMessage()).contains("already in use")) {
                 throw new IllegalStateException("HTTP server '%s' (Undertow) failed to start on port '%s': port is already in use; stop the other process or configure a different port".formatted(name, httpServerConfig.get().port()), be);
             } else {
                 throw new IllegalStateException("HTTP server '%s' (Undertow) failed to start on port '%s': %s; check server config, handler initialization, and network binding".formatted(name, httpServerConfig.get().port(), e.getMessage()), e);
