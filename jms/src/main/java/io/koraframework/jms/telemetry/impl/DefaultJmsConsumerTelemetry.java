@@ -11,6 +11,8 @@ import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.propagation.TextMapGetter;
 import io.opentelemetry.semconv.incubating.MessagingIncubatingAttributes;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.jms.JMSException;
 import javax.jms.Message;
@@ -41,6 +43,8 @@ public class DefaultJmsConsumerTelemetry implements JmsConsumerTelemetry {
             DefaultJmsConsumerTelemetryFactory.NOOP_TRACER
         );
     }
+
+    private static final Logger log = LoggerFactory.getLogger(DefaultJmsConsumerTelemetry.class);
 
     protected final TelemetryContext context;
     protected final DefaultJmsConsumerLoggerFactory.DefaultJmsConsumerLogger logger;
@@ -113,6 +117,7 @@ public class DefaultJmsConsumerTelemetry implements JmsConsumerTelemetry {
                 }
                 return headers;
             } catch (JMSException e) {
+                log.debug("Failed to read JMS message property names for trace context", e);
                 return List.of();
             }
         }
@@ -126,6 +131,7 @@ public class DefaultJmsConsumerTelemetry implements JmsConsumerTelemetry {
             try {
                 return carrier.getStringProperty(key);
             } catch (JMSException e) {
+                log.debug("Failed to read JMS message property '{}' for trace context", key, e);
                 return null;
             }
         }
