@@ -2,18 +2,13 @@ package io.koraframework.resilient.annotation.processor.aop;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 
 import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.TypeMirror;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 
@@ -36,30 +31,12 @@ public class RateLimitKoraAspect implements KoraAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@RateLimited", method, CommonClassNames.publisher), method);
-        } else if(MethodUtils.isCompletionStage(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@RateLimited", method, method.getReturnType()), method);
-        } else if(MethodUtils.isFuture(method)) {
+        ResilientAopUtils.checkReturnTypeSupported(method, ANNOTATION_TYPE);
+        if (MethodUtils.isCompletionStage(method)) {
             throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@RateLimited", method, method.getReturnType()), method);
         }
 
-        final Optional<? extends AnnotationMirror> mirror = method.getAnnotationMirrors().stream()
-            .filter(a -> a.getAnnotationType().toString().equals(ANNOTATION_TYPE.canonicalName()))
-            .findFirst();
-
-        final TypeMirror rateLimiterTypeMirror = mirror.flatMap(a -> a.getElementValues().entrySet().stream()
-                .filter(e -> e.getKey().getSimpleName().contentEquals("value"))
-                .map(e -> (TypeMirror) e.getValue().getValue())
-                .findFirst())
-            .orElseThrow();
-
-        var rateLimiterElement = (TypeElement) env.getTypeUtils().asElement(rateLimiterTypeMirror);
-        var baseRateLimiterType = env.getElementUtils().getTypeElement(RATE_LIMITER.canonicalName()).asType();
-        if (!env.getTypeUtils().isAssignable(rateLimiterTypeMirror, baseRateLimiterType)) {
-            throw new ProcessingErrorException(ResilientAopErrors.invalidResilientContractError("@RateLimited", method, RATE_LIMITER.canonicalName()), method);
-        }
-        var rateLimiterType = env.getTypeUtils().getDeclaredType(rateLimiterElement);
+        var rateLimiterType = ResilientAopUtils.resolveContract(env, method, ANNOTATION_TYPE, RATE_LIMITER);
         var fieldRateLimiter = aspectContext.fieldFactory().constructorParam(rateLimiterType, List.of());
 
         return new ApplyResult.MethodBody(buildBodySync(method, superCall, fieldRateLimiter));

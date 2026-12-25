@@ -2,19 +2,13 @@ package io.koraframework.resilient.annotation.processor.aop;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 
 import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.TypeMirror;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -37,27 +31,9 @@ public class RetryKoraAspect implements KoraAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@Retryable", method, CommonClassNames.publisher), method);
-        } else if(MethodUtils.isFuture(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@Retryable", method, method.getReturnType()), method);
-        }
+        ResilientAopUtils.checkReturnTypeSupported(method, ANNOTATION_TYPE);
 
-        final Optional<? extends AnnotationMirror> mirror = method.getAnnotationMirrors().stream()
-            .filter(a -> a.getAnnotationType().toString().equals(ANNOTATION_TYPE.canonicalName()))
-            .findFirst();
-        final TypeMirror retryTypeMirror = mirror.flatMap(a -> a.getElementValues().entrySet().stream()
-                .filter(e -> e.getKey().getSimpleName().contentEquals("value"))
-                .map(e -> (TypeMirror) e.getValue().getValue())
-                .findFirst())
-            .orElseThrow();
-
-        var retryElement = (TypeElement) env.getTypeUtils().asElement(retryTypeMirror);
-        var baseRetryType = env.getElementUtils().getTypeElement(RETRY.canonicalName()).asType();
-        if (!env.getTypeUtils().isAssignable(retryTypeMirror, baseRetryType)) {
-            throw new ProcessingErrorException(ResilientAopErrors.invalidResilientContractError("@Retryable", method, RETRY.canonicalName()), method);
-        }
-        var retryType = env.getTypeUtils().getDeclaredType(retryElement);
+        var retryType = ResilientAopUtils.resolveContract(env, method, ANNOTATION_TYPE, RETRY);
         var fieldRetrier = aspectContext.fieldFactory().constructorParam(retryType, List.of());
 
         final CodeBlock body;

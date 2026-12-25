@@ -1,29 +1,16 @@
 package io.koraframework.resilient.symbol.processor.aop
 
 import com.google.devtools.ksp.KspExperimental
-import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
-import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.aop.symbol.processor.KoraAspect
-import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
-import io.koraframework.ksp.common.AnnotationUtils.findValue
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
 import io.koraframework.ksp.common.FunctionUtils.isFlow
-import io.koraframework.ksp.common.FunctionUtils.isFlux
-import io.koraframework.ksp.common.FunctionUtils.isFuture
-import io.koraframework.ksp.common.FunctionUtils.isMono
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.FunctionUtils.isVoid
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
-import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.Future
 
 @KspExperimental
 class RetryKoraAspect(val resolver: Resolver) : KoraAspect {
@@ -48,27 +35,9 @@ class RetryKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        if (ksFunction.isFuture()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Retryable", ksFunction, Future::class.java), ksFunction)
-        } else if (ksFunction.isCompletionStage()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Retryable", ksFunction, CompletionStage::class.java), ksFunction)
-        } else if (ksFunction.isMono()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Retryable", ksFunction, CommonClassNames.mono), ksFunction)
-        } else if (ksFunction.isFlux()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Retryable", ksFunction, CommonClassNames.flux), ksFunction)
-        }
-
-        val retryType = ksFunction.findAnnotation(ANNOTATION_TYPE)!!
-            .findValue<KSType>("value")!!
-        val baseRetry = resolver.getClassDeclarationByName(RETRY.canonicalName)!!.asStarProjectedType()
-        if (!baseRetry.isAssignableFrom(retryType)) {
-            throw ProcessingErrorException(invalidResilientContractError("@Retryable", ksFunction, RETRY.canonicalName), ksFunction)
-        }
+        val retryType = resolver.resolveContract(ksFunction, ANNOTATION_TYPE, RETRY)
         val retryName = retryType.declaration.simpleName.asString()
-        val fieldRetrier = aspectContext.fieldFactory.constructorParam(
-            retryType.toTypeName(),
-            listOf()
-        )
+        val fieldRetrier = aspectContext.fieldFactory.constructorParam(retryType, listOf())
 
         val body = if (ksFunction.isFlow()) {
             buildBodyFlow(ksFunction, superCall, fieldRetrier, retryName)

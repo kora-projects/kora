@@ -3,9 +3,7 @@ package io.koraframework.resilient.annotation.processor.aop;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -38,11 +36,7 @@ public class FallbackKoraAspect implements KoraAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@Fallback", method, CommonClassNames.publisher), method);
-        } else if (MethodUtils.isFuture(method) && !MethodUtils.isCompletionStage(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@Fallback", method, method.getReturnType()), method);
-        }
+        ResilientAopUtils.checkReturnTypeSupported(method, ANNOTATION_TYPE);
 
         final Optional<? extends AnnotationMirror> mirror = method.getAnnotationMirrors().stream()
             .filter(a -> a.getAnnotationType().toString().equals(ANNOTATION_TYPE.canonicalName()))
