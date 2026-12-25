@@ -5,6 +5,7 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import com.squareup.kotlinpoet.tags.TypeAliasTag
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.cookie
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.header
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.httpRoute
@@ -108,7 +109,7 @@ class RouteProcessor {
                 query -> {
                     val type = it.expandedType()
                     if (type.isCollection()) {
-                        funBuilder.addQueryParameterMapper(it, type.arguments[0].toTypeName())
+                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addQueryParameterMapper(it)
                     }
@@ -117,7 +118,7 @@ class RouteProcessor {
                 header -> {
                     val type = it.expandedType()
                     if (type.isCollection()) {
-                        funBuilder.addHeaderParameterMapper(it, type.arguments[0].toTypeName())
+                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addHeaderParameterMapper(it)
                     }
@@ -292,7 +293,7 @@ class RouteProcessor {
             }
         }
         val parameterName = parameter.name!!.asString()
-        val parameterTypeName = parameter.expandedType().toTypeName()
+        val parameterTypeName = parameter.expandedTypeName()
         val extractor = ExtractorFunctions.path[parameterTypeName]
         if (extractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, extractor, requestName, name)
@@ -316,7 +317,7 @@ class RouteProcessor {
 
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
-        val parameterTypeName = parameterType.toTypeName()
+        val parameterTypeName = parameter.expandedTypeName(parameterType)
         val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
@@ -373,7 +374,7 @@ class RouteProcessor {
             }
         }
         val parameterName = parameter.name!!.asString()
-        val parameterTypeName = parameter.expandedType().toTypeName()
+        val parameterTypeName = parameter.expandedTypeName()
         val supportedTypeExtractor = ExtractorFunctions.cookie[parameterTypeName]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
@@ -404,7 +405,7 @@ class RouteProcessor {
         }
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
-        val parameterTypeName = parameterType.toTypeName()
+        val parameterTypeName = parameter.expandedTypeName(parameterType)
         val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
@@ -466,12 +467,23 @@ class RouteProcessor {
         }
     }
 
-    private fun FunSpec.Builder.addQueryParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.query, parameter, parameter.expandedType().toTypeName())
+    private fun FunSpec.Builder.addQueryParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.query, parameter, parameter.expandedTypeName())
     private fun FunSpec.Builder.addQueryParameterMapper(parameter: KSValueParameter, parameterTypeName: TypeName) = addStringParameterMapper(ExtractorFunctions.query, parameter, parameterTypeName)
-    private fun FunSpec.Builder.addHeaderParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.header, parameter, parameter.expandedType().toTypeName())
+    private fun FunSpec.Builder.addHeaderParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.header, parameter, parameter.expandedTypeName())
     private fun FunSpec.Builder.addHeaderParameterMapper(parameter: KSValueParameter, parameterTypeName: TypeName) = addStringParameterMapper(ExtractorFunctions.header, parameter, parameterTypeName)
-    private fun FunSpec.Builder.addPathParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.path, parameter, parameter.expandedType().toTypeName())
-    private fun FunSpec.Builder.addCookieParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.cookie, parameter, parameter.expandedType().toTypeName())
+    private fun FunSpec.Builder.addPathParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.path, parameter, parameter.expandedTypeName())
+    private fun FunSpec.Builder.addCookieParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.cookie, parameter, parameter.expandedTypeName())
+
+    private fun KSValueParameter.expandedTypeName(expandedType: KSType = expandedType()): TypeName {
+        var typeName = type.toTypeName()
+        var nullable = expandedType.isMarkedNullable || typeName.isNullable
+        while (true) {
+            val underlying = typeName.tag<TypeAliasTag>()?.abbreviatedType ?: break
+            typeName = underlying
+            nullable = nullable || typeName.isNullable
+        }
+        return typeName.copy(nullable = nullable)
+    }
 
     /** The parameter type with typealiases expanded; nullable if the use site or any expansion step is nullable. */
     private fun KSValueParameter.expandedType(): KSType {
