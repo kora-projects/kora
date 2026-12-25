@@ -11,34 +11,6 @@ public final class HttpRequestHandlerUtils {
 
     private HttpRequestHandlerUtils() {}
 
-    private interface HeaderValueConsumer {
-        void accept(String value);
-    }
-
-    private static void forEachCommaSeparatedHeaderValue(String header, HeaderValueConsumer consumer) {
-        forEachCommaSeparatedHeaderValue(header, true, consumer);
-    }
-
-    private static void forEachCommaSeparatedRawHeaderValue(String header, HeaderValueConsumer consumer) {
-        forEachCommaSeparatedHeaderValue(header, false, consumer);
-    }
-
-    private static void forEachCommaSeparatedHeaderValue(String header, boolean strip, HeaderValueConsumer consumer) {
-        var start = 0;
-        while (start <= header.length()) {
-            var end = header.indexOf(',', start);
-            if (end == -1) {
-                end = header.length();
-            }
-            var value = header.substring(start, end);
-            consumer.accept(strip ? value.strip() : value);
-            if (end == header.length()) {
-                return;
-            }
-            start = end + 1;
-        }
-    }
-
     @Nullable
     private static <T> T parseFirstNullable(@Nullable List<String> values, String source, String name, Function<String, T> parser) {
         if (values == null || values.isEmpty()) {
@@ -57,6 +29,23 @@ public final class HttpRequestHandlerUtils {
         }
     }
 
+    private interface ValuesReader<S, T> {
+        void read(Collection<String> values, String name, S reader, Collection<T> result);
+    }
+
+    @Nullable
+    private static <S, T> Set<T> toSetNullable(@Nullable Collection<String> values, String name, S reader, ValuesReader<S, T> valuesReader) {
+        if (values == null) {
+            return null;
+        } else if (values.isEmpty()) {
+            return Set.of();
+        }
+
+        var result = new LinkedHashSet<T>(calculateHashSetCapacity(values.size()));
+        valuesReader.read(values, name, reader, result);
+        return Collections.unmodifiableSet(result);
+    }
+
     private static int calculateHashSetCapacity(int size) {
         return Math.max((int) (size / 0.75f) + 1, 16);
     }
@@ -70,49 +59,7 @@ public final class HttpRequestHandlerUtils {
             throw HttpServerResponseException.of(400, "Path parameter '%s' is required".formatted(name));
         }
 
-        return decodePathString(param);
-    }
-
-    // The server leaves only %2F, %2f (slash), %5C, %5c (backslash) and %25 (percent) encoded in a path, decode them once
-    private static String decodePathString(String pathValue) {
-        var encodedSymbolIndex = pathValue.indexOf('%');
-        if (encodedSymbolIndex == -1) {
-            return pathValue;
-        }
-
-        var lastEncodedSymbolIndex = 0;
-        var builder = new StringBuilder(pathValue.length());
-        var lengthLimit = pathValue.length() - 2;
-        while (encodedSymbolIndex != -1 && encodedSymbolIndex < lengthLimit) {
-            var decoded = decodeEscape(pathValue.charAt(encodedSymbolIndex + 1), pathValue.charAt(encodedSymbolIndex + 2));
-            if (decoded != 0) {
-                builder.append(pathValue, lastEncodedSymbolIndex, encodedSymbolIndex).append(decoded);
-                lastEncodedSymbolIndex = encodedSymbolIndex + 3;
-                encodedSymbolIndex = pathValue.indexOf('%', lastEncodedSymbolIndex);
-            } else {
-                encodedSymbolIndex = pathValue.indexOf('%', encodedSymbolIndex + 1);
-            }
-        }
-
-        if (lastEncodedSymbolIndex == 0) {
-            return pathValue;
-        }
-        builder.append(pathValue, lastEncodedSymbolIndex, pathValue.length());
-        return builder.toString();
-    }
-
-    private static char decodeEscape(char high, char low) {
-        if (high == '5') {
-            return low == 'C' || low == 'c' ? '\\' : 0;
-        }
-        if (high != '2') {
-            return 0;
-        }
-        return switch (low) {
-            case 'F', 'f' -> '/';
-            case '5' -> '%';
-            default -> 0;
-        };
+        return PathParameterDecoder.decode(param);
     }
 
     public static UUID parsePathUuid(HttpServerRequest request, String name) throws HttpServerResponseException {
@@ -221,13 +168,7 @@ public final class HttpRequestHandlerUtils {
         }
 
         List<String> result = new ArrayList<>(headers.size());
-        for (String header : headers) {
-            forEachCommaSeparatedHeaderValue(header, s -> {
-                if (!s.isBlank()) {
-                    result.add(s);
-                }
-            });
-        }
+        HeaderValues.addNotBlank(headers, result);
 
         return Collections.unmodifiableList(result);
     }
@@ -251,13 +192,7 @@ public final class HttpRequestHandlerUtils {
         }
 
         Set<String> result = new LinkedHashSet<>(calculateHashSetCapacity(headers.size()));
-        for (String header : headers) {
-            forEachCommaSeparatedHeaderValue(header, s -> {
-                if (!s.isBlank()) {
-                    result.add(s);
-                }
-            });
-        }
+        HeaderValues.addNotBlank(headers, result);
 
         return Collections.unmodifiableSet(result);
     }
@@ -429,41 +364,13 @@ public final class HttpRequestHandlerUtils {
         }
 
         var result = new ArrayList<T>(headers.size());
-        parseHeaderValues(headers, name, parser, result);
+        HeaderValues.parse(headers, name, parser, result);
         return Collections.unmodifiableList(result);
     }
 
     @Nullable
     private static <T> Set<T> parseHeaderSetNullable(HttpServerRequest request, String name, Function<String, T> parser) {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<T>(calculateHashSetCapacity(headers.size()));
-        parseHeaderValues(headers, name, parser, result);
-        return Collections.unmodifiableSet(result);
-    }
-
-    private static <T> void parseHeaderValues(List<String> headers, String name, Function<String, T> parser, Collection<T> result) {
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedHeaderValue(strippedHeader, s -> {
-                    if (s.isEmpty()) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, strippedHeader));
-                    }
-
-                    try {
-                        result.add(parser.apply(s));
-                    } catch (IllegalArgumentException e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s".formatted(name, s));
-                    }
-                });
-            }
-        }
+        return toSetNullable(request.headers().getAll(name), name, parser, HeaderValues::parse);
     }
 
     public static <T> List<T> parseHeaderSomeList(HttpServerRequest request, String name, HttpServerParameterReader<T> mapping) throws HttpServerResponseException {
@@ -484,22 +391,7 @@ public final class HttpRequestHandlerUtils {
         }
 
         var result = new ArrayList<T>(headers.size());
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedRawHeaderValue(strippedHeader, s -> {
-                    try {
-                        T value = mapping.read(s);
-                        result.add(value);
-                    } catch (HttpServerResponseException e) {
-                        throw e;
-                    } catch (Exception e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s due to: ".formatted(name, s) + e.getMessage());
-                    }
-                });
-            }
-        }
-
+        HeaderValues.read(headers, name, mapping, result);
         return Collections.unmodifiableList(result);
     }
 
@@ -513,31 +405,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static <T> Set<T> parseHeaderSomeSetNullable(HttpServerRequest request, String name, HttpServerParameterReader<T> mapping) throws HttpServerResponseException {
-        var headers = request.headers().getAll(name);
-        if (headers == null) {
-            return null;
-        } else if (headers.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<T>(calculateHashSetCapacity(headers.size()));
-        for (String header : headers) {
-            var strippedHeader = header.strip();
-            if (!strippedHeader.isEmpty()) {
-                forEachCommaSeparatedRawHeaderValue(strippedHeader, s -> {
-                    try {
-                        T value = mapping.read(s);
-                        result.add(value);
-                    } catch (HttpServerResponseException e) {
-                        throw e;
-                    } catch (Exception e) {
-                        throw HttpServerResponseException.of(400, "Header '%s' has invalid value: %s due to: ".formatted(name, s) + e.getMessage());
-                    }
-                });
-            }
-        }
-
-        return Collections.unmodifiableSet(result);
+        return toSetNullable(request.headers().getAll(name), name, mapping, HeaderValues::read);
     }
 
     /*
@@ -895,38 +763,13 @@ public final class HttpRequestHandlerUtils {
         }
 
         var result = new ArrayList<T>(params.size());
-        parseQueryValues(params, name, parser, result);
+        QueryParameterValues.parse(params, name, parser, result);
         return result;
     }
 
     @Nullable
     private static <T> Set<T> parseQuerySetNullable(HttpServerRequest request, String name, Function<String, T> parser) {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<T>(calculateHashSetCapacity(params.size()));
-        parseQueryValues(params, name, parser, result);
-        return Collections.unmodifiableSet(result);
-    }
-
-    private static <T> void parseQueryValues(Collection<String> params, String name, Function<String, T> parser, Collection<T> result) {
-        for (var param : params) {
-            if (param != null) {
-                param = param.strip();
-                if (param.isEmpty()) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid blank string value".formatted(name));
-                }
-                try {
-                    result.add(parser.apply(param));
-                } catch (IllegalArgumentException e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
+        return toSetNullable(request.queryParams().get(name), name, parser, QueryParameterValues::parse);
     }
 
     public static <T> List<T> parseQuerySomeList(HttpServerRequest request, String name, HttpServerParameterReader<T> mapping) throws HttpServerResponseException {
@@ -947,19 +790,7 @@ public final class HttpRequestHandlerUtils {
         }
 
         var result = new ArrayList<T>(params.size());
-        for (var param : params) {
-            if (param != null) {
-                try {
-                    T value = mapping.read(param);
-                    result.add(value);
-                } catch (HttpServerResponseException e) {
-                    throw e;
-                } catch (Exception e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-
+        QueryParameterValues.read(params, name, mapping, result);
         return Collections.unmodifiableList(result);
     }
 
@@ -973,28 +804,7 @@ public final class HttpRequestHandlerUtils {
 
     @Nullable
     public static <T> Set<T> parseQuerySomeSetNullable(HttpServerRequest request, String name, HttpServerParameterReader<T> mapping) throws HttpServerResponseException {
-        var params = request.queryParams().get(name);
-        if (params == null) {
-            return null;
-        } else if (params.isEmpty()) {
-            return Set.of();
-        }
-
-        var result = new LinkedHashSet<T>(calculateHashSetCapacity(params.size()));
-        for (var param : params) {
-            if (param != null) {
-                try {
-                    T value = mapping.read(param);
-                    result.add(value);
-                } catch (HttpServerResponseException e) {
-                    throw e;
-                } catch (Exception e) {
-                    throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
-                }
-            }
-        }
-
-        return Collections.unmodifiableSet(result);
+        return toSetNullable(request.queryParams().get(name), name, mapping, QueryParameterValues::read);
     }
 
     // cookies
