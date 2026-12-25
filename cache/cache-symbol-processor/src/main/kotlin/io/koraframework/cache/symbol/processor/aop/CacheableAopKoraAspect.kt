@@ -6,17 +6,8 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.squareup.kotlinpoet.CodeBlock
 import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.cache.symbol.processor.CacheOperation
-import io.koraframework.cache.symbol.processor.CacheOperationUtils
 import io.koraframework.cache.symbol.processor.CacheOperationUtils.Companion.ANNOTATION_CACHEABLE
 import io.koraframework.cache.symbol.processor.CacheOperationUtils.Companion.ANNOTATION_CACHEABLES
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
-import io.koraframework.ksp.common.FunctionUtils.isFuture
-import io.koraframework.ksp.common.FunctionUtils.isPublisher
-import io.koraframework.ksp.common.FunctionUtils.isVoid
-import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.Future
 
 @KspExperimental
 class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheAspect() {
@@ -26,17 +17,7 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        if (ksFunction.isFuture()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHEABLE.simpleName}", ksFunction, Future::class.java.toString()), ksFunction)
-        } else if (ksFunction.isCompletionStage()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHEABLE.simpleName}", ksFunction, CompletionStage::class.java.toString()), ksFunction)
-        } else if (ksFunction.isPublisher()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHEABLE.simpleName}", ksFunction, CommonClassNames.publisher.toString()), ksFunction)
-        } else if (ksFunction.isVoid()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHEABLE.simpleName}", ksFunction, Void::class.java.toString()), ksFunction)
-        }
-
-        val operation = CacheOperationUtils.Companion.getCacheOperation(ksFunction, aspectContext)
+        val operation = getCacheOperationWithResult(ANNOTATION_CACHEABLE, ksFunction, aspectContext)
         val body = buildBodySync(ksFunction, operation, superCall, aspectContext)
         return KoraAspect.ApplyResult.MethodBody(body)
     }
@@ -124,13 +105,7 @@ class CacheableAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheA
             val cache = operation.executions[i]
             val keyField = "_key${i + 1}"
 
-            if (cache.cacheKey!!.type.type!!.resolve().isMarkedNullable) {
-                builder.add("%L?.let { ", keyField)
-                builder.add(cachePut(executorField, cache, "it", "_value"))
-                builder.add("}\n")
-            } else {
-                builder.add(cachePut(executorField, cache, keyField, "_value"))
-            }
+            builder.add(callWithKey(cache, keyField) { cachePut(executorField, cache, it, "_value") })
         }
         builder.add("return _value")
 

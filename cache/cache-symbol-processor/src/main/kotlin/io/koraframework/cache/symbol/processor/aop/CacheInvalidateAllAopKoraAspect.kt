@@ -6,17 +6,9 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.squareup.kotlinpoet.CodeBlock
 import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.cache.symbol.processor.CacheOperation
-import io.koraframework.cache.symbol.processor.CacheOperationUtils
 import io.koraframework.cache.symbol.processor.CacheOperationUtils.Companion.ANNOTATION_CACHE_INVALIDATE_ALL
 import io.koraframework.cache.symbol.processor.CacheOperationUtils.Companion.ANNOTATION_CACHE_INVALIDATE_ALLS
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
-import io.koraframework.ksp.common.FunctionUtils.isFuture
-import io.koraframework.ksp.common.FunctionUtils.isPublisher
 import io.koraframework.ksp.common.FunctionUtils.isVoid
-import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.Future
 
 @KspExperimental
 class CacheInvalidateAllAopKoraAspect(private val resolver: Resolver) : AbstractAopCacheAspect() {
@@ -26,15 +18,7 @@ class CacheInvalidateAllAopKoraAspect(private val resolver: Resolver) : Abstract
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        if (ksFunction.isFuture()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHE_INVALIDATE_ALL.simpleName}", ksFunction, Future::class.java.toString()), ksFunction)
-        } else if (ksFunction.isCompletionStage()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHE_INVALIDATE_ALL.simpleName}", ksFunction, CompletionStage::class.java.toString()), ksFunction)
-        } else if (ksFunction.isPublisher()) {
-            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${ANNOTATION_CACHE_INVALIDATE_ALL.simpleName}", ksFunction, CommonClassNames.publisher.toString()), ksFunction)
-        }
-
-        val operation = CacheOperationUtils.Companion.getCacheOperation(ksFunction, aspectContext)
+        val operation = getCacheOperation(ANNOTATION_CACHE_INVALIDATE_ALL, ksFunction, aspectContext)
         val body = buildBodySyncAll(ksFunction, operation, superCall, aspectContext)
         return KoraAspect.ApplyResult.MethodBody(body)
     }

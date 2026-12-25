@@ -12,6 +12,7 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAccessor;
 import java.util.*;
 
 public interface RedisCacheMapperModule {
@@ -512,26 +513,17 @@ public interface RedisCacheMapperModule {
 
     @DefaultComponent
     default RedisCacheKeyMapper<Instant> instantRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_INSTANT.format(value).getBytes(StandardCharsets.UTF_8);
+        return temporalRedisCacheKeyMapper(DateTimeFormatter.ISO_INSTANT);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<LocalDateTime> localDateTimeRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(value).getBytes(StandardCharsets.UTF_8);
+        return temporalRedisCacheKeyMapper(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<LocalDate> localDateRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_LOCAL_DATE.format(value).getBytes(StandardCharsets.UTF_8);
+        return temporalRedisCacheKeyMapper(DateTimeFormatter.ISO_LOCAL_DATE);
     }
 
     @DefaultComponent
@@ -608,5 +600,12 @@ public interface RedisCacheMapperModule {
             }
             return result;
         };
+    }
+
+    private static <T extends TemporalAccessor> RedisCacheKeyMapper<T> temporalRedisCacheKeyMapper(DateTimeFormatter formatter) {
+        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
+        return value -> (value == null)
+            ? NULL_KEY_VALUE
+            : formatter.format(value).getBytes(StandardCharsets.UTF_8);
     }
 }

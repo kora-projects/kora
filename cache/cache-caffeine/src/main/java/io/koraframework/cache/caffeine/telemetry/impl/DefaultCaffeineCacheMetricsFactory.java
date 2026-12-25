@@ -93,47 +93,26 @@ public class DefaultCaffeineCacheMetricsFactory {
         protected Timer.Builder createMetricOperationDuration(DurationKey metricKey,
                                                               CaffeineCacheTelemetry.Operation operation,
                                                               @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
             var errorValue = error == null ? "" : Objects.requireNonNullElseGet(error.getClass().getCanonicalName(), error.getClass()::getName);
-            var tags = new ArrayList<Tag>(6 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_CONFIG_PATH, context.cacheConfigPath()));
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_SIMPLE, context.cacheImplSimpleName()));
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_CANONICAL, context.cacheImplCanonicalName()));
-            tags.add(Tag.of(TAG_ORIGIN, "caffeine"));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(TAG_OPERATION, operation.name()));
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = this.createMetricTags(operation, Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue), metricKey.extraTags);
 
             return Timer.builder("cache.operation.duration")
                 .serviceLevelObjectives(context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Counter.Builder createMetricRatioCounter(RatioKey metricKey,
                                                            CaffeineCacheTelemetry.Operation operation,
                                                            RatioType ratioType) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var tags = new ArrayList<Tag>(6 + context.config().metrics().tags().size() + extraTags);
+            var tags = this.createMetricTags(operation, Tag.of("cache.result", ratioType.value), metricKey.extraTags);
+
+            return Counter.builder("cache.requests")
+                .tags(tags);
+        }
+
+        private Tags createMetricTags(CaffeineCacheTelemetry.Operation operation, Tag outcome, @Nullable Tags extraTags) {
+            var tags = new ArrayList<Tag>();
             tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_CONFIG_PATH, context.cacheConfigPath()));
             tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_SIMPLE, context.cacheImplSimpleName()));
             tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_CANONICAL, context.cacheImplCanonicalName()));
@@ -144,15 +123,13 @@ public class DefaultCaffeineCacheMetricsFactory {
 
             // dynamic tags from cache key
             tags.add(Tag.of(TAG_OPERATION, operation.name()));
-            tags.add(Tag.of("cache.result", ratioType.value));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
+            tags.add(outcome);
+            if (extraTags != null) {
+                for (Tag extraTag : extraTags) {
                     tags.add(extraTag);
                 }
             }
-
-            return Counter.builder("cache.requests")
-                .tags(Tags.of(tags));
+            return Tags.of(tags);
         }
     }
 }

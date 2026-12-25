@@ -7,12 +7,59 @@ import com.squareup.kotlinpoet.CodeBlock
 import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.cache.symbol.processor.CacheOperation
+import io.koraframework.cache.symbol.processor.CacheOperationUtils
+import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
+import io.koraframework.ksp.common.FunctionUtils.isFuture
+import io.koraframework.ksp.common.FunctionUtils.isPublisher
+import io.koraframework.ksp.common.FunctionUtils.isVoid
+import io.koraframework.ksp.common.exception.ProcessingErrorException
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.Future
 
 @KspExperimental
 abstract class AbstractAopCacheAspect : KoraAspect {
 
     private val executor = ClassName("java.util.concurrent", "Executor")
     private val cacheMode = ClassName("io.koraframework.cache.annotation", "CacheMode")
+
+    protected fun getCacheOperation(annotation: ClassName, method: KSFunctionDeclaration, aspectContext: KoraAspect.AspectContext): CacheOperation {
+        val unsupportedReturnType = when {
+            method.isFuture() -> Future::class.java.toString()
+            method.isCompletionStage() -> CompletionStage::class.java.toString()
+            method.isPublisher() -> CommonClassNames.publisher.toString()
+            else -> null
+        }
+        if (unsupportedReturnType != null) {
+            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${annotation.simpleName}", method, unsupportedReturnType), method)
+        }
+        return CacheOperationUtils.getCacheOperation(method, aspectContext)
+    }
+
+    protected fun getCacheOperationWithResult(annotation: ClassName, method: KSFunctionDeclaration, aspectContext: KoraAspect.AspectContext): CacheOperation {
+        if (method.isVoid()) {
+            throw ProcessingErrorException(unsupportedCacheReturnTypeError("@${annotation.simpleName}", method, Void::class.java.toString()), method)
+        }
+        return getCacheOperation(annotation, method, aspectContext)
+    }
+
+    protected fun callCaches(operation: CacheOperation, cacheCall: (CacheOperation.CacheExecution, String) -> CodeBlock): CodeBlock {
+        val builder = CodeBlock.builder()
+        for ((i, cache) in operation.executions.withIndex()) {
+            val keyField = "_key${i + 1}"
+            builder.add("val %L = %L\n", keyField, cache.cacheKey!!.code)
+            builder.add(callWithKey(cache, keyField) { cacheCall(cache, it) })
+        }
+        return builder.build()
+    }
+
+    protected fun callWithKey(cache: CacheOperation.CacheExecution, keyField: String, cacheCall: (String) -> CodeBlock): CodeBlock {
+        return if (cache.cacheKey!!.type.type!!.resolve().isMarkedNullable) {
+            CodeBlock.of("%L?.let { %L}\n", keyField, cacheCall("it"))
+        } else {
+            cacheCall(keyField)
+        }
+    }
 
     open fun getSuperMethod(method: KSFunctionDeclaration, superCall: String): String {
         return method.parameters.joinToString(", ", "$superCall(", ")")
