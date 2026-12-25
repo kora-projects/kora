@@ -1,4 +1,4 @@
-package io.koraframework.s3.client.kora.annotation.processor;
+package io.koraframework.s3.client.kora.annotation.processor.common;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeName;

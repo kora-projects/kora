@@ -5,9 +5,8 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClassNames;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClientAnnotationProcessor;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClientUtils;
+import io.koraframework.s3.client.kora.annotation.processor.common.S3ClassNames;
+import io.koraframework.s3.client.kora.annotation.processor.common.S3ClientUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.*;
@@ -23,7 +22,7 @@ public class ClientGenerator {
         var bucketsPath = S3ClientUtils.parseConfigBuckets(s3client);
         var configType = S3ClientUtils.configType(s3client);
         var b = CommonUtils.extendsKeepAop(s3client, NameUtils.generatedType(s3client, "S3ClientImpl"))
-            .addAnnotation(AnnotationUtils.generated(S3ClientAnnotationProcessor.class))
+            .addAnnotation(AnnotationUtils.generated(ClientGenerator.class))
             .addField(S3ClassNames.CLIENT, "client", Modifier.PRIVATE, Modifier.FINAL)
             .addField(configType, "config", Modifier.PRIVATE, Modifier.FINAL);
         var constructor = MethodSpec.constructorBuilder()

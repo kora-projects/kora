@@ -1,4 +1,4 @@
-package io.koraframework.s3.client.kora.symbol.processor
+package io.koraframework.s3.client.kora.symbol.processor.common
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration

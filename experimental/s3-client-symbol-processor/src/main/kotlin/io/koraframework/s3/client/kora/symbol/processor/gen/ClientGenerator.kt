@@ -23,8 +23,8 @@ import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
-import io.koraframework.s3.client.kora.symbol.processor.S3ClientUtils
-import io.koraframework.s3.client.kora.symbol.processor.S3ClassNames
+import io.koraframework.s3.client.kora.symbol.processor.common.S3ClientUtils
+import io.koraframework.s3.client.kora.symbol.processor.common.S3ClassNames
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer

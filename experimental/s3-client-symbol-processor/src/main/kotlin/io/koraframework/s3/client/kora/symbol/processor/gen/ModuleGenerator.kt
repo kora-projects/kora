@@ -16,8 +16,8 @@ import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.generatedClassName
-import io.koraframework.s3.client.kora.symbol.processor.S3ClientUtils
-import io.koraframework.s3.client.kora.symbol.processor.S3ClassNames
+import io.koraframework.s3.client.kora.symbol.processor.common.S3ClientUtils
+import io.koraframework.s3.client.kora.symbol.processor.common.S3ClassNames
 
 
 object ModuleGenerator {

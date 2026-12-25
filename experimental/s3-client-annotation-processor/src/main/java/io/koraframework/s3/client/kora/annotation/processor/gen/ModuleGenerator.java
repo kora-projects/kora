@@ -9,9 +9,8 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.TagUtils;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClassNames;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClientAnnotationProcessor;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClientUtils;
+import io.koraframework.s3.client.kora.annotation.processor.common.S3ClassNames;
+import io.koraframework.s3.client.kora.annotation.processor.common.S3ClientUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Modifier;
@@ -25,8 +24,8 @@ public class ModuleGenerator {
         var clientType = ClassName.get(packageName, NameUtils.generatedType(s3client, "S3ClientImpl"));
         var b = TypeSpec.interfaceBuilder(NameUtils.generatedType(s3client, "S3Module"))
             .addModifiers(Modifier.PUBLIC)
+            .addAnnotation(AnnotationUtils.generated(ModuleGenerator.class))
             .addAnnotation(CommonClassNames.module)
-            .addAnnotation(AnnotationUtils.generated(S3ClientAnnotationProcessor.class))
             .addOriginatingElement(s3client);
 
         var paths = S3ClientUtils.parseConfigBuckets(s3client);

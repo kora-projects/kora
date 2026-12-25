@@ -1,4 +1,4 @@
-package io.koraframework.s3.client.kora.symbol.processor
+package io.koraframework.s3.client.kora.symbol.processor.common
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.asClassName
 import com.squareup.kotlinpoet.asTypeName
