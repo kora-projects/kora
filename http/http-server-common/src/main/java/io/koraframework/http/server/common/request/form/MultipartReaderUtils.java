@@ -54,7 +54,7 @@ public final class MultipartReaderUtils {
     }
 
     private static class MultipartDecoder {
-        private static final Pattern formDataPattern = Pattern.compile("form-data;", Pattern.CASE_INSENSITIVE);
+        private static final Pattern formDataPattern = Pattern.compile("form-data[ \\t]*;", Pattern.CASE_INSENSITIVE);
         private static final Pattern namePattern = Pattern.compile("[\\s;]name=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
         private static final Pattern fileNamePattern = Pattern.compile("[\\s;]filename=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
         private static final int SIZE_STEP = 4 * 1024 * 1024; // 4 mb
@@ -204,11 +204,11 @@ public final class MultipartReaderUtils {
                 if (!formData.find()) {
                     continue;
                 }
-                var name = lastParameter(namePattern, headerStr, formData.end());
+                var name = lastParameter(namePattern, headerStr, formData.end() - 1);
                 if (name == null) {
                     continue;
                 }
-                var fileName = lastParameter(fileNamePattern, headerStr, formData.end());
+                var fileName = lastParameter(fileNamePattern, headerStr, formData.end() - 1);
                 return new ContentDisposition(name, fileName);
             }
             return null;
