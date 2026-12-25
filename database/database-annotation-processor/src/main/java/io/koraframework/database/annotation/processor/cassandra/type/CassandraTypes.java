@@ -1,4 +1,4 @@
-package io.koraframework.database.annotation.processor.cassandra;
+package io.koraframework.database.annotation.processor.cassandra.type;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;

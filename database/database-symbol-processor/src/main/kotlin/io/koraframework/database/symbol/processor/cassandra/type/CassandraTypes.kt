@@ -1,4 +1,4 @@
-package io.koraframework.database.symbol.processor.cassandra
+package io.koraframework.database.symbol.processor.cassandra.type
 
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy

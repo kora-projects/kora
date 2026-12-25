@@ -5,11 +5,14 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.FieldFactory;
 import io.koraframework.annotation.processor.common.Visitors;
-import io.koraframework.database.annotation.processor.DbUtils;
-import io.koraframework.database.annotation.processor.QueryWithParameters;
-import io.koraframework.database.annotation.processor.RepositoryGenerator;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraNativeTypes;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes;
+import io.koraframework.database.annotation.processor.common.DbUtils;
+import io.koraframework.database.annotation.processor.common.RepositoryGenerator;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
+import io.koraframework.database.annotation.processor.model.QueryParameterMappers;
 import io.koraframework.database.annotation.processor.model.QueryParameterParser;
+import io.koraframework.database.annotation.processor.model.QueryWithParameters;
 import org.jspecify.annotations.Nullable;
 
 import javax.annotation.processing.Filer;
@@ -62,7 +65,7 @@ public class CassandraRepositoryGenerator implements RepositoryGenerator {
             var resultMapperName = this.parseResultMapper(method, parameters, methodType)
                 .map(rm -> DbUtils.addMapper(resultMappers, rm))
                 .orElse(null);
-            DbUtils.addMappers(parameterMappers, DbUtils.parseParameterMappers(
+            DbUtils.addMappers(parameterMappers, QueryParameterMappers.parse(
                 parameters,
                 query,
                 tn -> CassandraNativeTypes.findNativeType(tn) != null,

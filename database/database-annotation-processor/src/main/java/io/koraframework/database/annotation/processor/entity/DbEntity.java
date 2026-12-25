@@ -7,8 +7,7 @@ import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.MethodUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.RecordUtils;
-import io.koraframework.database.annotation.processor.DbUtils;
-import io.koraframework.database.annotation.processor.EntityUtils;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.*;

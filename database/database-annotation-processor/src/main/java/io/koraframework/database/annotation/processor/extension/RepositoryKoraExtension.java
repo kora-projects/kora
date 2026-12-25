@@ -2,7 +2,7 @@ package io.koraframework.database.annotation.processor.extension;
 
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
-import io.koraframework.database.annotation.processor.DbUtils;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 
 import javax.annotation.processing.ProcessingEnvironment;

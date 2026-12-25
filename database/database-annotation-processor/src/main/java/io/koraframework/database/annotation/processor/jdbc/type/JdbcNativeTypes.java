@@ -1,4 +1,4 @@
-package io.koraframework.database.annotation.processor.jdbc;
+package io.koraframework.database.annotation.processor.jdbc.type;
 
 import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;

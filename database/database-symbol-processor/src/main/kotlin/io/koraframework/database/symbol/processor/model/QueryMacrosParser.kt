@@ -1,4 +1,4 @@
-package io.koraframework.database.symbol.processor
+package io.koraframework.database.symbol.processor.model
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
@@ -10,7 +10,9 @@ import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.jdbc.JdbcNativeTypes
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.entity.snakeCaseNameConverter
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcNativeTypes
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent

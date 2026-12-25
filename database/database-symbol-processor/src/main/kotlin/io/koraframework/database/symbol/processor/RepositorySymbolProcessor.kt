@@ -7,6 +7,7 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.ksp.writeTo
+import io.koraframework.database.symbol.processor.common.DbUtils
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.exception.ProcessingError
 import io.koraframework.ksp.common.exception.ProcessingErrorException

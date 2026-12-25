@@ -1,8 +1,7 @@
-package io.koraframework.database.annotation.processor;
+package io.koraframework.database.annotation.processor.common;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
-import io.koraframework.database.annotation.processor.model.QueryParameter;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.ElementKind;
@@ -14,11 +13,9 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 
 public class DbUtils {
@@ -131,65 +128,4 @@ public class DbUtils {
             }
         }
     }
-
-    public static List<DbUtils.Mapper> parseParameterMappers(List<QueryParameter> parameters, QueryWithParameters query, Predicate<TypeName> nativeTypePredicate, ClassName parameterColumnMapper) {
-        var mappers = new ArrayList<Mapper>();
-        for (var parameter : parameters) {
-            if (parameter instanceof QueryParameter.ConnectionParameter) {
-                continue;
-            }
-            if (parameter instanceof QueryParameter.BatchParameter bp) {
-                parameter = bp.parameter();
-            }
-            var parameterType = parameter.type();
-            var mappings = CommonUtils.parseMapping(parameter.variable());
-            var mapping = mappings.getMapping(parameterColumnMapper);
-            if (mapping != null) {
-                var mapperType = ParameterizedTypeName.get(parameterColumnMapper, TypeName.get(parameterType));
-                mappers.add(new DbUtils.Mapper(mapping.mapperClass(), mapperType, mapping.mapperTag(), c -> c));
-                continue;
-            }
-            if (parameter instanceof QueryParameter.SimpleParameter sp) {
-                if (!nativeTypePredicate.test(TypeName.get(parameter.type()))) {
-                    var mapperType = ParameterizedTypeName.get(parameterColumnMapper, TypeName.get(parameterType));
-                    mappers.add(new DbUtils.Mapper(mapperType, null));
-                }
-                continue;
-            }
-            if (parameter instanceof QueryParameter.EntityParameter ep) {
-                for (var entityField : ep.entity().columns()) {
-                    var queryParam = query.find(entityField.queryParameterName(parameter.name()));
-                    if (queryParam == null || queryParam.sqlIndexes().isEmpty()) {
-                        continue;
-                    }
-                    var mapperType = ParameterizedTypeName.get(parameterColumnMapper, TypeName.get(entityField.type()).box());
-                    var entityTypeName = TypeName.get(entityField.type());
-                    var fieldMappings = CommonUtils.parseMapping(entityField.element());
-                    var fieldMapping = fieldMappings.getMapping(parameterColumnMapper);
-                    if (fieldMapping != null) {
-                        mappers.add(new DbUtils.Mapper(fieldMapping.mapperClass(), mapperType, fieldMapping.mapperTag()));
-                        continue;
-                    }
-                    if (!nativeTypePredicate.test(entityTypeName)) {
-                        mappers.add(new DbUtils.Mapper(mapperType, null));
-                    }
-                }
-
-                var queryParam = query.find(parameter.name());
-                if (queryParam == null || queryParam.sqlIndexes().isEmpty()) {
-                    continue;
-                }
-                var mapperType = ParameterizedTypeName.get(parameterColumnMapper, TypeName.get(ep.type()).box());
-                var fieldMappings = CommonUtils.parseMapping(ep.entity().typeElement());
-                var fieldMapping = fieldMappings.getMapping(parameterColumnMapper);
-                if (fieldMapping != null) {
-                    mappers.add(new DbUtils.Mapper(fieldMapping.mapperClass(), mapperType, fieldMapping.mapperTag()));
-                } else {
-                    mappers.add(new DbUtils.Mapper(mapperType, null));
-                }
-            }
-        }
-        return mappers;
-    }
-
 }

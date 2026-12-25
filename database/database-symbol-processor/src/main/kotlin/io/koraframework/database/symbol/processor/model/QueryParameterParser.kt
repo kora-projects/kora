@@ -10,7 +10,8 @@ import com.google.devtools.ksp.symbol.KSValueParameter
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.DbUtils
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.entity.DbEntity
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.CommonClassNames.isList
 import io.koraframework.ksp.common.exception.ProcessingErrorException

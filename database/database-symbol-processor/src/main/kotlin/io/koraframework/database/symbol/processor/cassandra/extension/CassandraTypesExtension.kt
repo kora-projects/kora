@@ -1,14 +1,11 @@
 package io.koraframework.database.symbol.processor.cassandra.extension
 
-import com.google.devtools.ksp.processing.CodeGenerator
-import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
-import io.koraframework.database.symbol.processor.DbUtils
-import io.koraframework.database.symbol.processor.cassandra.CassandraEntityGenerator
-import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
+import io.koraframework.database.symbol.processor.cassandra.type.CassandraTypes
+import io.koraframework.database.symbol.processor.common.DbUtils
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
@@ -17,9 +14,7 @@ import io.koraframework.ksp.common.CommonClassNames.isList
 
 //CassandraRowMapper<T>
 //CassandraResultSetMapper<List<T>>
-class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, val codeGenerator: CodeGenerator) : KoraExtension {
-    private val entityGenerator = CassandraEntityGenerator(codeGenerator)
-
+class CassandraTypesExtension : KoraExtension {
     override fun getDependencyGenerator(resolver: Resolver, type: KSType, tag: String?): (() -> ExtensionResult)? {
         if (tag != null) return null
         if (type.declaration.qualifiedName?.asString()?.equals(CassandraTypes.resultSetMapper.canonicalName) == true) {

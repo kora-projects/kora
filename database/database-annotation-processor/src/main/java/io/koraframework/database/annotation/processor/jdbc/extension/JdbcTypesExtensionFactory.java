@@ -1,6 +1,6 @@
 package io.koraframework.database.annotation.processor.jdbc.extension;
 
-import io.koraframework.database.annotation.processor.jdbc.JdbcTypes;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcTypes;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionFactory;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 

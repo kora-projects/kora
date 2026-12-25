@@ -1,11 +1,10 @@
-package io.koraframework.database.symbol.processor.model
+package io.koraframework.database.symbol.processor.entity
 
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toClassName
-import io.koraframework.database.symbol.processor.DbUtils
-import io.koraframework.database.symbol.processor.parseColumnName
+import io.koraframework.database.symbol.processor.common.DbUtils
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent

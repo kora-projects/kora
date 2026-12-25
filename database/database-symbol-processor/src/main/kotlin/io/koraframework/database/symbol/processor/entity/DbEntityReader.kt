@@ -1,4 +1,4 @@
-package io.koraframework.database.symbol.processor
+package io.koraframework.database.symbol.processor.entity
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
@@ -6,7 +6,8 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.model.DbEntity
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.common.Mapper
 
 class DbEntityReader(
     private val fieldMapperName: ClassName,

@@ -6,8 +6,10 @@ import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.database.annotation.processor.DbEntityReadHelper;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
+import io.koraframework.database.annotation.processor.entity.DbEntityReadHelper;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcNativeTypes;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcTypes;
 
 import javax.annotation.processing.Filer;
 import javax.lang.model.element.Modifier;

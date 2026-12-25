@@ -3,8 +3,8 @@ package io.koraframework.database.symbol.processor.jdbc.extension
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
-import io.koraframework.database.symbol.processor.DbUtils
-import io.koraframework.database.symbol.processor.jdbc.JdbcTypes
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent

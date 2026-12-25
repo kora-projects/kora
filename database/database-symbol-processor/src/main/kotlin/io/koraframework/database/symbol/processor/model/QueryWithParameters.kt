@@ -1,8 +1,13 @@
-package io.koraframework.database.symbol.processor
+package io.koraframework.database.symbol.processor.model
 
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
+import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.PropertySpec
+import com.squareup.kotlinpoet.TypeSpec
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.common.DbUtils.operationName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import java.io.BufferedInputStream
 import java.nio.charset.Charset
@@ -392,4 +397,26 @@ data class QueryWithParameters(val rawQuery: String, val parameters: List<QueryP
     }
 
     private data class SqlParameter(val name: String, val start: Int, val end: Int)
+}
+
+internal fun TypeSpec.Builder.addQueryContext(query: QueryWithParameters, methodNumber: Int, method: KSFunctionDeclaration): String {
+    val sql = query.parameters
+        .flatMap { it.queryIndexes }
+        .sortedByDescending { it.start }
+        .fold(query.rawQuery) { sql, index -> sql.replaceRange(index.start, index.end, "?") }
+    val queryContextFieldName = "_queryContext_$methodNumber"
+    addProperty(
+        PropertySpec.builder(queryContextFieldName, DbUtils.queryContext, KModifier.PRIVATE)
+            .initializer(
+                """
+                %T(
+                  %S,
+                  %S,
+                  %S
+                )
+                """.trimIndent(), DbUtils.queryContext, query.rawQuery, sql, method.operationName()
+            )
+            .build()
+    )
+    return queryContextFieldName
 }

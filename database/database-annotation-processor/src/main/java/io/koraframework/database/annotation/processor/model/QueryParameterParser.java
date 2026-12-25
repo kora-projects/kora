@@ -6,7 +6,7 @@ import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.database.annotation.processor.DbUtils;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
 import javax.lang.model.element.ExecutableElement;

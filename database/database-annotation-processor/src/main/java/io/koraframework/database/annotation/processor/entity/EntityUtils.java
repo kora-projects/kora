@@ -1,9 +1,10 @@
-package io.koraframework.database.annotation.processor;
+package io.koraframework.database.annotation.processor.entity;
 
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ProcessingError;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.*;

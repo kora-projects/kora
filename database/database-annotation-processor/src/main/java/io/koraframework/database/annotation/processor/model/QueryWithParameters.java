@@ -1,4 +1,4 @@
-package io.koraframework.database.annotation.processor;
+package io.koraframework.database.annotation.processor.model;
 
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import org.jspecify.annotations.Nullable;

@@ -5,7 +5,8 @@ import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Modifier
-import io.koraframework.database.symbol.processor.model.DbEntity
+import io.koraframework.database.symbol.processor.entity.DbEntity
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcTypes
 import io.koraframework.ksp.common.BaseSymbolProcessor
 
 class JdbcEntitySymbolProcessor(environment: SymbolProcessorEnvironment) : BaseSymbolProcessor(environment) {

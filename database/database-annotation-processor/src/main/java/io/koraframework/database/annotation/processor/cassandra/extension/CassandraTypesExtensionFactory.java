@@ -1,6 +1,6 @@
 package io.koraframework.database.annotation.processor.cassandra.extension;
 
-import io.koraframework.database.annotation.processor.cassandra.CassandraTypes;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionFactory;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 

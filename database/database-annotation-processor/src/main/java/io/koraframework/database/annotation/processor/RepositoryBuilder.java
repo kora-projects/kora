@@ -3,6 +3,7 @@ package io.koraframework.database.annotation.processor;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
 import io.koraframework.database.annotation.processor.cassandra.CassandraRepositoryGenerator;
+import io.koraframework.database.annotation.processor.common.RepositoryGenerator;
 import io.koraframework.database.annotation.processor.jdbc.JdbcRepositoryGenerator;
 import org.jspecify.annotations.Nullable;
 

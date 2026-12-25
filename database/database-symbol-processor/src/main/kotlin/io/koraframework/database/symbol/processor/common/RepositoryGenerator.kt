@@ -1,4 +1,4 @@
-package io.koraframework.database.symbol.processor
+package io.koraframework.database.symbol.processor.common
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType

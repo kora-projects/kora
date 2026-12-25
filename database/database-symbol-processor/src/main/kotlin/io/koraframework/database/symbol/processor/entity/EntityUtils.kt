@@ -1,7 +1,8 @@
-package io.koraframework.database.symbol.processor
+package io.koraframework.database.symbol.processor.entity
 
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSValueParameter
+import io.koraframework.database.symbol.processor.common.DbUtils
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.KspCommonUtils
 import io.koraframework.ksp.common.parseAnnotationValue

@@ -1,4 +1,4 @@
-package io.koraframework.database.annotation.processor;
+package io.koraframework.database.annotation.processor.common;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.MethodSpec;

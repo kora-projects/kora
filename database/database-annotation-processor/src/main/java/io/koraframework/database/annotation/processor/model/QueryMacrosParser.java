@@ -1,4 +1,4 @@
-package io.koraframework.database.annotation.processor;
+package io.koraframework.database.annotation.processor.model;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeName;
@@ -6,8 +6,10 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.MethodUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.database.annotation.processor.jdbc.JdbcNativeType;
-import io.koraframework.database.annotation.processor.jdbc.JdbcNativeTypes;
+import io.koraframework.database.annotation.processor.common.DbUtils;
+import io.koraframework.database.annotation.processor.entity.EntityUtils;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcNativeType;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcNativeTypes;
 
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;

@@ -1,4 +1,4 @@
-package io.koraframework.database.symbol.processor.jdbc
+package io.koraframework.database.symbol.processor.jdbc.type
 
 import com.squareup.kotlinpoet.ClassName
 
