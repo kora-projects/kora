@@ -8,6 +8,7 @@ import io.koraframework.logging.common.masking.MaskingStrategy;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JsonGenerator;
 
 import java.util.Base64;
 import java.util.Locale;
@@ -78,10 +79,7 @@ public class DefaultGrpcServerLoggerFactory {
             this.requestLog.atInfo()
                 .addKeyValue("grpcRequest", StructuredArgument.value(gen -> {
                     gen.writeStartObject();
-                    gen.writeStringProperty("serverName", this.context.name());
-                    gen.writeNumberProperty("serverPort", this.context.port());
-                    gen.writeStringProperty("serviceName", service);
-                    gen.writeStringProperty("operation", service + "/" + method);
+                    this.writeCall(gen, service, method);
                     if (headers != null) {
                         gen.writeStringProperty("headers", headers);
                     }
@@ -112,10 +110,7 @@ public class DefaultGrpcServerLoggerFactory {
                 : null;
             var arg = StructuredArgument.value(gen -> {
                 gen.writeStartObject();
-                gen.writeStringProperty("serverName", this.context.name());
-                gen.writeNumberProperty("serverPort", this.context.port());
-                gen.writeStringProperty("serviceName", service);
-                gen.writeStringProperty("operation", service + "/" + method);
+                this.writeCall(gen, service, method);
                 gen.writeNumberProperty("processingTime", processingTimeNanos / 1_000_000);
                 gen.writeStringProperty("status", statusCode.name());
                 if (exceptionType != null) {
@@ -136,6 +131,13 @@ public class DefaultGrpcServerLoggerFactory {
                     .setCause(error)
                     .log("GrpcCall responded");
             }
+        }
+
+        private void writeCall(JsonGenerator gen, String service, String method) {
+            gen.writeStringProperty("serverName", this.context.name());
+            gen.writeNumberProperty("serverPort", this.context.port());
+            gen.writeStringProperty("serviceName", service);
+            gen.writeStringProperty("operation", service + "/" + method);
         }
 
         static String metadataToString(Metadata metadata, Set<String> maskedHeaders, MaskingStrategy maskingStrategy) {
