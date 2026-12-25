@@ -1,6 +1,7 @@
 package io.koraframework.json.common.reader;
 
 import io.koraframework.json.common.JsonReader;
+import io.koraframework.json.common.util.JsonReadErrors;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.exc.StreamReadException;
@@ -30,13 +31,8 @@ public final class EnumJsonReader<T extends Enum<T>, V> implements JsonReader<T>
         }
         var value = this.values.get(jsonValue);
         if (value == null) {
-            throw new StreamReadException(parser, "Failed to read json enum: expected one of " + this.values.keySet() + ", but got \"" + jsonValue + "\" (at " + jsonPath(parser) + ")");
+            throw new StreamReadException(parser, "Failed to read json enum: expected one of " + this.values.keySet() + ", but got \"" + jsonValue + "\" (at " + JsonReadErrors.jsonPath(parser) + ")");
         }
         return value;
-    }
-
-    private static String jsonPath(JsonParser parser) {
-        var pointer = parser.streamReadContext().pathAsPointer().toString();
-        return pointer.isEmpty() ? "<root>" : pointer;
     }
 }
