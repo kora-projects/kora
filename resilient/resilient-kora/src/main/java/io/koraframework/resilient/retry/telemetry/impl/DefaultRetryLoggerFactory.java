@@ -2,6 +2,7 @@ package io.koraframework.resilient.retry.telemetry.impl;
 
 import io.koraframework.resilient.retry.Retry;
 import io.koraframework.resilient.retry.telemetry.RetryObservation.StopReason;
+import io.koraframework.resilient.telemetry.ResilientLogUtils;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,7 +47,7 @@ public class DefaultRetryLoggerFactory {
                     .addKeyValue("reason", stopReason.name())
                     .addKeyValue("attempts", attempts)
                     .addKeyValue("processingTime", processingTimeNanos / 1_000_000);
-                addException(event, exception);
+                ResilientLogUtils.addException(event, exception);
                 event.log("Retry exhausted");
             } else if (attempts > 0 && logger.isDebugEnabled()) {
                 var event = logger.atDebug()
@@ -55,15 +56,8 @@ public class DefaultRetryLoggerFactory {
                     .addKeyValue("attempts", attempts)
                     .addKeyValue("lastDelay", lastDelayInNanos)
                     .addKeyValue("processingTime", processingTimeNanos / 1_000_000);
-                addException(event, exception);
+                ResilientLogUtils.addException(event, exception);
                 event.log("Retry attempts recorded");
-            }
-        }
-
-        private static void addException(org.slf4j.spi.LoggingEventBuilder event, @Nullable Throwable exception) {
-            if (exception != null) {
-                event.addKeyValue("exceptionType", exception.getClass().getCanonicalName())
-                    .addKeyValue("exceptionMessage", exception.getMessage());
             }
         }
     }

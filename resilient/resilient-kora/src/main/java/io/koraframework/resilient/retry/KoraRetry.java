@@ -361,7 +361,7 @@ public class KoraRetry implements Retry {
         return config.jitter() != null && config.jitter().type() == RetryConfig.JitterType.FULL && config.jitter().ratio() > 0;
     }
 
-    private static long randomNanos(long inclusiveBound) {
+    static long randomNanos(long inclusiveBound) {
         if (inclusiveBound == Long.MAX_VALUE) {
             return ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
         }
@@ -387,7 +387,7 @@ public class KoraRetry implements Retry {
         }
     }
 
-    private static void sleepUninterruptibly(final long sleepForNanos) {
+    static void sleepUninterruptibly(final long sleepForNanos) {
         boolean interrupted = false;
         try {
             long remainingNanos = sleepForNanos;

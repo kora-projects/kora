@@ -2,6 +2,7 @@ package io.koraframework.resilient.circuitbreaker.telemetry.impl;
 
 import io.koraframework.resilient.circuitbreaker.CircuitBreaker;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
+import io.koraframework.resilient.telemetry.ResilientLogUtils;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -110,10 +111,7 @@ public class DefaultCircuitBreakerLoggerFactory {
                     .addKeyValue("state", state.name())
                     .addKeyValue("callResult", callResult.name())
                     .addKeyValue("processingTime", processingTimeNanos / 1_000_000);
-                if (exception != null) {
-                    event.addKeyValue("exceptionType", exception.getClass().getCanonicalName())
-                        .addKeyValue("exceptionMessage", exception.getMessage());
-                }
+                ResilientLogUtils.addException(event, exception);
                 event.log("CircuitBreaker call result recorded");
             }
         }

@@ -4,8 +4,6 @@ import io.koraframework.resilient.retry.telemetry.RetryObservation;
 import io.koraframework.resilient.retry.telemetry.RetryObservation.StopReason;
 import org.jspecify.annotations.Nullable;
 
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -67,7 +65,7 @@ record KoraRetryState(
     @Override
     public void doDelay() {
         long nextDelayNanos = getDelayNanos();
-        sleepUninterruptibly(nextDelayNanos);
+        KoraRetry.sleepUninterruptibly(nextDelayNanos);
     }
 
     @Override
@@ -100,7 +98,7 @@ record KoraRetryState(
             return computed;
         }
         var minimum = computed - jitterBound;
-        return minimum + randomNanos(jitterBound);
+        return minimum + KoraRetry.randomNanos(jitterBound);
     }
 
     private long computedDelayForAttempt(int attempt) {
@@ -118,36 +116,6 @@ record KoraRetryState(
 
     private boolean isJitterEnabled() {
         return jitter != null && jitter.type() == RetryConfig.JitterType.FULL && jitter.ratio() > 0;
-    }
-
-    private static long randomNanos(long inclusiveBound) {
-        if (inclusiveBound == Long.MAX_VALUE) {
-            return ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
-        }
-        return ThreadLocalRandom.current().nextLong(inclusiveBound + 1);
-    }
-
-    private static void sleepUninterruptibly(final long sleepForNanos) {
-        boolean interrupted = false;
-
-        try {
-            long remainingNanos = sleepForNanos;
-            long end = System.nanoTime() + remainingNanos;
-
-            while (true) {
-                try {
-                    TimeUnit.NANOSECONDS.sleep(remainingNanos);
-                    return;
-                } catch (InterruptedException ex) {
-                    interrupted = true;
-                    remainingNanos = end - System.nanoTime();
-                }
-            }
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
     }
 
     @Override

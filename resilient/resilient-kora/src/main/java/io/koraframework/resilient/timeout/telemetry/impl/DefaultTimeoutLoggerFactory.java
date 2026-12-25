@@ -1,5 +1,6 @@
 package io.koraframework.resilient.timeout.telemetry.impl;
 
+import io.koraframework.resilient.telemetry.ResilientLogUtils;
 import io.koraframework.resilient.timeout.Timeouter;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -43,10 +44,7 @@ public class DefaultTimeoutLoggerFactory {
                 .addKeyValue("resilientName", this.context.name())
                 .addKeyValue("timeout", timeoutInNanos)
                 .addKeyValue("processingTime", processingTimeNanos / 1_000_000);
-            if (exception != null) {
-                event.addKeyValue("exceptionType", exception.getClass().getCanonicalName())
-                    .addKeyValue("exceptionMessage", exception.getMessage());
-            }
+            ResilientLogUtils.addException(event, exception);
             event.log("Timeout exhausted");
         }
     }
