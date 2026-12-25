@@ -47,7 +47,7 @@ class RoutePathValidationTest : AbstractHttpControllerTest() {
         for (path in invalidPaths) {
             val result = compile0(
                 listOf(HttpControllerProcessorProvider()),
-                source("", path)
+                source("@HttpController", path)
             ).assertFailure()
 
             Assertions.assertThat(result.messages)
@@ -60,7 +60,7 @@ class RoutePathValidationTest : AbstractHttpControllerTest() {
     fun shouldValidateCombinedControllerAndRoutePath() {
         val result = compile0(
             listOf(HttpControllerProcessorProvider()),
-            source("/api/*", "/details")
+            source("@HttpController(\"/api/*\")", "/details")
         ).assertFailure()
 
         Assertions.assertThat(result.messages)
@@ -120,9 +120,20 @@ class RoutePathValidationTest : AbstractHttpControllerTest() {
         Assertions.assertThat(module.getHandler(handlerMethod.name).routeTemplate()).isEqualTo("/")
     }
 
-    private fun source(rootPath: String, routePath: String): String {
+    @Test
+    fun shouldRejectExplicitEmptyControllerPrefix() {
+        val result = compile0(
+            listOf(HttpControllerProcessorProvider()),
+            source("@HttpController(\"\")", "/")
+        ).assertFailure()
+
+        Assertions.assertThat(result.messages)
+            .anySatisfy { Assertions.assertThat(it).contains("Fix:", "Use @HttpController without an argument", "@HttpController(\"/api\")") }
+    }
+
+    private fun source(controllerAnnotation: String, routePath: String): String {
         return """
-            @HttpController("$rootPath")
+            $controllerAnnotation
             class Controller {
                 @HttpRoute(method = "GET", path = "$routePath")
                 fun test(): HttpServerResponse = HttpServerResponse.of(200)
