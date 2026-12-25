@@ -40,16 +40,7 @@ class SoapClientImplGenerator(private val resolver: Resolver) {
 
     fun generateModule(declaration: KSClassDeclaration, soapClasses: SoapClasses): TypeSpec {
         val webService = declaration.findAnnotation(soapClasses.webServiceType())!!
-        var serviceName = webService.findValue<String>("name") ?: ""
-        if (serviceName.isEmpty()) {
-            serviceName = webService.findValue<String>("serviceName") ?: ""
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = webService.findValue<String>("portName") ?: ""
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = declaration.simpleName.asString()
-        }
+        val serviceName = serviceName(declaration, webService)
 
         val configPath = "soapClient.$serviceName"
         val moduleName = declaration.generatedClassName("SoapClientModule")
@@ -96,6 +87,13 @@ class SoapClientImplGenerator(private val resolver: Resolver) {
             )
 
         return type.build()
+    }
+
+    private fun serviceName(service: KSClassDeclaration, webService: KSAnnotation): String {
+        return sequenceOf("name", "serviceName", "portName")
+            .mapNotNull { webService.findValue<String>(it) }
+            .firstOrNull { it.isNotEmpty() }
+            ?: service.simpleName.asString()
     }
 
     data class ObjectFactory(val className: ClassName, val type: KSType, val decl: KSClassDeclaration, val fieldName: String) {
@@ -178,16 +176,7 @@ class SoapClientImplGenerator(private val resolver: Resolver) {
             }
         }
         val webService = service.findAnnotation(soapClasses.webServiceType())!!
-        var serviceName = webService.findValue<String>("name") ?: ""
-        if (serviceName.isEmpty()) {
-            serviceName = webService.findValue<String>("serviceName") ?: ""
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = webService.findValue<String>("portName") ?: ""
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = service.simpleName.asString()
-        }
+        val serviceName = serviceName(service, webService)
         val configPath = "soapClient.$serviceName"
         val targetNamespace = webService.findValue<String>("targetNamespace")!!
         val builder = TypeSpec.classBuilder(service.getOuterClassesAsPrefix() + service.simpleName.asString() + "_SoapClientImpl")

@@ -436,29 +436,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.addStatement("_headers.add(_e.key, _e.value)", getConverterName(methodData, it.parameter))
                 b.endControlFlow()
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
-                if (!keyType!!.isClass(String::class.asClassName())) {
-                    throw ProcessingErrorException(mapKeyError("@Header", keyType.toString()), method)
-                }
-
-                b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
-                    .beginControlFlow("if(!_k.isNullOrBlank())")
-
-                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
-                if (argType.isMarkedNullable) {
-                    b.beginControlFlow("if(_v != null)")
-                }
-
-                if (!requiresConverter(argType)) {
-                    b.addStatement("_headers.add(_k, _v%L)", toStringCall(argType))
-                } else {
-                    b.addStatement("_headers.add(_k, this.%L.convert(_v))", getConverterName(methodData, it.parameter))
-                }
-
-                if (argType.isMarkedNullable) {
-                    b.endControlFlow()
-                }
-                b.endControlFlow().endControlFlow()
+                addMapHeaders(b, methodData, it.parameter, parameterType, "@Header", "_k, ")
             } else {
                 if (iterable) {
                     val argType = parameterType.arguments[0].type?.resolveUnaliased()
@@ -504,29 +482,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             if (parameterType.isClass(httpCookie)) {
                 b.addStatement("_headers.add(\"Cookie\", %L.toValue())", literalName)
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
-                if (!keyType!!.isClass(String::class.asClassName())) {
-                    throw ProcessingErrorException(mapKeyError("@Cookie", keyType.toString()), method)
-                }
-
-                b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
-                    .beginControlFlow("if(!_k.isNullOrBlank())")
-
-                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
-                if (argType.isMarkedNullable) {
-                    b.beginControlFlow("if(_v != null)")
-                }
-
-                if (!requiresConverter(argType)) {
-                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + _v%L)", toStringCall(argType))
-                } else {
-                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + this.%L.convert(_v))", getConverterName(methodData, it.parameter))
-                }
-
-                if (argType.isMarkedNullable) {
-                    b.endControlFlow()
-                }
-                b.endControlFlow().endControlFlow()
+                addMapHeaders(b, methodData, it.parameter, parameterType, "@Cookie", "\"Cookie\", _k + \"=\" + ")
             } else {
                 if (iterable) {
                     val argType = parameterType.arguments[0].type?.resolveUnaliased()
@@ -765,6 +721,32 @@ class ClientClassGenerator(private val resolver: Resolver) {
         """.trimIndent()
     }
 
+    private fun addMapHeaders(b: CodeBlock.Builder, methodData: MethodData, parameter: KSValueParameter, parameterType: KSType, annotation: String, valuePrefix: String) {
+        val keyType = parameterType.arguments[0].type?.resolveUnaliased()
+        if (!keyType!!.isClass(String::class.asClassName())) {
+            throw ProcessingErrorException(mapKeyError(annotation, keyType.toString()), methodData.declaration)
+        }
+
+        b.beginControlFlow("%L.forEach { _k, _v -> ", parameter.name!!.asString())
+            .beginControlFlow("if(!_k.isNullOrBlank())")
+
+        val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
+        if (argType.isMarkedNullable) {
+            b.beginControlFlow("if(_v != null)")
+        }
+
+        if (!requiresConverter(argType)) {
+            b.addStatement("_headers.add(${valuePrefix}_v%L)", toStringCall(argType))
+        } else {
+            b.addStatement("_headers.add(${valuePrefix}this.%L.convert(_v))", getConverterName(methodData, parameter))
+        }
+
+        if (argType.isMarkedNullable) {
+            b.endControlFlow()
+        }
+        b.endControlFlow().endControlFlow()
+    }
+
     private fun mapKeyError(annotation: String, keyType: String): String {
         return """
             $annotation map parameter has unsupported key type:
@@ -802,7 +784,6 @@ class ClientClassGenerator(private val resolver: Resolver) {
             .addTag(telemetryTag?.declaration?.let { it as KSClassDeclaration }?.toClassName())
         val classInterceptors = declaration.findRepeatableAnnotation(interceptWithClassName, interceptWithContainerClassName)
             .map { parseInterceptor(it) }
-        var interceptorsCount = 0
         val addedInterceptorsMap = HashMap<Interceptor, String>()
         val builder = FunSpec.constructorBuilder()
             .addParameter(clientParameter.build())
@@ -815,18 +796,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         builder.addStatement("this.rootUrl = config.url()")
 
         for (classInterceptor in classInterceptors) {
-            if (addedInterceptorsMap.containsKey(classInterceptor)) {
-                continue
-            }
-            val name = "_interceptor${interceptorsCount + 1}"
-            val p = ParameterSpec.builder(name, classInterceptor.type)
-            if (classInterceptor.tag != null) {
-                p.addAnnotation(classInterceptor.tag)
-            }
-            val parameter = p.build()
-            builder.addParameter(parameter)
-            addedInterceptorsMap[classInterceptor] = name
-            interceptorsCount++
+            addInterceptorParameter(classInterceptor, addedInterceptorsMap, builder)
         }
         methods.forEach { methodData: MethodData ->
             val method = methodData.declaration
@@ -888,18 +858,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             if (methodInterceptors.isNotEmpty() || classInterceptors.isNotEmpty()) {
                 builder.addCode("\n")
                 for (methodInterceptor in methodInterceptors) {
-                    if (addedInterceptorsMap.containsKey(methodInterceptor)) {
-                        continue
-                    }
-                    val interceptorName = "_interceptor" + (interceptorsCount + 1)
-                    val p = ParameterSpec.builder(interceptorName, methodInterceptor.type)
-                    if (methodInterceptor.tag != null) {
-                        p.addAnnotation(methodInterceptor.tag)
-                    }
-                    val parameter = p.build()
-                    builder.addParameter(parameter)
-                    addedInterceptorsMap[methodInterceptor] = interceptorName
-                    interceptorsCount++
+                    addInterceptorParameter(methodInterceptor, addedInterceptorsMap, builder)
                 }
                 for (methodInterceptor in methodInterceptors.reversed()) {
                     builder.addCode("  .with(%L)", addedInterceptorsMap[methodInterceptor])
@@ -911,6 +870,19 @@ class ClientClassGenerator(private val resolver: Resolver) {
             }
         }
         return builder.build()
+    }
+
+    private fun addInterceptorParameter(interceptor: Interceptor, parameterNames: MutableMap<Interceptor, String>, builder: FunSpec.Builder) {
+        if (parameterNames.containsKey(interceptor)) {
+            return
+        }
+        val name = "_interceptor${parameterNames.size + 1}"
+        val parameter = ParameterSpec.builder(name, interceptor.type)
+        if (interceptor.tag != null) {
+            parameter.addAnnotation(interceptor.tag)
+        }
+        builder.addParameter(parameter.build())
+        parameterNames[interceptor] = name
     }
 
     private fun addResponseMapper(
