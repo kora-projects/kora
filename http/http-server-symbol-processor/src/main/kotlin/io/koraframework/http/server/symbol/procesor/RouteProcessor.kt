@@ -95,9 +95,11 @@ class RouteProcessor {
         }
 
         val bodyParams = mutableListOf<KSValueParameter>()
-        function.parameters.forEach {
-            when {
-                it.findMappingAnnotation(function, query) != null -> {
+        val parameterAnnotations = function.parameters.indices.map { function.findMappingAnnotation(it) }
+        function.parameters.forEachIndexed { index, it ->
+            val annotation = parameterAnnotations[index]
+            when (annotation?.annotationType?.toTypeName()) {
+                query -> {
                     if (it.type.resolve().isCollection()) {
                         funBuilder.addQueryParameterMapper(it, it.type.resolve().arguments[0].toTypeName())
                     } else {
@@ -105,7 +107,7 @@ class RouteProcessor {
                     }
                 }
 
-                it.findMappingAnnotation(function, header) != null -> {
+                header -> {
                     if (it.type.resolve().isCollection()) {
                         funBuilder.addHeaderParameterMapper(it, it.type.resolve().arguments[0].toTypeName())
                     } else {
@@ -113,8 +115,8 @@ class RouteProcessor {
                     }
                 }
 
-                it.findMappingAnnotation(function, path) != null -> {
-                    val name = it.findMappingAnnotation(function, path)!!.findValueNoDefault<String>("value").let { value ->
+                path -> {
+                    val name = annotation!!.findValueNoDefault<String>("value").let { value ->
                         if (value.isNullOrBlank()) it.name!!.asString() else value
                     }
                     if (!requestMappingData.pathTemplate.contains("{$name}")) {
@@ -123,7 +125,7 @@ class RouteProcessor {
                     funBuilder.addPathParameterMapper(it)
                 }
 
-                it.findMappingAnnotation(function, cookie) != null -> funBuilder.addCookieParameterMapper(it)
+                cookie -> funBuilder.addCookieParameterMapper(it)
                 else -> {
                     val type = it.type.toTypeName()
                     if (type != httpServerRequest) {
@@ -174,7 +176,9 @@ class RouteProcessor {
                 funBuilder.addParameter(builder.build())
             }
 
-            function.parameters.forEach { funBuilder.generateParameterDeclaration(function, it, requestName) }
+            function.parameters.forEachIndexed { index, parameter ->
+                funBuilder.generateParameterDeclaration(parameter, parameterAnnotations[index], requestName)
+            }
 
             val params = function.parameters.joinToString(",") { it.name!!.asString() }
             for (param in bodyParams) {
@@ -210,21 +214,16 @@ class RouteProcessor {
         return funBuilder
     }
 
-    private fun FunSpec.Builder.generateParameterDeclaration(function: KSFunctionDeclaration, param: KSValueParameter, requestName: String) {
-        param.findMappingAnnotation(function, query)?.let {
-            return parseQueryParameter(param, it, requestName)
-        }
-        param.findMappingAnnotation(function, header)?.let {
-            return parseHeaderParameter(param, it, requestName)
-        }
-        param.findMappingAnnotation(function, path)?.let {
-            return parsePathParameter(param, it, requestName)
-        }
-        param.findMappingAnnotation(function, cookie)?.let {
-            return parseCookieParameter(param, it, requestName)
-        }
-        val type = param.type.toTypeName()
-        if (type == httpServerRequest) {
+    private fun FunSpec.Builder.generateParameterDeclaration(param: KSValueParameter, annotation: KSAnnotation?, requestName: String) {
+        if (annotation != null) {
+            when (annotation.annotationType.toTypeName()) {
+                query -> parseQueryParameter(param, annotation, requestName)
+                header -> parseHeaderParameter(param, annotation, requestName)
+                path -> parsePathParameter(param, annotation, requestName)
+                cookie -> parseCookieParameter(param, annotation, requestName)
+                else -> error("Unexpected HTTP parameter annotation: $annotation")
+            }
+        } else if (param.type.toTypeName() == httpServerRequest) {
             addStatement("val %N = %N", param.name!!.asString(), requestName)
         }
     }
@@ -534,7 +533,8 @@ internal fun KSFunctionDeclaration.overrideChain(): Sequence<KSFunctionDeclarati
 
 internal fun KSFunctionDeclaration.findHttpRoute(): KSAnnotation? = overrideChain().firstNotNullOfOrNull { it.findAnnotation(httpRoute) }
 
-private fun KSValueParameter.findMappingAnnotation(function: KSFunctionDeclaration, annotation: ClassName): KSAnnotation? {
-    val index = function.parameters.indexOf(this)
-    return function.overrideChain().firstNotNullOfOrNull { it.parameters[index].findAnnotation(annotation) }
-}
+private fun KSFunctionDeclaration.findMappingAnnotation(index: Int): KSAnnotation? =
+    overrideChain().firstNotNullOfOrNull { method ->
+        val parameter = method.parameters[index]
+        listOf(query, header, path, cookie).firstNotNullOfOrNull { parameter.findAnnotation(it) }
+    }

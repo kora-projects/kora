@@ -715,9 +715,10 @@ public class RequestHandlerGenerator {
         for (int i = 0; i < rawParameters.size(); i++) {
             var parameter = rawParameters.get(i);
             var parameterType = requestMappingData.executableType().getParameterTypes().get(i);
-            var query = findParameterAnnotation(overrideChain, i, HttpServerClassNames.query);
-            if (query != null) {
-                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(query, "value");
+            var annotation = findParameterAnnotation(overrideChain, i);
+            var annotationType = annotation == null ? null : TypeName.get(annotation.getAnnotationType());
+            if (HttpServerClassNames.query.equals(annotationType)) {
+                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(annotation, "value");
                 var queryParameterName = value == null || value.isBlank()
                     ? parameter.getSimpleName().toString()
                     : value;
@@ -725,9 +726,8 @@ public class RequestHandlerGenerator {
                 parameters.add(new Parameter(QUERY, queryParameterName, parameterType, parameter));
                 continue;
             }
-            var header = findParameterAnnotation(overrideChain, i, HttpServerClassNames.header);
-            if (header != null) {
-                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(header, "value");
+            if (HttpServerClassNames.header.equals(annotationType)) {
+                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(annotation, "value");
                 var headerParameterName = value == null || value.isBlank()
                     ? parameter.getSimpleName().toString()
                     : value;
@@ -735,9 +735,8 @@ public class RequestHandlerGenerator {
                 parameters.add(new Parameter(HEADER, headerParameterName, parameterType, parameter));
                 continue;
             }
-            var cookie = findParameterAnnotation(overrideChain, i, HttpServerClassNames.cookie);
-            if (cookie != null) {
-                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(cookie, "value");
+            if (HttpServerClassNames.cookie.equals(annotationType)) {
+                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(annotation, "value");
                 var cookieParameterName = value == null || value.isBlank()
                     ? parameter.getSimpleName().toString()
                     : value;
@@ -745,9 +744,8 @@ public class RequestHandlerGenerator {
                 parameters.add(new Parameter(COOKIE, cookieParameterName, parameterType, parameter));
                 continue;
             }
-            var path = findParameterAnnotation(overrideChain, i, HttpServerClassNames.path);
-            if (path != null) {
-                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(path, "value");
+            if (HttpServerClassNames.path.equals(annotationType)) {
+                var value = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(annotation, "value");
                 var pathParameterName = value == null || value.isBlank()
                     ? parameter.getSimpleName().toString()
                     : value;
@@ -781,11 +779,14 @@ public class RequestHandlerGenerator {
      * Parameter annotations may be declared on any method of the override chain, the most specific declaration wins
      */
     @Nullable
-    private static AnnotationMirror findParameterAnnotation(List<ExecutableElement> overrideChain, int index, ClassName annotation) {
+    private static AnnotationMirror findParameterAnnotation(List<ExecutableElement> overrideChain, int index) {
         for (var method : overrideChain) {
-            var found = AnnotationUtils.findAnnotation(method.getParameters().get(index), annotation);
-            if (found != null) {
-                return found;
+            var parameter = method.getParameters().get(index);
+            for (var type : List.of(query, header, cookie, path)) {
+                var annotation = AnnotationUtils.findAnnotation(parameter, type);
+                if (annotation != null) {
+                    return annotation;
+                }
             }
         }
         return null;

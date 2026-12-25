@@ -345,7 +345,7 @@ class BlockingHttpControllerTest : AbstractHttpControllerTest() {
             @HttpController
             class Controller : Api {
                 @InterceptWith(TestInterceptor2::class)
-                override fun test(value: String): HttpServerResponse = HttpServerResponse.of(200, HttpBody.plaintext(value))
+                override fun test(@Header("X-Value") value: String): HttpServerResponse = HttpServerResponse.of(200, HttpBody.plaintext(value))
             }
             """.trimIndent(), """
             class TestInterceptor1 : HttpServerInterceptor {
@@ -364,9 +364,9 @@ class BlockingHttpControllerTest : AbstractHttpControllerTest() {
         )
 
         val handler: HttpServerRequestHandler = module.getHandler("get_test", new("TestInterceptor1"), new("TestInterceptor2"))
-        assertThat(handler, "GET", "/test?value=test")
+        assertThat(handler, request("GET", "/test?value=query", "", io.koraframework.http.common.header.HttpHeaders.of("X-Value", "header")))
             .hasStatus(200)
-            .hasBody("test")
+            .hasBody("header")
         assertThat(handler, "GET", "/test")
             .hasStatus(403)
     }

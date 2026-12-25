@@ -360,7 +360,7 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
     }
 
     @Test
-    public void testOverrideRepeatingRouteKeepsParentParameterAnnotations() {
+    public void testOverrideRepeatingRouteUsesNearestParameterAnnotations() {
         var module = this.compile("""
             public interface Api {
                 @HttpRoute(method = "GET", path = "/test")
@@ -371,7 +371,7 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
             public class Controller implements Api {
                 @Override
                 @HttpRoute(method = "GET", path = "/test")
-                public HttpServerResponse test(String id, String q) {
+                public HttpServerResponse test(String id, @Header("X-Q") String q) {
                     return HttpServerResponse.of(200, HttpBody.plaintext(id + "|" + q));
                 }
             }
@@ -379,9 +379,9 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
 
         var handler = module.getHandler("get_test");
 
-        assertThat(handler, request("GET", "/test?q=x", "", io.koraframework.http.common.header.HttpHeaders.of("X-Id", "1")))
+        assertThat(handler, request("GET", "/test?q=x", "", io.koraframework.http.common.header.HttpHeaders.of("X-Id", "1", "X-Q", "header")))
             .hasStatus(200)
-            .hasBody("1|x");
+            .hasBody("1|header");
     }
 
     @Test
