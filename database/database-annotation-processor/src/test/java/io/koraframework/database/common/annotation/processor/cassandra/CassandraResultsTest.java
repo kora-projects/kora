@@ -226,4 +226,40 @@ public class CassandraResultsTest extends AbstractCassandraRepositoryTest {
         assertThat(tag).isNotNull();
         assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
     }
+
+    @Test
+    public void testTagOnMappingRowMapper() {
+        var repository = compileCassandra(List.of(newGeneratedObject("TestRowMapper")), """
+            @Repository
+            public interface TestRepository extends CassandraRepository {
+                @Tag(TestRepository.class)
+                @Mapping(TestRowMapper.class)
+                @Query("SELECT count(*) FROM test")
+                Integer one();
+
+                @Tag(TestRepository.class)
+                @Mapping(TestRowMapper.class)
+                @Query("SELECT count(*) FROM test")
+                Optional<Integer> optional();
+
+                @Tag(TestRepository.class)
+                @Mapping(TestRowMapper.class)
+                @Query("SELECT count(*) FROM test")
+                java.util.List<Integer> list();
+            }
+            """, """
+            public final class TestRowMapper implements CassandraRowMapper<Integer> {
+                public Integer apply(Row row) {
+                  return 42;
+                }
+            }
+            """);
+
+        var constructorParameters = repository.objectClass.getConstructors()[0].getParameters();
+        assertThat(constructorParameters).hasSize(2);
+        assertThat(constructorParameters[1].getType()).isEqualTo(compileResult.loadClass("TestRowMapper"));
+        var tag = constructorParameters[1].getAnnotation(Tag.class);
+        assertThat(tag).isNotNull();
+        assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
+    }
 }

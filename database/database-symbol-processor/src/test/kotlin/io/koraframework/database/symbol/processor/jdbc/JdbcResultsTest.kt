@@ -475,4 +475,34 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
         val tag = mapperConstructorParameter.findAnnotations(Tag::class).firstOrNull()
         Assertions.assertThat(tag?.value?.java).isEqualTo(loadClass("TestRepository"))
     }
+
+    @Test
+    fun testTagOnMappingRowMapper() {
+        val repository = compile(
+            listOf(newGenerated("TestRowMapper")), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Tag(TestRepository::class)
+                @Mapping(TestRowMapper::class)
+                @Query("SELECT count(*) FROM test")
+                fun one(): Int
+
+                @Tag(TestRepository::class)
+                @Mapping(TestRowMapper::class)
+                @Query("SELECT count(*) FROM test")
+                fun list(): List<Int>
+            }
+            """.trimIndent(), """
+            class TestRowMapper : JdbcRowMapper<Int> {
+                override fun apply(rs: ResultSet): Int = 42
+            }
+            """.trimIndent()
+        )
+
+        val constructorParameters = repository.objectClass.constructors.first().parameters
+        Assertions.assertThat(constructorParameters).hasSize(2)
+        Assertions.assertThat(constructorParameters[1].type.jvmErasure.java).isEqualTo(loadClass("TestRowMapper"))
+        val tag = constructorParameters[1].findAnnotations(Tag::class).firstOrNull()
+        Assertions.assertThat(tag?.value?.java).isEqualTo(loadClass("TestRepository"))
+    }
 }
