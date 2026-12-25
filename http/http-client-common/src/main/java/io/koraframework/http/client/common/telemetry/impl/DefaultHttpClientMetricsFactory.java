@@ -51,14 +51,19 @@ public class DefaultHttpClientMetricsFactory {
         }
 
         public void recordFailure(HttpClientRequest rq, Throwable exception, long processingTimeNanos) {
-            var key = createMetricClientDurationKey(rq, null, exception);
-            var meter = this.requestDurationCache.computeIfAbsent(key, _ -> createMetricClientDuration(key, rq, null, exception).register(context.meterRegistry()));
-            meter.record(processingTimeNanos, TimeUnit.NANOSECONDS);
+            this.recordDuration(rq, null, exception, processingTimeNanos);
         }
 
         public void recordSuccess(HttpClientRequest rq, HttpClientResponse rs, long processingTimeNanos) {
-            var key = createMetricClientDurationKey(rq, rs, null);
-            var meter = this.requestDurationCache.computeIfAbsent(key, _ -> createMetricClientDuration(key, rq, rs, null).register(context.meterRegistry()));
+            this.recordDuration(rq, rs, null, processingTimeNanos);
+        }
+
+        private void recordDuration(HttpClientRequest rq,
+                                    @Nullable HttpClientResponse rs,
+                                    @Nullable Throwable exception,
+                                    long processingTimeNanos) {
+            var key = createMetricClientDurationKey(rq, rs, exception);
+            var meter = this.requestDurationCache.computeIfAbsent(key, _ -> createMetricClientDuration(key, rq, rs, exception).register(context.meterRegistry()));
             meter.record(processingTimeNanos, TimeUnit.NANOSECONDS);
         }
 
