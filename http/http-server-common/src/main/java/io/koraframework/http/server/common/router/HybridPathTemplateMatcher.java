@@ -137,7 +137,10 @@ class HybridPathTemplateMatcher<T> {
         int pathIndex = 0;
         int candidate = -1;
         while (pathIndex < normalizedPath.length()) {
-            int child = trie.child(node, normalizedPath.charAt(pathIndex));
+            int child = PrefixRadixLookup.child(
+                trie.childOffset, trie.childCount, trie.childChars, trie.childNodes,
+                node, normalizedPath.charAt(pathIndex)
+            );
             if (child < 0) {
                 break;
             }
@@ -179,9 +182,6 @@ class HybridPathTemplateMatcher<T> {
     ) {
         var exactPaths = new HashMap<String, PathTemplateMatch<T>>(pathTemplateMap.size());
         var prefixTrie = new PrefixRadixBuilder<T>();
-        int singleStems = 0;
-        int linearStems = 0;
-        int decisionStems = 0;
 
         for (var entry : pathTemplateMap.entrySet()) {
             ArrayList<PathTemplateHolder<T>> dynamic = null;
@@ -205,19 +205,14 @@ class HybridPathTemplateMatcher<T> {
             var holders = List.copyOf(dynamic);
             if (holders.size() == 1) {
                 prefixTrie.put(entry.getKey(), holders.get(0), null);
-                singleStems++;
             } else if (holders.size() < decisionThreshold || !decisionCompatible(entry.getKey())) {
                 prefixTrie.put(entry.getKey(), null, StemMatcher.linear(holders));
-                linearStems++;
             } else {
                 prefixTrie.put(entry.getKey(), null, StemMatcher.decision(entry.getKey(), holders));
-                decisionStems++;
             }
         }
 
-        return new LookupState<>(
-            Map.copyOf(exactPaths), prefixTrie.build(), singleStems, linearStems, decisionStems
-        );
+        return new LookupState<>(Map.copyOf(exactPaths), prefixTrie.build());
     }
 
     private static boolean decisionCompatible(String stem) {
@@ -322,15 +317,21 @@ class HybridPathTemplateMatcher<T> {
     }
 
     int singleStemCount() {
-        return this.lookupState.singleStems;
+        return (int) Arrays.stream(this.lookupState.prefixTrie.singles).filter(Objects::nonNull).count();
     }
 
     int linearStemCount() {
-        return this.lookupState.linearStems;
+        return this.matcherCount(StemMatcher.LINEAR);
     }
 
     int decisionStemCount() {
-        return this.lookupState.decisionStems;
+        return this.matcherCount(StemMatcher.DECISION);
+    }
+
+    private int matcherCount(int strategy) {
+        return (int) Arrays.stream(this.lookupState.prefixTrie.matchers)
+            .filter(matcher -> matcher != null && matcher.strategy == strategy)
+            .count();
     }
 
     @Nullable
@@ -490,43 +491,10 @@ class HybridPathTemplateMatcher<T> {
     }
 
     private record LookupState<T>(Map<String, PathTemplateMatch<T>> exactPaths,
-                                  PrefixRadix<T> prefixTrie,
-                                  int singleStems,
-                                  int linearStems,
-                                  int decisionStems) {}
+                                  PrefixRadix<T> prefixTrie) {}
 
     private record PrefixRadix<T>(String[] edgeSource, int[] edgeStart, int[] edgeLength, int[] childOffset, int[] childCount, char[] childChars, int[] childNodes, PathTemplateHolder<T>[] singles,
-                                  StemMatcher<T>[] matchers, int[] fallback) {
-
-        private int child(int node, char value) {
-                int offset = this.childOffset[node];
-                int count = this.childCount[node];
-                if (count <= 4) {
-                    int limit = offset + count;
-                    for (int i = offset; i < limit; i++) {
-                        if (this.childChars[i] == value) {
-                            return this.childNodes[i];
-                        }
-                    }
-                    return -1;
-                }
-                int low = offset;
-                int high = offset + count - 1;
-                while (low <= high) {
-                    int middle = (low + high) >>> 1;
-                    char current = this.childChars[middle];
-                    if (current < value) {
-                        low = middle + 1;
-                    } else if (current > value) {
-                        high = middle - 1;
-                    } else {
-                        return this.childNodes[middle];
-                    }
-                }
-                return -1;
-            }
-
-        }
+                                  StemMatcher<T>[] matchers, int[] fallback) {}
 
     private static final class PrefixRadixBuilder<T> {
         private final RadixBuilderNode<T> root = new RadixBuilderNode<>(null, 0, 0, null);
@@ -546,7 +514,7 @@ class HybridPathTemplateMatcher<T> {
                     node.children.put(first, leaf);
                     return;
                 }
-                int common = commonPrefixLength(prefix, prefixIndex, child.edgeSource, child.edgeStart, child.edgeEnd);
+                int common = PrefixRadixLookup.commonPrefixLength(prefix, prefixIndex, child.edgeSource, child.edgeStart, child.edgeEnd);
                 int childLength = child.edgeEnd - child.edgeStart;
                 if (common == childLength) {
                     prefixIndex += common;
@@ -572,19 +540,6 @@ class HybridPathTemplateMatcher<T> {
             }
             node.single = single;
             node.matcher = matcher;
-        }
-
-        private static int commonPrefixLength(String first,
-                                              int firstStart,
-                                              String second,
-                                              int secondStart,
-                                              int secondEnd) {
-            int limit = Math.min(first.length() - firstStart, secondEnd - secondStart);
-            int common = 0;
-            while (common < limit && first.charAt(firstStart + common) == second.charAt(secondStart + common)) {
-                common++;
-            }
-            return common;
         }
 
         private PrefixRadix<T> build() {

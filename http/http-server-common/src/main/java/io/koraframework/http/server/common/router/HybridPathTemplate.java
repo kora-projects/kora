@@ -2,13 +2,8 @@ package io.koraframework.http.server.common.router;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.AbstractMap;
-import java.util.AbstractSet;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.Map;
-import java.util.NoSuchElementException;
-import java.util.Set;
 
 /**
  * Parsed path template used by {@link HybridPathTemplateMatcher}.
@@ -118,20 +113,20 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
 
     @Nullable
     Map<String, String> matchSingleParameter(String path) {
-        return this.delegate.matchSingleParameter(path, true);
+        return this.delegate.matchSingleParameter(path);
     }
 
     @Nullable
     Map<String, String> matchTwoParameters(String path) {
-        return this.delegate.matchTwoParameters(path, true);
+        return this.delegate.matchTwoParameters(path);
     }
 
     boolean matches(String path, Map<String, String> pathParameters) {
-        return this.delegate.matches(path, pathParameters, true);
+        return this.delegate.matches(path, pathParameters);
     }
 
     boolean matches(String path, Map<String, String> pathParameters, UnroutedHttpRequest.PathParameterExtractor extractor) {
-        return this.delegate.matches(path, pathParameters, true, extractor);
+        return this.delegate.matches(path, pathParameters, extractor);
     }
 
     @Nullable
@@ -209,67 +204,4 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
     }
 
     record Segment(SegmentKind kind, String value, @Nullable String wildcardSuffix) {}
-
-    private static final class TwoParameterMap extends AbstractMap<String, String> {
-        private final String firstKey;
-        private final String firstValue;
-        private final String secondKey;
-        private final String secondValue;
-
-        private TwoParameterMap(String firstKey, String firstValue, String secondKey, String secondValue) {
-            this.firstKey = firstKey;
-            this.firstValue = firstValue;
-            this.secondKey = secondKey;
-            this.secondValue = secondValue;
-        }
-
-        @Override
-        public String get(Object key) {
-            if (this.firstKey.equals(key)) {
-                return this.firstValue;
-            }
-            return this.secondKey.equals(key) ? this.secondValue : null;
-        }
-
-        @Override
-        public boolean containsKey(Object key) {
-            return this.firstKey.equals(key) || this.secondKey.equals(key);
-        }
-
-        @Override
-        public int size() {
-            return 2;
-        }
-
-        @Override
-        public Set<Entry<String, String>> entrySet() {
-            return new AbstractSet<>() {
-                @Override
-                public Iterator<Entry<String, String>> iterator() {
-                    return new Iterator<>() {
-                        private int index;
-
-                        @Override
-                        public boolean hasNext() {
-                            return this.index < 2;
-                        }
-
-                        @Override
-                        public Entry<String, String> next() {
-                            return switch (this.index++) {
-                                case 0 -> Map.entry(firstKey, firstValue);
-                                case 1 -> Map.entry(secondKey, secondValue);
-                                default -> throw new NoSuchElementException();
-                            };
-                        }
-                    };
-                }
-
-                @Override
-                public int size() {
-                    return 2;
-                }
-            };
-        }
-    }
 }
