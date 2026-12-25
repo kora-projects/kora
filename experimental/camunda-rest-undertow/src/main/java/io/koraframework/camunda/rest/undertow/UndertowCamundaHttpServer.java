@@ -61,9 +61,9 @@ final class UndertowCamundaHttpServer implements Lifecycle, ReadinessProbe {
                 var data = StructuredArgument.marker("port", port);
                 logger.info(data, "Camunda HTTP Server (Undertow) started on port {} in {}", port, TimeUtils.tookForLogging(started));
             } catch (Exception e) {
-                if (e.getCause() instanceof BindException be) {
+                if (e.getCause() instanceof BindException) {
                     throw new RuntimeException("Camunda HTTP Server (Undertow) failed to start, cause port '%s' is already in use"
-                        .formatted(config.get().port()), be);
+                        .formatted(config.get().port()), e);
                 } else {
                     throw new RuntimeException("Camunda HTTP Server (Undertow) failed to start on port '%s', due to: %s"
                         .formatted(config.get().port(), e.getMessage()), e);
