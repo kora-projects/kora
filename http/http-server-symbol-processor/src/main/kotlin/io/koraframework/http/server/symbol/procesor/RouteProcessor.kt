@@ -75,6 +75,12 @@ class RouteProcessor {
         val funName = requestMappingData.funName(function, generatedNames)
         val returnType = function.returnType!!.resolve()
         val returnTypeName = returnType.toTypeName()
+        if (returnTypeName.isNullable && returnTypeName.copy(nullable = false) == httpServerResponse) {
+            throw ProcessingErrorException(
+                "HTTP controller methods must return a non-null HttpServerResponse. Return HttpServerResponse.of(204) for no content.",
+                function
+            )
+        }
         val interceptors = declaration.findRepeatableAnnotation(interceptWith, interceptWithContainer).asSequence()
             .plus(function.overrideChain().toList().asReversed().flatMap { it.findRepeatableAnnotation(interceptWith, interceptWithContainer) })
             .map { it.parseInterceptor() }
@@ -199,7 +205,7 @@ class RouteProcessor {
             addStatement("val _result = _controller.%L(%L)", function.simpleName.asString(), params)
             if (returnTypeName == UNIT) {
                 addStatement("return@process %T.of(200)", httpServerResponse)
-            } else if (returnTypeName.copy(nullable = false) == httpServerResponse) {
+            } else if (returnTypeName == httpServerResponse) {
                 addStatement("return@process _result")
             } else {
                 addStatement("return@process _responseMapper.apply(%N, _result)", requestName)
@@ -523,7 +529,7 @@ class RouteProcessor {
                 b.addAnnotation(it)
             }
             addParameter(b.build())
-        } else if (returnTypeName != UNIT && returnTypeName.copy(nullable = false) != httpServerResponse) {
+        } else if (returnTypeName != UNIT && returnTypeName != httpServerResponse) {
             addParameter(ParameterSpec.builder("_responseMapper", mapperClassName).build())
         }
     }

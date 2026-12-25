@@ -277,23 +277,20 @@ class BlockingHttpControllerTest : AbstractHttpControllerTest() {
     }
 
     @Test
-    fun testReturnNullableResponse() {
-        compile0(
-            listOf(HttpControllerProcessorProvider(), KoraAppProcessorProvider()), """
-            @Component
+    fun testRejectNullableResponse() {
+        val result = compile0(
+            listOf(HttpControllerProcessorProvider()), """
             @HttpController
             class Controller {
                 @HttpRoute(method = "GET", path = "/test")
                 fun test(): HttpServerResponse? = HttpServerResponse.of(200)
             }
-            """.trimIndent(), """
-            @KoraApp
-            interface App : ControllerModule {
-                @Root
-                fun root(handlers: io.koraframework.application.graph.All<io.koraframework.http.server.common.request.HttpServerRequestHandler>): String = ""
-            }
             """.trimIndent()
-        ).assertSuccess()
+        ).assertFailure()
+
+        Assertions.assertThat(result.messages).anySatisfy {
+            Assertions.assertThat(it).contains("HTTP controller methods must return a non-null HttpServerResponse")
+        }
     }
 
     @Test

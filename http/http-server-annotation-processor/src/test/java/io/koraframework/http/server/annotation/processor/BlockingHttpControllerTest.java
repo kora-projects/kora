@@ -229,8 +229,8 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
     }
 
     @Test
-    public void testReturnNullableResponse() {
-        var module = this.compile("""
+    public void testRejectNullableResponse() {
+        var result = this.compile(java.util.List.of(new HttpControllerProcessor()), """
             @HttpController
             public class Controller {
                 @HttpRoute(method = "GET", path = "/test")
@@ -241,8 +241,11 @@ public class BlockingHttpControllerTest extends AbstractHttpControllerTest {
             }
             """);
 
-        assertThat(module.getHandler("get_test"), "GET", "/test")
-            .hasStatus(200);
+        org.assertj.core.api.Assertions.assertThat(result.isFailed()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(result.errors())
+            .extracting(diagnostic -> diagnostic.getMessage(java.util.Locale.ROOT))
+            .anySatisfy(message -> org.assertj.core.api.Assertions.assertThat(message)
+                .contains("HTTP controller methods must return a non-null HttpServerResponse"));
     }
 
     @Test

@@ -13,6 +13,7 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
@@ -40,6 +41,19 @@ public class RequestHandlerGenerator {
 
     @Nullable
     public MethodSpec generate(TypeElement controller, RequestMappingData requestMappingData, List<ExecutableElement> overrideChain, Set<String> generatedNames) {
+        var implementation = overrideChain.getFirst();
+        if (CommonUtils.isNullable(implementation)) {
+            var implementationType = (ExecutableType) this.processingEnvironment.getTypeUtils()
+                .asMemberOf((DeclaredType) controller.asType(), implementation);
+            if (TypeName.get(implementationType.getReturnType()).withoutAnnotations().equals(httpServerResponse)) {
+                this.processingEnvironment.getMessager().printMessage(
+                    Diagnostic.Kind.ERROR,
+                    "HTTP controller methods must return a non-null HttpServerResponse. Return HttpServerResponse.of(204) for no content.",
+                    implementation
+                );
+                return null;
+            }
+        }
         var methodName = this.methodName(requestMappingData, generatedNames);
         var parameters = parseParameters(requestMappingData, overrideChain);
         if (parameters == null) {
