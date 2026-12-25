@@ -39,13 +39,13 @@ final class RangeLongNumberValidator<T extends Number> implements Validator<T> {
     @Override
     public List<Violation> validate(T value, ValidationContext context) {
         if (value == null) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was null"));
+            return List.of(context.violates("Should be in range " + RangeBounds.describe(from, to, boundary) + ", but was null"));
         }
 
         if (!fromPredicate.test(value)) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was smaller: " + value));
+            return List.of(context.violates("Should be in range " + RangeBounds.describe(from, to, boundary) + ", but was smaller: " + value));
         } else if (!toPredicate.test(value)) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was greater: " + value));
+            return List.of(context.violates("Should be in range " + RangeBounds.describe(from, to, boundary) + ", but was greater: " + value));
         }
 
         return Collections.emptyList();
