@@ -178,17 +178,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
 
         for (int i = 1; i <= constraints.size(); i++) {
             var constraint = constraints.get(i - 1);
-            var constraintFactory = aspectContext.fieldFactory().constructorParam(constraint.factory().type().typeMirror(), List.of());
-            var constraintType = constraint.factory().validator().typeMirror();
-
-            final CodeBlock createExec = CodeBlock.builder()
-                .add("$N.create", constraintFactory)
-                .add(constraint.factory().parameters().values().stream()
-                    .map(ValidateMethodKoraAspect::createParameter)
-                    .collect(joining(", ", "(", ")")))
-                .build();
-
-            var constraintField = aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
+            var constraintField = constraintField(constraint, aspectContext);
             var constraintResultField = "_returnConstResult_" + i;
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", constraintResultField, constraintField, resultAccessor);
             if (isFailFast) {
@@ -252,6 +242,20 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         }
 
         return Optional.of(builder.build());
+    }
+
+    private static String constraintField(ValidMeta.Constraint constraint, AspectContext aspectContext) {
+        var constraintFactory = aspectContext.fieldFactory().constructorParam(constraint.factory().type().typeMirror(), List.of());
+        var constraintType = constraint.factory().validator().typeMirror();
+
+        final CodeBlock createExec = CodeBlock.builder()
+            .add("$N.create", constraintFactory)
+            .add(constraint.factory().parameters().values().stream()
+                .map(ValidateMethodKoraAspect::createParameter)
+                .collect(joining(", ", "(", ")")))
+            .build();
+
+        return aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
     }
 
     private Optional<CodeBlock> buildValidationArgumentCode(ExecutableElement method, AspectContext aspectContext) {
@@ -334,17 +338,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
 
                 for (int i = 1; i <= constraints.size(); i++) {
                     var constraint = constraints.get(i - 1);
-                    var constraintFactory = aspectContext.fieldFactory().constructorParam(constraint.factory().type().typeMirror(), List.of());
-                    var constraintType = constraint.factory().validator().typeMirror();
-
-                    final CodeBlock createExec = CodeBlock.builder()
-                        .add("$N.create", constraintFactory)
-                        .add(constraint.factory().parameters().values().stream()
-                            .map(ValidateMethodKoraAspect::createParameter)
-                            .collect(joining(", ", "(", ")")))
-                        .build();
-
-                    var constraintField = aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
+                    var constraintField = constraintField(constraint, aspectContext);
                     var constraintResultField = "_argConstResult_" + parameter + "_" + i;
 
                     builder.addStatement("var $N = $N.validate($N, $N)",
