@@ -3,6 +3,7 @@ package io.koraframework.s3.client.kora.symbol.processor
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSValueParameter
+import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
@@ -36,6 +37,13 @@ object S3ClientUtils {
             bucketPaths.add(value)
         }
         return ArrayList<String>(bucketPaths)
+    }
+
+    fun configType(s3client: KSClassDeclaration): ClassName {
+        val credsRequired = s3client.getAllFunctions()
+            .filter { it.isAbstract }
+            .any { credentialsParameter(it) == null }
+        return if (credsRequired) S3ClassNames.configWithCreds else S3ClassNames.config
     }
 
     fun bucketParameter(method: KSFunctionDeclaration): KSValueParameter? {

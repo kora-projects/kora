@@ -35,14 +35,7 @@ object ClientGenerator {
         val packageName = s3client.packageName.asString()
         val bucketsType = ClassName(packageName, s3client.generatedClassName("BucketsConfig"))
         val bucketsPath = S3ClientUtils.parseConfigBuckets(s3client)
-        val credsRequired = s3client.getAllFunctions()
-            .filter { it.isAbstract }
-            .any { S3ClientUtils.credentialsParameter(it) == null }
-
-        val configType = if (credsRequired)
-            S3ClassNames.configWithCreds
-        else
-            S3ClassNames.config
+        val configType = S3ClientUtils.configType(s3client)
         val b = s3client.extendsKeepAop(s3client.generatedClassName("S3ClientImpl"), resolver)
             .generated(ClientGenerator::class)
             .addProperty(
@@ -132,15 +125,7 @@ object ClientGenerator {
 
     private fun generateDelete(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.deleteObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.deleteObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
+        generateObjectArguments(function, operation, b, S3ClassNames.deleteObjectArgs)
         b.addStatement("this.client.deleteObject(_creds, _bucket, _key, _args)")
         if (function.returnType?.resolve()?.toTypeName() != UNIT) {
             throw ProcessingErrorException(unexpectedReturnTypeError(function, "@S3.Delete", "Unit", function.returnType?.resolve()?.toTypeName()), function)
@@ -150,15 +135,7 @@ object ClientGenerator {
 
     private fun generatePut(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.putObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.putObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
+        generateObjectArguments(function, operation, b, S3ClassNames.putObjectArgs)
         val contents = function.parameters.filter { S3ClassNames.bodyTypes.contains(it.type.resolve().toTypeName()) }
         if (contents.isEmpty()) {
             throw ProcessingErrorException(
@@ -299,15 +276,7 @@ object ClientGenerator {
 
     private fun generateHead(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.headObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.headObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
+        generateObjectArguments(function, operation, b, S3ClassNames.headObjectArgs)
         val returnType = function.returnType!!.resolveToUnderlying().toTypeName()
         if (returnType.isNullable) {
             b.addStatement("val _rs = this.client.headObject(_creds, _bucket, _key, _args, false)")
@@ -390,15 +359,7 @@ object ClientGenerator {
 
     private fun generateGet(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.toTypeName() == S3ClassNames.getObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.getObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
+        generateObjectArguments(function, operation, b, S3ClassNames.getObjectArgs)
         val returnType = function.returnType!!.resolve().toTypeName()
 
         if (returnType.isNullable) {
@@ -428,6 +389,18 @@ object ClientGenerator {
         return b.build()
     }
 
+    private fun generateObjectArguments(function: KSFunctionDeclaration, operation: KSAnnotation, b: FunSpec.Builder, argsType: ClassName) {
+        generateCreds(function, b)
+        generateBucket(function, b)
+        b.addStatement("val _key = %L", generateKey(function, operation))
+        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == argsType }
+        if (args == null) {
+            b.addStatement("val _args = null as %T?", argsType)
+        } else {
+            b.addStatement("val _args = %N", args.name!!.asString())
+        }
+    }
+
     private fun generateCreds(function: KSFunctionDeclaration, b: FunSpec.Builder) {
         val credentials = S3ClientUtils.credentialsParameter(function)
         if (credentials != null) {
@@ -439,20 +412,13 @@ object ClientGenerator {
 
     private fun generateBucket(function: KSFunctionDeclaration, b: FunSpec.Builder) {
         val bucketParam = S3ClientUtils.bucketParameter(function)
-        val bucketOnMethod = function.findAnnotation(S3ClassNames.Annotation.bucket)
-        val bucketOnClass = function.parentDeclaration?.findAnnotation(S3ClassNames.Annotation.bucket)
+        val bucketAnnotation = function.findAnnotation(S3ClassNames.Annotation.bucket)
+            ?: function.parentDeclaration?.findAnnotation(S3ClassNames.Annotation.bucket)
         if (bucketParam != null) {
             b.addStatement("val _bucket = %N", bucketParam.name!!.asString())
-        } else if (bucketOnMethod != null) {
+        } else if (bucketAnnotation != null) {
             val index = S3ClientUtils.parseConfigBuckets(function.parentDeclaration as KSClassDeclaration)
-                .indexOf(bucketOnMethod.findValueNoDefault<String>("value"))
-            if (index < 0) {
-                throw IllegalStateException(bucketIndexInternalError(function))
-            }
-            b.addStatement("val _bucket = this.bucketsConfig.bucket_%L", index)
-        } else if (bucketOnClass != null) {
-            val index = S3ClientUtils.parseConfigBuckets(function.parentDeclaration as KSClassDeclaration)
-                .indexOf(bucketOnClass.findValueNoDefault<String>("value"))
+                .indexOf(bucketAnnotation.findValueNoDefault<String>("value"))
             if (index < 0) {
                 throw IllegalStateException(bucketIndexInternalError(function))
             }

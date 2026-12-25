@@ -39,14 +39,7 @@ object ModuleGenerator {
                     .build()
             )
         }
-        val credsRequired = s3client.getAllFunctions()
-            .filter { it.isAbstract }
-            .any { S3ClientUtils.credentialsParameter(it) == null }
-
-        val configType = if (credsRequired)
-            S3ClassNames.configWithCreds
-        else
-            S3ClassNames.config
+        val configType = S3ClientUtils.configType(s3client)
 
         val s3ClientAnnotation = s3client.findAnnotation(S3ClassNames.Annotation.client)
         var s3ClientConfigPath = s3ClientAnnotation?.findValueNoDefault<String>("value")

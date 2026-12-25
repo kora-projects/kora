@@ -14,8 +14,6 @@ import io.koraframework.s3.client.kora.annotation.processor.S3ClientAnnotationPr
 import io.koraframework.s3.client.kora.annotation.processor.S3ClientUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
@@ -40,17 +38,7 @@ public class ModuleGenerator {
                 .addStatement("return new $T(config)", bucketsType)
                 .build());
         }
-        var credsRequired = s3client.getEnclosedElements()
-            .stream()
-            .filter(e -> e.getKind() == ElementKind.METHOD)
-            .map(ExecutableElement.class::cast)
-            .filter(e -> !e.getModifiers().contains(Modifier.STATIC))
-            .filter(e -> !e.getModifiers().contains(Modifier.DEFAULT))
-            .anyMatch(e -> S3ClientUtils.credentialsParameter(e) == null);
-
-        var configType = credsRequired
-            ? S3ClassNames.CONFIG_WITH_CREDS
-            : S3ClassNames.CONFIG;
+        var configType = S3ClientUtils.configType(s3client);
 
         var s3ClientAnnotation = AnnotationUtils.findAnnotation(s3client, S3ClassNames.Annotation.CLIENT);
         var s3ClientConfigPath = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(s3ClientAnnotation, "value");

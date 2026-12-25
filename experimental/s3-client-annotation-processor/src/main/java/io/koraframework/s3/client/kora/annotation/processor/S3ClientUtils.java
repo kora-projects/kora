@@ -1,5 +1,6 @@
 package io.koraframework.s3.client.kora.annotation.processor;
 
+import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.TypeName;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
@@ -39,6 +40,19 @@ public class S3ClientUtils {
             bucketPaths.add(value);
         }
         return new ArrayList<>(bucketPaths);
+    }
+
+    public static ClassName configType(TypeElement s3client) {
+        var credsRequired = s3client.getEnclosedElements()
+            .stream()
+            .filter(e -> e.getKind() == ElementKind.METHOD)
+            .map(ExecutableElement.class::cast)
+            .filter(e -> !e.getModifiers().contains(Modifier.STATIC))
+            .filter(e -> !e.getModifiers().contains(Modifier.DEFAULT))
+            .anyMatch(e -> credentialsParameter(e) == null);
+        return credsRequired
+            ? S3ClassNames.CONFIG_WITH_CREDS
+            : S3ClassNames.CONFIG;
     }
 
     @Nullable
