@@ -343,13 +343,13 @@ public final class LimitedVirtualThreadPerTaskExecutor extends AbstractExecutorS
                  */
                 dispatchFailure = new IllegalStateException("Completed virtual thread was not tracked: " + completedThread);
 
-                threadsToInterrupt = transitionToStopLocked(dispatchFailure, null);
+                threadsToInterrupt = transitionToStopLocked(dispatchFailure);
             } else if (this.state != State.STOP) {
                 try {
                     dispatchAvailableLocked();
                 } catch (RuntimeException | Error e) {
                     dispatchFailure = e;
-                    threadsToInterrupt = transitionToStopLocked(e, null);
+                    threadsToInterrupt = transitionToStopLocked(e);
                 }
             }
 
@@ -413,7 +413,7 @@ public final class LimitedVirtualThreadPerTaskExecutor extends AbstractExecutorS
      *
      * <p>Must be invoked while holding {@link #lock}.
      */
-    private List<Thread> transitionToStopLocked(Throwable failure, Runnable additionalUnstartedTask) {
+    private List<Thread> transitionToStopLocked(Throwable failure) {
         assert this.lock.isHeldByCurrentThread();
         Objects.requireNonNull(failure, "failure");
 
@@ -422,10 +422,6 @@ public final class LimitedVirtualThreadPerTaskExecutor extends AbstractExecutorS
         }
 
         this.state = State.STOP;
-
-        if (additionalUnstartedTask != null) {
-            cancelIfFuture(additionalUnstartedTask);
-        }
 
         while (!this.queue.isEmpty()) {
             cancelIfFuture(this.queue.removeFirst());

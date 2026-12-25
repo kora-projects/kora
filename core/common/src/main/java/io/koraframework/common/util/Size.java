@@ -128,17 +128,7 @@ public final class Size {
      * @return size in binary format
      */
     public static Size ofBytesBinary(long bytes) throws IllegalArgumentException {
-        if (bytes < 0) {
-            throw new IllegalArgumentException("Malformed negative value, can't be size: " + bytes);
-        }
-
-        for (Type sizeType : BINARY) {
-            if (bytes >= sizeType.toBytes()) {
-                return new Size(bytes, sizeType);
-            }
-        }
-
-        return new Size(bytes, Type.BYTES);
+        return ofBytes(bytes, BINARY);
     }
 
     /**
@@ -148,11 +138,15 @@ public final class Size {
      * @return size in decimal format
      */
     public static Size ofBytesDecimal(long bytes) throws IllegalArgumentException {
+        return ofBytes(bytes, SI);
+    }
+
+    private static Size ofBytes(long bytes, List<Type> types) {
         if (bytes < 0) {
             throw new IllegalArgumentException("Malformed negative value, can't be size: " + bytes);
         }
 
-        for (Type sizeType : SI) {
+        for (Type sizeType : types) {
             if (bytes >= sizeType.toBytes()) {
                 return new Size(bytes, sizeType);
             }
