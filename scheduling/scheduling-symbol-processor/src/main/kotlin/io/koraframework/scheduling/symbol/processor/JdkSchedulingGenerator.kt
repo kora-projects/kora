@@ -11,9 +11,8 @@ import io.koraframework.ksp.common.AnnotationUtils.findEnumValue
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
-import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.exception.ProcessingErrorException
-import io.koraframework.ksp.common.getOuterClassesAsPrefix
+import io.koraframework.ksp.common.generatedClassName
 import java.time.Duration
 
 class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
@@ -33,7 +32,6 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
     private val cronJobClassName = ClassName("io.koraframework.scheduling.jdk.job", "CronJob")
     private val jdkSchedulingExecutor = ClassName("io.koraframework.scheduling.jdk", "SchedulingJdkExecutor")
     private val schedulingTelemetryFactoryClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val schedulingJobConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig")
     private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig")
 
     fun generate(type: KSClassDeclaration, function: KSFunctionDeclaration, builder: TypeSpec.Builder, trigger: SchedulingTrigger) {
@@ -50,7 +48,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
         val packageName = type.packageName.asString()
         val configName = trigger.annotation.findValue<String>("config")
         val typeClassName = type.toClassName()
-        val jobFunName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_Job"
+        val jobFunName = type.generatedClassName(function.simpleName.getShortName() + "_Job")
         val cron = trigger.annotation.findValue<String>("value")
         CronValidator.check(CronValidator.Dialect.JDK, cron, type, function)
         val componentFunction = FunSpec.builder(jobFunName)
@@ -70,7 +68,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 .addStatement("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S)", schedulerType, typeClassName, function.simpleName.getShortName())
                 .addStatement("val cron = %S", cron)
         } else {
-            val configType = cronConfigType(type, function, cron ?: "")
+            val configType = configType(JdkSchedulingGenerator::class, type, function, "_Config", cronConfigParameter(cron))
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
 
             componentFunction
@@ -89,7 +87,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
         val packageName = type.packageName.asString()
         val configName = trigger.annotation.findValue<String>("config")
         val typeClassName = type.toClassName()
-        val jobFunName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_Job"
+        val jobFunName = type.generatedClassName(function.simpleName.getShortName() + "_Job")
         val initialDelay = trigger.annotation.findValue<Long>("initialDelay") ?: 0
         val period = trigger.annotation.findValue<Long>("period")
         val unit = trigger.annotation.findEnumValue("unit")!!
@@ -111,7 +109,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 .addStatement("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S)", schedulerType, typeClassName, function.simpleName.getShortName())
         } else {
             val configType = configType(
-                type, function,
+                JdkSchedulingGenerator::class, type, function, "_Config",
                 ConfigParameter("period", Duration::class.asClassName(), period?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
                 ConfigParameter("initialDelay", Duration::class.asClassName(), CodeBlock.of("%T.of(%L, %L)", Duration::class, initialDelay, unit)),
             )
@@ -133,7 +131,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
         val packageName = type.packageName.asString()
         val configName = trigger.annotation.findValue<String>("config")
         val typeClassName = type.toClassName()
-        val jobFunName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_Job"
+        val jobFunName = type.generatedClassName(function.simpleName.getShortName() + "_Job")
         val initialDelay = trigger.annotation.findValue<Long>("initialDelay") ?: 0
         val delay = trigger.annotation.findValue<Long>("delay")
         val unit = trigger.annotation.findEnumValue("unit")!!
@@ -155,7 +153,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 .addStatement("val delay = %T.of(%L, %L)", Duration::class, delay, unit)
         } else {
             val configType = configType(
-                type, function,
+                JdkSchedulingGenerator::class, type, function, "_Config",
                 ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
                 ConfigParameter("initialDelay", Duration::class.asClassName(), CodeBlock.of("%T.of(%L, %L)", Duration::class, initialDelay, unit)),
             )
@@ -177,7 +175,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
         val packageName = type.packageName.asString()
         val configName = trigger.annotation.findValue<String>("config")
         val typeClassName = type.toClassName()
-        val jobFunName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_Job"
+        val jobFunName = type.generatedClassName(function.simpleName.getShortName() + "_Job")
         val delay = trigger.annotation.findValue<Long>("delay")
         val unit = trigger.annotation.findEnumValue("unit")!!
         val componentFunction = FunSpec.builder(jobFunName)
@@ -197,7 +195,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 .addStatement("val delay = %T.of(%L, %L)", Duration::class, delay, unit)
         } else {
             val configType = configType(
-                type, function,
+                JdkSchedulingGenerator::class, type, function, "_Config",
                 ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) })
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
@@ -223,43 +221,6 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
         .returns(ClassName(packageName, configClassName))
         .build()
 
-
-    private data class ConfigParameter(val name: String, val type: ClassName, val defaultValue: CodeBlock?)
-
-    private fun configType(type: KSClassDeclaration, function: KSFunctionDeclaration, vararg params: ConfigParameter): TypeSpec {
-        val configClassName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_Config"
-        val configType = TypeSpec.interfaceBuilder(configClassName)
-            .addAnnotation(CommonClassNames.configMapperAnnotation)
-            .generated(JdkSchedulingGenerator::class)
-            .addSuperinterface(schedulingJobConfigClassName)
-        for (param in params) {
-            configType.addFunction(
-                FunSpec.builder(param.name)
-                    .returns(param.type)
-                    .apply {
-                        param.defaultValue?.let {
-                            addStatement("return %L", it)
-                        }
-                    }
-                    .build()
-            )
-        }
-        return configType.build()
-    }
-
-    private fun cronConfigType(type: KSClassDeclaration, function: KSFunctionDeclaration, defaultCron: String): TypeSpec {
-        val configClassName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_Config"
-        val configType = TypeSpec.interfaceBuilder(configClassName)
-            .addAnnotation(CommonClassNames.configMapperAnnotation)
-            .generated(JdkSchedulingGenerator::class)
-            .addSuperinterface(schedulingJobConfigClassName)
-        if (defaultCron.isBlank()) {
-            configType.addFunction(FunSpec.builder("cron").addModifiers(KModifier.ABSTRACT).returns(STRING).build())
-        } else {
-            configType.addFunction(FunSpec.builder("cron").returns(STRING).addStatement("return %S", defaultCron).build())
-        }
-        return configType.build()
-    }
 
     private fun cronConfigComponent(packageName: String, configClassName: String, configPath: String, defaultCron: String) = FunSpec.builder(configClassName)
         .addParameter("config", CommonClassNames.config)

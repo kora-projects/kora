@@ -58,12 +58,6 @@ internal object CronValidator {
             """.trimIndent(), "0 0 15 * * *", "0 0 9-17 * * MON-FRI"
         );
 
-        /**
-         * Expressions accepted by the scheduler, described in [examplesDescription].
-         */
-        val examples: List<String>
-            get() = listOf(dailyExample, weekdaysExample)
-
         val examplesDescription: String
             get() = "Examples:\n" +
                 "  '$dailyExample' runs every day at 15:00\n" +

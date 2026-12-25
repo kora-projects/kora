@@ -14,7 +14,7 @@ import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.TagUtils.addTag
-import io.koraframework.ksp.common.getOuterClassesAsPrefix
+import io.koraframework.ksp.common.generatedClassName
 
 class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
 
@@ -28,7 +28,6 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
     private val koraQuartzJobClassName: ClassName = ClassName("io.koraframework.scheduling.quartz", "KoraQuartzJob")
     private val schedulingTelemetryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetry")
     private val schedulingTelemetryFactoryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val schedulingJobConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig")
     private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig")
     private val triggerClassName: ClassName = ClassName("org.quartz", "Trigger")
     private val schedulerClassName: ClassName = ClassName("org.quartz", "Scheduler")
@@ -134,7 +133,7 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
 
 
     private fun generateJobClass(type: KSClassDeclaration, method: KSFunctionDeclaration): ClassName {
-        val className: String = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + method.simpleName.getShortName() + "_Job"
+        val className: String = type.generatedClassName(method.simpleName.getShortName() + "_Job")
         val packageName: String = type.packageName.asString()
         val callJob = if (method.parameters.none { !it.hasDefault }) {
             CodeBlock.of("{ ctx -> target.%L() }", method.simpleName.getShortName())
@@ -176,20 +175,8 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
     }
 
     private fun generateCronConfigRecord(type: KSClassDeclaration, function: KSFunctionDeclaration, defaultCron: String): ClassName {
-        val configClassName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_CronConfig"
-        val configType = TypeSpec.interfaceBuilder(configClassName)
-            .addAnnotation(CommonClassNames.configMapperAnnotation)
-            .generated(QuartzSchedulingGenerator::class)
-            .addSuperinterface(schedulingJobConfigClassName)
-
-        if (defaultCron.isBlank()) {
-            configType.addFunction(FunSpec.builder("cron").addModifiers(KModifier.ABSTRACT).returns(STRING).build())
-        } else {
-            configType.addFunction(FunSpec.builder("cron").returns(STRING).addStatement("return %S", defaultCron).build())
-        }
-
-        FileSpec.get(type.packageName.asString(), configType.build()).writeTo(env.codeGenerator, false, listOf(type.containingFile!!))
-        return ClassName(type.packageName.asString(), configClassName)
-
+        val configType = configType(QuartzSchedulingGenerator::class, type, function, "_CronConfig", cronConfigParameter(defaultCron))
+        FileSpec.get(type.packageName.asString(), configType).writeTo(env.codeGenerator, false, listOf(type.containingFile!!))
+        return ClassName(type.packageName.asString(), configType.name!!)
     }
 }

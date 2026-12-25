@@ -39,7 +39,10 @@ internal class CronValidatorTest {
     fun formatHintIsAcceptedByScheduler(dialect: Dialect) {
         val template = dialect.format.lines().first { it.matches(Regex("[*? ]+")) }
 
-        for (expression in dialect.examples + template) {
+        val examples = Regex("'(.+)' runs every").findAll(dialect.examplesDescription).map { it.groupValues[1] }.toList()
+
+        assertThat(examples).hasSize(2)
+        for (expression in examples + template) {
             assertThat(schedulerAccepts(dialect, expression)).`as`("scheduler accepts '%s'", expression).isTrue()
             assertThat(CronValidator.validate(dialect, expression)).`as`("validator accepts '%s'", expression).isNull()
         }
