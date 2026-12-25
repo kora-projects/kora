@@ -77,6 +77,7 @@ public class GrpcServer implements Lifecycle, ReadinessProbe {
             } catch (InterruptedException e) {
                 logger.warn("gRPC Server failed completing graceful shutdown in {}", shutdownAwait, e);
                 server.shutdownNow();
+                Thread.currentThread().interrupt();
             }
             server = null;
             logger.info("gRPC Server stopped in {}", TimeUtils.tookForLogging(started));

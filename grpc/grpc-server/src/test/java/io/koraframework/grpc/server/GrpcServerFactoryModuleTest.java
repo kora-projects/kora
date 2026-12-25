@@ -47,7 +47,7 @@ class GrpcServerFactoryModuleTest {
         }
     }
 
-    private static GrpcServerConfig config(Size maxMessageSize) {
+    static GrpcServerConfig config(Size maxMessageSize) {
         return new GrpcServerConfig() {
             @Override
             public int port() {
