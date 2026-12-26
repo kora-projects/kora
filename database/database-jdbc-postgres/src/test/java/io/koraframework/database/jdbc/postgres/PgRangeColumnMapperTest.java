@@ -2,6 +2,7 @@ package io.koraframework.database.jdbc.postgres;
 
 import io.koraframework.database.jdbc.postgres.mapper.parameter.PgRangeParameterColumnMapper;
 import io.koraframework.database.jdbc.postgres.mapper.result.PgRangeResultColumnMapper;
+import io.koraframework.database.jdbc.postgres.model.PgRange;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;

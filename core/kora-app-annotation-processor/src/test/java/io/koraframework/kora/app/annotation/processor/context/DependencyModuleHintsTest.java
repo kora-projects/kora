@@ -52,7 +52,7 @@ class DependencyModuleHintsTest {
             "int[]",
             "kotlin.IntArray",
             "java.time.Duration",
-            "io.koraframework.database.jdbc.postgres.PgRange<java.lang.Long>"
+            "io.koraframework.database.jdbc.postgres.model.PgRange<java.lang.Long>"
         )) {
             var tips = tips("io.koraframework.database.jdbc.mapper.result.JdbcResultColumnMapper<" + type + ">", null);
             assertThat(tips).as(type).anyMatch(t -> t.contains(PG_TIP)).noneMatch(t -> t.contains(PG_JSON_TIP));

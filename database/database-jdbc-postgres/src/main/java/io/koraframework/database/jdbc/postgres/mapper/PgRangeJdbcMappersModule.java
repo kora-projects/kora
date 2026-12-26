@@ -3,9 +3,9 @@ package io.koraframework.database.jdbc.postgres.mapper;
 import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper;
 import io.koraframework.database.jdbc.mapper.result.JdbcResultColumnMapper;
-import io.koraframework.database.jdbc.postgres.PgRange;
 import io.koraframework.database.jdbc.postgres.mapper.parameter.PgRangeParameterColumnMapper;
 import io.koraframework.database.jdbc.postgres.mapper.result.PgRangeResultColumnMapper;
+import io.koraframework.database.jdbc.postgres.model.PgRange;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

@@ -1,4 +1,4 @@
-package io.koraframework.database.jdbc.postgres;
+package io.koraframework.database.jdbc.postgres.model;
 
 import org.jspecify.annotations.Nullable;
 

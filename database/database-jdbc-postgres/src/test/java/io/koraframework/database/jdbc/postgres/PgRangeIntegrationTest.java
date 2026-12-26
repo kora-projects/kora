@@ -1,5 +1,6 @@
 package io.koraframework.database.jdbc.postgres;
 
+import io.koraframework.database.jdbc.postgres.model.PgRange;
 import io.koraframework.test.postgres.PostgresParams;
 import io.koraframework.test.postgres.PostgresTestContainer;
 import org.junit.jupiter.api.Test;
