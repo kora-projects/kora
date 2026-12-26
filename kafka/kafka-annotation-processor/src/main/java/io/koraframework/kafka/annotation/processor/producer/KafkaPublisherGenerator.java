@@ -312,6 +312,9 @@ final class KafkaPublisherGenerator {
                 b.add("if (e.getCause() instanceof RuntimeException re) throw re;\n");
                 b.add("if (e.getCause() != null) throw new $T(e.getCause());\n", recordPublisherException);
                 b.add("throw new $T(e);", recordPublisherException);
+                b.add("$<\n} catch (Exception e) {$>\n");
+                b.add("if (e.getCause() != null) throw new $T(e.getCause());\n", recordPublisherException);
+                b.add("throw new $T(e);", recordPublisherException);
                 b.add("$<\n}\n");
             }
         });

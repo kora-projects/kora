@@ -13,6 +13,7 @@ import io.koraframework.annotation.processor.common.AbstractAnnotationProcessorT
 import io.koraframework.aop.annotation.processor.AopAnnotationProcessor;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.kafka.annotation.processor.producer.KafkaPublisherAnnotationProcessor;
+import io.koraframework.kafka.common.exceptions.KafkaPublishException;
 import io.koraframework.kafka.common.producer.AbstractPublisher;
 import io.koraframework.kafka.common.producer.KafkaPublisherConfig;
 import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherRecordObservation;
@@ -492,7 +493,7 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         var publisher = newPublisher(calls, producer, newTopicConfig(1), new StringSerializer());
 
         var send = publisher.getClass().getMethod("send", String.class);
-        assertThatThrownBy(() -> send.invoke(publisher, "v")).cause().isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> send.invoke(publisher, "v")).cause().isInstanceOf(KafkaPublishException.class).cause().isInstanceOf(IllegalStateException.class);
         assertThat(calls).containsSubsequence("observeError", "end");
         assertThat(calls).filteredOn("end"::equals).hasSize(1);
     }
@@ -583,7 +584,7 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         Callback failingCallback = (metadata, exception) -> { throw new IllegalStateException("user callback"); };
 
         var send = publisher.getClass().getMethod("send", String.class, Callback.class);
-        assertThatThrownBy(() -> send.invoke(publisher, "v", failingCallback)).cause().hasMessage("user callback");
+        assertThatThrownBy(() -> send.invoke(publisher, "v", failingCallback)).cause().isInstanceOf(KafkaPublishException.class).cause().hasMessage("user callback");
         assertThat(calls).filteredOn(call -> call.equals("end") || call.equals("onCompletion")).containsExactly("onCompletion");
     }
 
