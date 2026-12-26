@@ -81,7 +81,7 @@ public final class ConfigResolverUtils {
             return value;
         }
         if (value instanceof ConfigValue.StringValue stringValue) {
-            if (ctx.chain().contains(stringValue)) {
+            if (ctx.chain().stream().anyMatch(resolving -> resolving == stringValue)) {
                 throw referenceCycle(ctx, stringValue);
             }
             ctx.chain().push(stringValue);
@@ -142,7 +142,7 @@ public final class ConfigResolverUtils {
                 if (token == Token.REFERENCE) {
                     var ref = new String(buf, tokenStart, i - tokenStart);
                     var path = ConfigValuePath.parse(ref);
-                    var value = ctx.root().get(path);
+                    var value = referenced(ctx, stringValue, path);
                     if (value instanceof ConfigValue.NullValue) {
                         throw unresolvedReference(stringValue, ref);
                     } else {
@@ -156,7 +156,7 @@ public final class ConfigResolverUtils {
                 if (token == Token.REFERENCE_NULLABLE) {
                     var ref = new String(buf, tokenStart, i - tokenStart);
                     var path = ConfigValuePath.parse(ref);
-                    var value = ctx.root().get(path);
+                    var value = referenced(ctx, stringValue, path);
                     if (value instanceof ConfigValue.NullValue) {
                         parts.add(value);
                     } else {
@@ -171,7 +171,7 @@ public final class ConfigResolverUtils {
                     var ref = new String(buf, prevTokenStart, tokenStart - prevTokenStart - 1);
                     var defaultValue = new String(buf, tokenStart, i - tokenStart);
                     var path = ConfigValuePath.parse(ref);
-                    var value = ctx.root().get(path);
+                    var value = referenced(ctx, stringValue, path);
                     if (value instanceof ConfigValue.NullValue) {
                         parts.add(resolve(ctx, new ConfigValue.StringValue(stringValue.origin(), defaultValue)));
                     } else {
@@ -208,6 +208,11 @@ public final class ConfigResolverUtils {
         }
         var value = sb.toString();
         return new ConfigValue.StringValue(stringValue.origin(), value);
+    }
+
+    private static ConfigValue<?> referenced(ResolveContext ctx, ConfigValue.StringValue stringValue, ConfigValuePath path) {
+        var value = ctx.root().get(path);
+        return value == stringValue ? new ConfigValue.NullValue(stringValue.origin()) : value;
     }
 
     private static RuntimeException referenceCycle(ResolveContext ctx, ConfigValue.StringValue stringValue) {

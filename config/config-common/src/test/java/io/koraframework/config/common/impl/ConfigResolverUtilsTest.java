@@ -63,16 +63,12 @@ class ConfigResolverUtilsTest {
     }
 
     @Test
-    void testSelfReference() {
-        assertThatThrownBy(() -> fromMap(Map.of("a", "${a}")).resolve())
+    void testSelfReferenceIsUnresolved() {
+        assertThat(fromMap(Map.of("port", "${PORT:8080}")).resolve().get("port").asString()).isEqualTo("8080");
+        assertThat(fromMap(Map.of("port", "${?PORT}")).resolve().get("port").isNull()).isTrue();
+        assertThatThrownBy(() -> fromMap(Map.of("port", "${PORT}")).resolve())
             .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("cycle");
-        assertThatThrownBy(() -> fromMap(Map.of("a", "${?a}")).resolve())
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("cycle");
-        assertThatThrownBy(() -> fromMap(Map.of("a", "${a:1}")).resolve())
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("cycle");
+            .hasMessageContaining("cannot be resolved");
     }
 
     @Test
