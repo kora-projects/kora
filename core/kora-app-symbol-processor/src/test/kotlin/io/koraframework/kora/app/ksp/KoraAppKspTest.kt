@@ -2,7 +2,7 @@ package io.koraframework.kora.app.ksp
 
 import com.google.devtools.ksp.processing.SymbolProcessorProvider
 import io.koraframework.application.graph.ApplicationGraphDraw
-import io.koraframework.application.graph.internal.NodeImpl
+import io.koraframework.application.graph.NodeImpl
 import io.koraframework.common.annotation.Tag
 import io.koraframework.kora.app.ksp.app.*
 import io.koraframework.kora.app.ksp.app.AppWithOptionalComponents.*

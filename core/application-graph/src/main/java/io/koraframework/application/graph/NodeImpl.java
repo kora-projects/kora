@@ -1,6 +1,5 @@
-package io.koraframework.application.graph.internal;
+package io.koraframework.application.graph;
 
-import io.koraframework.application.graph.*;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Type;

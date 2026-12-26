@@ -2,11 +2,11 @@ package io.koraframework.test.extension.junit5;
 
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Graph;
+import io.koraframework.application.graph.GraphImpl;
 import io.koraframework.application.graph.InitializedGraph;
 import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.RefreshableGraph;
 import io.koraframework.application.graph.Wrapped;
-import io.koraframework.application.graph.internal.GraphImpl;
 import org.junit.jupiter.api.extension.ExtensionConfigurationException;
 
 import java.lang.reflect.Type;

@@ -1,6 +1,4 @@
-package io.koraframework.application.graph.internal;
-
-import io.koraframework.application.graph.Node;
+package io.koraframework.application.graph;
 
 import java.util.Optional;
 

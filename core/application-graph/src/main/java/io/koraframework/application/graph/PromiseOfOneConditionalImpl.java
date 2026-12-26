@@ -1,6 +1,4 @@
-package io.koraframework.application.graph.internal;
-
-import io.koraframework.application.graph.NodeWithMapper;
+package io.koraframework.application.graph;
 
 import java.util.Optional;
 

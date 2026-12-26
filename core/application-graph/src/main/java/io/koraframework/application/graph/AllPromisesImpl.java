@@ -1,17 +1,15 @@
-package io.koraframework.application.graph.internal;
-
-import io.koraframework.application.graph.*;
+package io.koraframework.application.graph;
 
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.function.Function;
 
-public final class AllPromisesImpl<T> implements All<PromiseOf<T>> {
+final class AllPromisesImpl<T> implements All<PromiseOf<T>> {
     private final Graph graph;
     private final ArrayList<PromiseWrapper<?, T>> values;
 
     @SafeVarargs
-    public AllPromisesImpl(Graph graph, NodeWithMapper<?, T>... nodes) {
+    AllPromisesImpl(Graph graph, NodeWithMapper<?, T>... nodes) {
         this.graph = graph;
         this.values = new ArrayList<>(nodes.length);
         for (var node : nodes) {

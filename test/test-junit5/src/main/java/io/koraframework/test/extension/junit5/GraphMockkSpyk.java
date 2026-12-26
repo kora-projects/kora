@@ -1,5 +1,6 @@
 package io.koraframework.test.extension.junit5;
 
+import io.koraframework.application.graph.NodeImpl;
 import io.mockk.MockKKt;
 import io.mockk.impl.JvmMockKGateway;
 import io.mockk.impl.annotations.SpyK;
@@ -9,7 +10,6 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.Wrapped;
-import io.koraframework.application.graph.internal.NodeImpl;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;

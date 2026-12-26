@@ -1,12 +1,12 @@
 package io.koraframework.test.extension.junit5;
 
+import io.koraframework.application.graph.NodeImpl;
 import org.jspecify.annotations.Nullable;
 import org.mockito.Mockito;
 import org.mockito.internal.util.MockUtil;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.Wrapped;
-import io.koraframework.application.graph.internal.NodeImpl;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;

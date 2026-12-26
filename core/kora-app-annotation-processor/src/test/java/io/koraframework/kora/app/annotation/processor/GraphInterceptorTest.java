@@ -2,8 +2,8 @@ package io.koraframework.kora.app.annotation.processor;
 
 import io.koraframework.annotation.processor.common.CompileResult;
 import io.koraframework.aop.annotation.processor.AopAnnotationProcessor;
+import io.koraframework.application.graph.NodeImpl;
 import io.koraframework.application.graph.RefreshableGraph;
-import io.koraframework.application.graph.internal.NodeImpl;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
