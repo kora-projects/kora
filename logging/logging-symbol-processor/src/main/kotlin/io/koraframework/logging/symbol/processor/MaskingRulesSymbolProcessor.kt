@@ -8,6 +8,7 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
+import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FileSpec
@@ -96,6 +97,7 @@ private class MaskingRulesGenerator(
             .build()
 
         FileSpec.builder(packageName, className)
+            .addAnnotation(AnnotationSpec.builder(Suppress::class).useSiteTarget(AnnotationSpec.UseSiteTarget.FILE).addMember("%S", "DEPRECATION").build())
             .addType(type)
             .build()
             .writeTo(codeGenerator = codeGenerator, aggregating = false)

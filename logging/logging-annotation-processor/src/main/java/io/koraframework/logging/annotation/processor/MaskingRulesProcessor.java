@@ -52,6 +52,7 @@ public final class MaskingRulesProcessor {
         var method = MethodSpec.methodBuilder(CommonUtils.decapitalize(root.getSimpleName().toString()) + "MaskingRules")
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
             .addAnnotation(CommonClassNames.defaultComponent)
+            .addAnnotation(AnnotationSpec.builder(SuppressWarnings.class).addMember("value", "{$S, $S}", "deprecation", "removal").build())
             .returns(rulesType);
         for (var strategy : strategies.values()) {
             method.addParameter(TypeName.get(strategy.type()), strategy.fieldName());

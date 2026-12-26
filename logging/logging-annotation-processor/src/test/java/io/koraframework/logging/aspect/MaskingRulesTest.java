@@ -9,6 +9,7 @@ import io.koraframework.logging.common.masking.MaskingRules;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 
+import javax.tools.Diagnostic;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -93,6 +94,73 @@ class MaskingRulesTest extends AbstractLogAspectTest {
             """);
 
         assertThat(this.strategy("Order", "page", "items", "secret")).isEqualTo(MaskingKeepLast.class);
+    }
+
+    @Test
+    void subtypeOfRawSealedType() throws Exception {
+        super.compile(List.of(new LoggingAnnotationProcessor()), """
+            @Json
+            public record Credentials(@Mask(MaskingKeepLast.class) String secret) {}
+            """, """
+            @Json
+            public sealed interface Result<T> permits Ok {}
+            """, """
+            @Json
+            public record Ok(Credentials value) implements Result {}
+            """, """
+            @Mask
+            @Json
+            public record Order(Result<Credentials> result) {}
+            """).assertSuccess();
+
+        assertThat(this.strategy("Order", "result", "value", "secret")).isEqualTo(MaskingKeepLast.class);
+    }
+
+    @Test
+    void maskOnMethodNamedGet() throws Exception {
+        super.compile(List.of(new LoggingAnnotationProcessor()), """
+            public interface Holder {
+              @Mask
+              String get();
+            }
+            """, """
+            @Json
+            public record Card(@Mask(MaskingKeepLast.class) String number) implements Holder {
+              @Override
+              public String get() { return number; }
+            }
+            """, """
+            @Mask
+            @Json
+            public record Order(java.util.Optional<Card> card) {}
+            """).assertSuccess();
+
+        assertThat(this.strategy("Order", "card", "number")).isEqualTo(MaskingKeepLast.class);
+    }
+
+    @Test
+    void deprecatedStrategy() throws Exception {
+        super.compile(List.of(new LoggingAnnotationProcessor()), """
+            @Deprecated(forRemoval = true)
+            public class Old implements MaskingStrategy {
+              @Override
+              public String mask(Object value) { return "old"; }
+            }
+            """, """
+            @Json
+            public sealed interface Payment permits Card {}
+            """, """
+            @SuppressWarnings("removal")
+            @Json
+            public record Card(@Mask(Old.class) String number) implements Payment {}
+            """, """
+            @Mask
+            @Json
+            public record Order(Payment payment) {}
+            """).assertSuccess();
+
+        assertThat(this.compileResult.diagnostic()).noneMatch(d -> d.getKind() == Diagnostic.Kind.MANDATORY_WARNING);
+        assertThat(this.strategy("Order", "payment", "number").getSimpleName()).isEqualTo("Old");
     }
 
     @Test

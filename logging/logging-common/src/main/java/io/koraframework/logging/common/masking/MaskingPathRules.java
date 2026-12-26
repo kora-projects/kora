@@ -72,7 +72,7 @@ public class MaskingPathRules {
         }
         MaskingStrategy result = null;
         for (var rule : this.unmatched) {
-            if (rule.path().size() == 1 ? rule.matchesField(fieldName) : rule.matches(path)) {
+            if (rule.matches(rule.path().size() == 1 ? List.of(fieldName) : path)) {
                 result = merge(result, rule.strategy());
             }
         }
@@ -87,7 +87,7 @@ public class MaskingPathRules {
      * Encodes the rules once per charset, so that a masker walking raw bytes never has to decode a name to match it.
      */
     public Encoded encoded(Charset charset) {
-        return this.encoded.computeIfAbsent(charset, c -> new Encoded(Stream.concat(this.paths.stream(), this.fields.stream()).toList(), this.unmatched, c));
+        return this.encoded.computeIfAbsent(charset, c -> new Encoded(this.fields, this.paths, this.unmatched, c));
     }
 
     protected List<Rule> fields() {
@@ -115,28 +115,31 @@ public class MaskingPathRules {
         private final EncodedRule[] rules;
         private final EncodedRule[] unmatched;
 
-        private Encoded(List<Rule> rules, List<Rule> unmatched, Charset charset) {
-            this.rules = encode(rules, charset);
-            this.unmatched = encode(unmatched, charset);
+        private Encoded(List<Rule> fields, List<Rule> paths, List<Rule> unmatched, Charset charset) {
+            this.rules = encode(Stream.concat(
+                paths.stream().map(rule -> new Target(rule, false, true)),
+                fields.stream().map(rule -> new Target(rule, true, false))
+            ).toList(), charset);
+            this.unmatched = encode(unmatched.stream().map(rule -> new Target(rule, rule.path().size() == 1, true)).toList(), charset);
         }
 
-        private static EncodedRule[] encode(List<Rule> rules, Charset charset) {
-            var lowerCase = rules.stream()
-                .map(rule -> encode(rule, name -> name.toLowerCase(Locale.ROOT).getBytes(charset)));
-            var asSpelled = rules.stream()
-                .filter(rule -> rule.path().stream().anyMatch(name -> name.chars().anyMatch(c -> c > 0x7F)))
-                .map(rule -> encode(rule, name -> toLowerAscii(name.getBytes(charset))));
+        private static EncodedRule[] encode(List<Target> targets, Charset charset) {
+            var lowerCase = targets.stream()
+                .map(target -> encode(target, name -> name.toLowerCase(Locale.ROOT).getBytes(charset)));
+            var asSpelled = targets.stream()
+                .filter(target -> target.rule().path().stream().anyMatch(name -> name.chars().anyMatch(c -> c > 0x7F)))
+                .map(target -> encode(target, name -> toLowerAscii(name.getBytes(charset))));
             return Stream.concat(lowerCase, asSpelled).toArray(EncodedRule[]::new);
         }
 
-        private static EncodedRule encode(Rule rule, Function<String, byte[]> encoder) {
-            var path = rule.path();
+        private static EncodedRule encode(Target target, Function<String, byte[]> encoder) {
+            var path = target.rule().path();
             var names = new byte[path.size()][];
             for (int i = 0; i < names.length; i++) {
                 // a wildcard matches without comparing, and is kept as a null to say so
-                names[i] = names.length > 1 && "*".equals(path.get(i)) ? null : encoder.apply(path.get(i));
+                names[i] = target.hasWildcards() && "*".equals(path.get(i)) ? null : encoder.apply(path.get(i));
             }
-            return new EncodedRule(names, rule.strategy());
+            return new EncodedRule(names, target.atAnyDepth(), target.rule().strategy());
         }
 
         public boolean isEmpty() {
@@ -192,13 +195,16 @@ public class MaskingPathRules {
             return b >= 'A' && b <= 'Z' ? (byte) (b + ('a' - 'A')) : b;
         }
 
-        private record EncodedRule(byte[][] names, MaskingStrategy strategy) {
+        /**
+         * @param atAnyDepth   whether the rule is matched against the field being written and not against the path from the root
+         * @param hasWildcards whether {@code *} in the rule matches any name
+         */
+        private record Target(Rule rule, boolean atAnyDepth, boolean hasWildcards) {}
 
-            /**
-             * A single name matches at any depth, several names match from the root.
-             */
+        private record EncodedRule(byte[][] names, boolean atAnyDepth, MaskingStrategy strategy) {
+
             boolean matches(byte[] source, int[] starts, int[] ends, int depth) {
-                if (this.names.length != 1 && this.names.length != depth) {
+                if (this.atAnyDepth ? this.names.length > depth : this.names.length != depth) {
                     return false;
                 }
                 var offset = depth - this.names.length;

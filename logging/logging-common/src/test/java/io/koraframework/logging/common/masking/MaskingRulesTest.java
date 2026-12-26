@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MaskingRulesTest {
 
@@ -82,7 +83,6 @@ class MaskingRulesTest {
     void unmatchedRuleTakesNamesLiterally() {
         var rules = MaskingRules.builder(Object.class)
             .maskUnmatched(List.of("payment", "card.number"), this.full)
-            .maskUnmatched(List.of("*"), this.full)
             .build();
 
         assertThat(rules.strategy(List.of("payment", "card.number"), "card.number")).isSameAs(this.full);
@@ -90,6 +90,43 @@ class MaskingRulesTest {
         assertThat(rules.strategy(List.of("id"), "id")).isNull();
         assertThat(mask(new JsonDataMasker(rules), "{\"id\":\"1\",\"payment\":{\"card.number\":\"12345678\",\"card\":{\"number\":\"12345678\"}}}"))
             .isEqualTo("{\"id\":\"1\",\"payment\":{\"card.number\":\"***\",\"card\":{\"number\":\"12345678\"}}}");
+    }
+
+    @Test
+    void unmatchedWildcardMasksEverythingElse() {
+        var rules = MaskingRules.builder(Object.class)
+            .mask("number", this.keepLast)
+            .maskUnmatched(List.of("*"), this.full)
+            .build();
+
+        assertThat(rules.strategy(List.of("card", "number"), "number")).isSameAs(this.keepLast);
+        assertThat(rules.strategy(List.of("card", "holder"), "holder")).isSameAs(this.full);
+        assertThat(mask(new JsonDataMasker(rules), "{\"number\":\"12345678\",\"holder\":\"12345678\"}")).isEqualTo("{\"number\":\"***5678\",\"holder\":\"***\"}");
+    }
+
+    @Test
+    void unmatchedRuleWithoutNamesIsRejected() {
+        var builder = MaskingRules.builder(Object.class);
+
+        assertThatThrownBy(() -> builder.maskUnmatched(List.of(), this.full)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void pathOfOneNameMatchesOnlyInRoot() {
+        var rules = new RootRules().root("number", this.keepLast).root("*", this.keepLast).mask("number", this.full).build();
+
+        assertThat(rules.strategy(List.of("number"), "number")).isSameAs(this.keepLast);
+        assertThat(rules.strategy(List.of("card", "number"), "number")).isSameAs(this.full);
+        assertThat(mask(new JsonDataMasker(rules), "{\"number\":\"12345678\",\"id\":\"12345678\",\"card\":{\"number\":\"12345678\"}}"))
+            .isEqualTo("{\"number\":\"***5678\",\"id\":\"***5678\",\"card\":\"***\"}");
+    }
+
+    private static final class RootRules extends MaskingPathRules.Builder<RootRules> {
+
+        private RootRules root(String name, MaskingStrategy strategy) {
+            this.paths.add(new MaskingPathRules.Rule(List.of(name), strategy));
+            return this;
+        }
     }
 
     private static String mask(DataMasker masker, String payload) {

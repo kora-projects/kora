@@ -13,6 +13,7 @@ import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Origin
+import com.google.devtools.ksp.symbol.Variance
 import com.squareup.kotlinpoet.ARRAY
 import com.squareup.kotlinpoet.ITERABLE
 import com.squareup.kotlinpoet.MUTABLE_COLLECTION
@@ -121,8 +122,9 @@ internal class UnmatchedMaskCollector(
         for (mask in writtenType.masks) {
             addUnmatched(path + mask.name, mask.strategy)
         }
+        val owner = withoutStarProjections(type)
         for (field in writtenType.fields) {
-            visit(if (type.arguments.isEmpty()) field.type else field.typeIn(type), path + field.name)
+            visit(if (type.arguments.isEmpty()) field.type else field.typeIn(owner), path + field.name)
         }
         for (subtype in writtenType.subtypes) {
             visitFields(withTypeArgumentsOf(type, subtype), path)
@@ -130,6 +132,14 @@ internal class UnmatchedMaskCollector(
         if (!writtenType.isTraversed) {
             type.arguments.forEach { argument -> argument.type?.let { visitByName(it.resolve()) } }
         }
+    }
+
+    /**
+     * KSP fails to resolve members of a type with `*` in place of a parameter bounded by itself, such as `T : Comparable<T>`
+     */
+    private fun withoutStarProjections(type: KSType): KSType {
+        val any = resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(resolver.builtIns.anyType.makeNullable()), Variance.INVARIANT)
+        return type.replace(type.arguments.map { if (it.variance == Variance.STAR) any else it })
     }
 
     private fun visitByName(type: KSType) {
@@ -182,7 +192,7 @@ internal class UnmatchedMaskCollector(
         val isSealed = type.modifiers.contains(Modifier.SEALED)
         val isTraversed = isSealed || type.isJsonOrMasked()
         val typeMask = type.findAnnotation(LoggingTypes.mask)
-        val accessorMasks = accessorMasks(type)
+        val accessorMasks = accessorMasks(type, isTraversed)
         val masks = ArrayList<MaskedField>()
         val fields = ArrayList<WrittenField>()
         val references = LinkedHashMap<String, KSClassDeclaration>()
@@ -230,9 +240,10 @@ internal class UnmatchedMaskCollector(
     /**
      * @return `@Mask` of the getters by property name, those of the type itself take precedence over inherited ones
      */
-    private fun accessorMasks(type: KSClassDeclaration): Map<String, KSAnnotation> {
+    private fun accessorMasks(type: KSClassDeclaration, withInherited: Boolean): Map<String, KSAnnotation> {
         val masks = HashMap<String, KSAnnotation>()
-        val declarations = sequenceOf<KSDeclaration>(type) + type.getAllSuperTypes().map { it.declaration }
+        val supertypes = if (withInherited) type.getAllSuperTypes().map { it.declaration } else emptySequence()
+        val declarations = sequenceOf<KSDeclaration>(type) + supertypes
         for (accessor in declarations.filterIsInstance<KSClassDeclaration>().flatMap { it.declarations }) {
             val name = accessor.simpleName.asString()
             if (accessor is KSPropertyDeclaration) {

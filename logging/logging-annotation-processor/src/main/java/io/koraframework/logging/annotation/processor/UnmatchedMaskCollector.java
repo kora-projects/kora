@@ -203,8 +203,9 @@ final class UnmatchedMaskCollector {
         var arguments = new ArrayList<TypeMirror>(((DeclaredType) subtype.asType()).getTypeArguments());
         for (var supertype : this.types.directSupertypes(subtype.asType())) {
             if (supertype instanceof DeclaredType declaredType && declaredType.asElement().equals(sealedType.asElement())) {
-                for (int i = 0; i < sealedArguments.size(); i++) {
-                    var parameter = declaredType.getTypeArguments().get(i);
+                var parameters = declaredType.getTypeArguments();
+                for (int i = 0; i < Math.min(parameters.size(), sealedArguments.size()); i++) {
+                    var parameter = parameters.get(i);
                     var argument = sealedArguments.get(i);
                     arguments.replaceAll(a -> this.types.isSameType(a, parameter) ? argument : a);
                 }
@@ -223,7 +224,7 @@ final class UnmatchedMaskCollector {
         var isSealed = type.getModifiers().contains(Modifier.SEALED);
         var isTraversed = isSealed || MaskingRulesProcessor.isJsonOrMasked(type);
         var typeMask = MaskingRulesProcessor.findMask(type);
-        var accessorMasks = this.accessorMasks(type);
+        var accessorMasks = this.accessorMasks(type, isTraversed);
         var nameConverter = CommonUtils.getNameConverter(type);
         var masks = new ArrayList<MaskedField>();
         var fields = new ArrayList<WrittenField>();
@@ -262,7 +263,7 @@ final class UnmatchedMaskCollector {
     /**
      * @return {@code @Mask} of the accessors by field name, those of the type itself take precedence over inherited ones
      */
-    private Map<String, AnnotationMirror> accessorMasks(TypeElement type) {
+    private Map<String, AnnotationMirror> accessorMasks(TypeElement type, boolean withInherited) {
         var masks = new HashMap<String, AnnotationMirror>();
         var supertypes = new LinkedHashSet<>(List.of(type));
         var queue = new ArrayDeque<>(supertypes);
@@ -273,12 +274,12 @@ final class UnmatchedMaskCollector {
                 if (mask != null) {
                     var name = method.getSimpleName().toString();
                     masks.putIfAbsent(name, mask);
-                    if (name.startsWith("get")) {
+                    if (name.startsWith("get") && name.length() > "get".length()) {
                         masks.putIfAbsent(CommonUtils.decapitalize(name.substring("get".length())), mask);
                     }
                 }
             }
-            for (var supertype : this.types.directSupertypes(element.asType())) {
+            for (var supertype : withInherited ? this.types.directSupertypes(element.asType()) : List.<TypeMirror>of()) {
                 var superElement = (TypeElement) this.types.asElement(supertype);
                 if (supertypes.add(superElement)) {
                     queue.add(superElement);

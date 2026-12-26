@@ -575,6 +575,72 @@ class MaskingRulesTest : AbstractLogAspectTest() {
         assertThat(strategy("Order", "payment", "holder")).isEqualTo(MaskingKeepLast::class.java)
     }
 
+    @Test
+    fun selfBoundedTypeParameterBehindStarProjection() {
+        compileRules(
+            rulesOnly,
+            """
+            @Json
+            data class Credentials(@Mask(MaskingKeepLast::class) val secret: String)
+            """.trimIndent(),
+            """
+            @Json
+            data class Range<T : Comparable<T>>(val from: T, val owner: Credentials)
+            """.trimIndent(),
+            """
+            @Json
+            data class Pair<T : Comparable<T>, V>(val from: T, val value: V)
+            """.trimIndent(),
+            """
+            @Json
+            sealed interface Limit
+            """.trimIndent(),
+            """
+            @Json
+            data class Bounded<T : Enum<T>>(val from: T, val owner: Credentials) : Limit
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val range: Range<*>, val pair: Pair<*, Credentials>, val limit: Limit)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "range", "owner", "secret")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "pair", "value", "secret")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "limit", "owner", "secret")).isEqualTo(MaskingKeepLast::class.java)
+    }
+
+    @Test
+    fun deprecatedStrategy() {
+        allWarningsAsErrors = true
+        compileRules(
+            rulesOnly,
+            """
+            @Deprecated("use another")
+            class Old : MaskingStrategy {
+                override fun mask(value: Any): String = "old"
+            }
+            """.trimIndent(),
+            """
+            @Json
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            @Suppress("DEPRECATION")
+            @Json
+            data class Card(@Mask(Old::class) val number: String) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "payment", "number")?.simpleName).isEqualTo("Old")
+    }
+
     private fun compileRules(processors: List<SymbolProcessorProvider>, @Language("kotlin") vararg sources: String) {
         compile0(processors, *sources).assertSuccess()
     }
