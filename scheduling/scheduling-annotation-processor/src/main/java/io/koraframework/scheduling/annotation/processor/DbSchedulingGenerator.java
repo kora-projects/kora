@@ -85,7 +85,7 @@ public final class DbSchedulingGenerator {
             var config = SchedulingConfigs.configType(DbSchedulingGenerator.class, method, configClassName)
                 .addMethod(SchedulingConfigs.cronMethod(cron));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
-            module.addMethod(SchedulingConfigs.cronConfigComponent(packageName, configClassName, "extractor", configName, cron));
+            module.addMethod(SchedulingConfigs.cronConfigComponent(packageName, configClassName, configName, cron));
             component.addParameter(ClassName.get(packageName, configClassName), "config");
             component
                 .addStatement("var telemetry = telemetryFactory.get($S, $S, config.telemetry(), $T.class, $S)", SCHEDULER_TYPE, configName, type, method.getSimpleName())

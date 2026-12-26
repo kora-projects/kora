@@ -10,7 +10,6 @@ import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findEnumValue
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
 import java.time.Duration
@@ -32,7 +31,6 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
     private val cronJobClassName = ClassName("io.koraframework.scheduling.jdk.job", "CronJob")
     private val jdkSchedulingExecutor = ClassName("io.koraframework.scheduling.jdk", "SchedulingJdkExecutor")
     private val schedulingTelemetryFactoryClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common.telemetry", "JobTelemetryConfig")
 
     fun generate(type: KSClassDeclaration, function: KSFunctionDeclaration, builder: TypeSpec.Builder, trigger: SchedulingTrigger) {
         when (val annotationType = trigger.annotation.annotationType.resolve().toClassName()) {
@@ -218,37 +216,6 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 .parameterizedBy(ClassName(packageName, configClassName))
         )
         .addStatement("return mapper.mapOrThrow(config.get(%S))", configPath)
-        .returns(ClassName(packageName, configClassName))
-        .build()
-
-
-    private fun cronConfigComponent(packageName: String, configClassName: String, configPath: String, defaultCron: String) = FunSpec.builder(configClassName)
-        .addParameter("config", CommonClassNames.config)
-        .addParameter("mapper", CommonClassNames.configValueMapper.parameterizedBy(ClassName(packageName, configClassName)))
-        .addStatement("val value = config.get(%S)", configPath)
-        .apply {
-            if (defaultCron.isNotBlank()) {
-                controlFlow("if (value is %T.NullValue)", CommonClassNames.configValue) {
-                    addCode("return mapper.mapOrThrow(\n")
-                    addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), %S)))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue, defaultCron)
-                    addCode(")!!\n")
-                }
-            }
-        }
-        .controlFlow("if (value is %T.ObjectValue)", CommonClassNames.configValue) {
-            addStatement("return mapper.mapOrThrow(value)!!")
-        }
-        .controlFlow("if (value is %T.StringValue)", CommonClassNames.configValue) {
-            addCode("return mapper.mapOrThrow(\n")
-            addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), value.value())))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue)
-            addCode(")!!\n")
-            nextControlFlow("else")
-            addStatement(
-                "throw %T.unexpectedValueType(value, %T.StringValue::class.java)",
-                ClassName("io.koraframework.config.common", "ConfigValueException"),
-                CommonClassNames.configValue
-            )
-        }
         .returns(ClassName(packageName, configClassName))
         .build()
 

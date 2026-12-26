@@ -57,29 +57,29 @@ final class SchedulingConfigs {
             .build();
     }
 
-    static MethodSpec cronConfigComponent(String packageName, String configClassName, String mapperName, String configPath, String defaultCron) {
+    static MethodSpec cronConfigComponent(String packageName, String configClassName, String configPath, String defaultCron) {
         var configType = ClassName.get(packageName, configClassName);
         var method = MethodSpec.methodBuilder(configClassName)
             .addModifiers(Modifier.DEFAULT, Modifier.PUBLIC)
             .addParameter(CommonClassNames.config, "config")
-            .addParameter(ParameterizedTypeName.get(CommonClassNames.configValueMapper, configType), mapperName)
+            .addParameter(ParameterizedTypeName.get(CommonClassNames.configValueMapper, configType), "mapper")
             .returns(configType)
             .addStatement("var value = config.get($S)", configPath);
 
         if (defaultCron != null && !defaultCron.isBlank()) {
             method.beginControlFlow("if (value instanceof $T.NullValue)", CommonClassNames.configValue)
-                .addCode("return $N.mapOrThrow($>\n", mapperName)
+                .addCode("return mapper.mapOrThrow($>\n")
                 .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), $S)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue, defaultCron)
                 .addCode("$<\n);\n")
                 .endControlFlow();
         }
         method.beginControlFlow("if (value instanceof $T.StringValue str)", CommonClassNames.configValue)
             .addStatement("var cron = str.value()")
-            .addCode("return $N.mapOrThrow($>\n", mapperName)
+            .addCode("return mapper.mapOrThrow($>\n")
             .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), cron)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue)
             .addCode("$<\n);\n")
             .nextControlFlow("else if (value instanceof $T.ObjectValue obj)", CommonClassNames.configValue)
-            .addStatement("return $N.mapOrThrow(obj)", mapperName)
+            .addStatement("return mapper.mapOrThrow(obj)")
             .nextControlFlow("else")
             .addStatement("throw $T.unexpectedValueType(value, $T.StringValue.class)", CommonClassNames.configValueException, CommonClassNames.configValue)
             .endControlFlow();

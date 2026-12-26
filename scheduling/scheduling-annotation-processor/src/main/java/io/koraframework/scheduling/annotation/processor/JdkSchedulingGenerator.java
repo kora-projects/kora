@@ -24,7 +24,6 @@ public class JdkSchedulingGenerator {
     private static final ClassName fixedRateJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "FixedRateJob");
     private static final ClassName runOnceJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "RunOnceJob");
     private static final ClassName cronJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "CronJob");
-    private static final ClassName jobTelemetryConfigClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "JobTelemetryConfig");
     private static final ClassName schedulingTelemetryFactoryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory");
     private static final ClassName jdkSchedulingExecutor = ClassName.get("io.koraframework.scheduling.jdk", "SchedulingJdkExecutor");
     private final Elements elements;
@@ -83,7 +82,7 @@ public class JdkSchedulingGenerator {
         } else {
             var config = SchedulingConfigs.configType(JdkSchedulingGenerator.class, method, configClassName)
                 .addMethod(SchedulingConfigs.cronMethod(cron));
-            module.addMethod(SchedulingConfigs.cronConfigComponent(packageName, configClassName, "mapper", configName, cron));
+            module.addMethod(SchedulingConfigs.cronConfigComponent(packageName, configClassName, configName, cron));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
 
             componentMethod.addParameter(ClassName.get(packageName, configClassName), "config");

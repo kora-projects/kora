@@ -8,6 +8,7 @@ import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.ParameterSpec
+import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.TypeSpec
@@ -15,6 +16,7 @@ import com.squareup.kotlinpoet.asClassName
 import com.squareup.kotlinpoet.ksp.toAnnotationSpec
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.generatedClassName
@@ -65,3 +67,29 @@ internal fun configType(
     }
     return configType.build()
 }
+
+internal fun cronConfigComponent(packageName: String, configClassName: String, configPath: String, defaultCron: String) = FunSpec.builder(configClassName)
+    .addParameter("config", CommonClassNames.config)
+    .addParameter("mapper", CommonClassNames.configValueMapper.parameterizedBy(ClassName(packageName, configClassName)))
+    .addStatement("val value = config.get(%S)", configPath)
+    .apply {
+        if (defaultCron.isNotBlank()) {
+            controlFlow("if (value is %T.NullValue)", CommonClassNames.configValue) {
+                addCode("return mapper.mapOrThrow(\n")
+                addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), %S)))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue, defaultCron)
+                addCode(")\n")
+            }
+        }
+    }
+    .controlFlow("if (value is %T.ObjectValue)", CommonClassNames.configValue) {
+        addStatement("return mapper.mapOrThrow(value)")
+    }
+    .controlFlow("if (value is %T.StringValue)", CommonClassNames.configValue) {
+        addCode("return mapper.mapOrThrow(\n")
+        addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), value.value())))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue)
+        addCode(")\n")
+        nextControlFlow("else")
+        addStatement("throw %T.unexpectedValueType(value, %T.StringValue::class.java)", CommonClassNames.configValueException, CommonClassNames.configValue)
+    }
+    .returns(ClassName(packageName, configClassName))
+    .build()

@@ -10,8 +10,6 @@ import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.generatedClassName
@@ -28,9 +26,7 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
     private val koraQuartzJobClassName: ClassName = ClassName("io.koraframework.scheduling.quartz", "KoraQuartzJob")
     private val schedulingTelemetryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetry")
     private val schedulingTelemetryFactoryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common.telemetry", "JobTelemetryConfig")
     private val triggerClassName: ClassName = ClassName("org.quartz", "Trigger")
-    private val schedulerClassName: ClassName = ClassName("org.quartz", "Scheduler")
     private val triggerBuilderClassName: ClassName = ClassName("org.quartz", "TriggerBuilder")
     private val quartzCronUtilsClassName: ClassName = ClassName("io.koraframework.scheduling.quartz.util", "QuartzCronUtils")
 
@@ -71,36 +67,7 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
                 val configPath = trigger.annotation.findValue<String>("config")
                 if (!configPath.isNullOrBlank()) {
                     val configClassName = this.generateCronConfigRecord(type, function, cron)
-                    val b = FunSpec.builder(configClassName.simpleName)
-                        .returns(configClassName)
-                        .addParameter("config", CommonClassNames.config)
-                        .addParameter("mapper", CommonClassNames.configValueMapper.parameterizedBy(configClassName))
-                    if (cron.isNotBlank()) {
-                        b.addStatement("val value = config.get(%S)", configPath)
-                        b.controlFlow("if (value is %T.NullValue)", CommonClassNames.configValue) {
-                            addCode("return mapper.mapOrThrow(\n")
-                            addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), %S)))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue, cron)
-                            addCode(")!!\n")
-                        }
-                    } else {
-                        b.addStatement("val value = config.get(%S)!!", configPath)
-                    }
-                    b.controlFlow("if (value is %T.ObjectValue)", CommonClassNames.configValue) {
-                        addStatement("return mapper.mapOrThrow(value)!!")
-                    }
-                    b.controlFlow("if (value is %T.StringValue)", CommonClassNames.configValue) {
-                        addCode("return mapper.mapOrThrow(\n")
-                        addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), value.value())))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue)
-                        addCode(")!!\n")
-                        nextControlFlow("else")
-                        addStatement(
-                            "throw %T.unexpectedValueType(value, %T.StringValue::class.java)",
-                            ClassName("io.koraframework.config.common", "ConfigValueException"),
-                            CommonClassNames.configValue
-                        )
-                    }
-
-                    builder.addFunction(b.build())
+                    builder.addFunction(cronConfigComponent(configClassName.packageName, configClassName.simpleName, configPath, cron))
                     component.addParameter("config", configClassName)
                     cronSchedule = CodeBlock.of("config.cron()")
                 }

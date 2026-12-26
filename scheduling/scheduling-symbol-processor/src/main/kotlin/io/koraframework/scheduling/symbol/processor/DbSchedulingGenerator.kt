@@ -10,7 +10,6 @@ import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findEnumValue
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
 import java.time.Duration
@@ -166,32 +165,6 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
         .addParameter("extractor", CommonClassNames.configValueMapper.parameterizedBy(ClassName(packageName, configClassName)))
         .addCode("val configValue = config.get(%S);\n", configPath)
         .addStatement("return extractor.mapOrThrow(configValue)")
-        .returns(ClassName(packageName, configClassName))
-        .build()
-
-    private fun cronConfigComponent(packageName: String, configClassName: String, configPath: String, defaultCron: String) = FunSpec.builder(configClassName)
-        .addParameter("config", CommonClassNames.config)
-        .addParameter("extractor", CommonClassNames.configValueMapper.parameterizedBy(ClassName(packageName, configClassName)))
-        .addCode("val value = config.get(%S);\n", configPath)
-        .apply {
-            if (defaultCron.isNotBlank()) {
-                controlFlow("if (value is %T.NullValue)", CommonClassNames.configValue) {
-                    addCode("return extractor.mapOrThrow(\n")
-                    addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), %S)))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue, defaultCron)
-                    addCode(")\n")
-                }
-            }
-        }
-        .controlFlow("if (value is %T.ObjectValue)", CommonClassNames.configValue) {
-            addStatement("return extractor.mapOrThrow(value)")
-        }
-        .controlFlow("if (value is %T.StringValue)", CommonClassNames.configValue) {
-            addCode("return extractor.mapOrThrow(\n")
-            addCode("  %T.ObjectValue(value.origin(), mapOf(%S to %T.StringValue(value.origin(), value.value())))\n", CommonClassNames.configValue, "cron", CommonClassNames.configValue)
-            addCode(")\n")
-            nextControlFlow("else")
-            addStatement("throw %T.unexpectedValueType(value, %T.StringValue::class.java)", CommonClassNames.configValueException, CommonClassNames.configValue)
-        }
         .returns(ClassName(packageName, configClassName))
         .build()
 }
