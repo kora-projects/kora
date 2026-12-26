@@ -1,6 +1,5 @@
 package io.koraframework.json.common;
 
-import io.koraframework.json.common.reader.EnumJsonReader;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.exc.StreamReadException;
 

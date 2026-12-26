@@ -1,24 +1,21 @@
-package io.koraframework.json.common.reader;
+package io.koraframework.json.common;
 
-
-import io.koraframework.json.common.JsonReader;
 import io.koraframework.json.common.util.JsonReadErrors;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
-import tools.jackson.core.exc.StreamReadException;
 
-import java.util.SortedSet;
-import java.util.TreeSet;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
-public class SortedSetJsonReader<T extends Comparable<T>> implements JsonReader<SortedSet<T>> {
+public class SetJsonReader<T> implements JsonReader<Set<T>> {
     private final JsonReader<T> reader;
 
-    public SortedSetJsonReader(JsonReader<T> reader) {
+    public SetJsonReader(JsonReader<T> reader) {
         this.reader = reader;
     }
 
     @Override
-    public SortedSet<T> read(JsonParser parser) {
+    public Set<T> read(JsonParser parser) {
         var token = parser.currentToken();
         if (token == JsonToken.VALUE_NULL) {
             return null;
@@ -28,14 +25,12 @@ public class SortedSetJsonReader<T extends Comparable<T>> implements JsonReader<
         }
         token = parser.nextToken();
         if (token == JsonToken.END_ARRAY) {
-            return new TreeSet<>();
+            return Set.of();
         }
-        var result = new TreeSet<T>();
+
+        Set<T> result = new LinkedHashSet<>();
         while (token != JsonToken.END_ARRAY) {
             var element = this.reader.read(parser);
-            if (element == null) {
-                throw new StreamReadException(parser, "Failed to read json sorted set: null elements are not supported (at " + JsonReadErrors.jsonPath(parser) + ")");
-            }
             result.add(element);
             token = parser.nextToken();
         }

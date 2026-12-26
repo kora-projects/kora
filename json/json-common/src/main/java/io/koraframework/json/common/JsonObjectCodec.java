@@ -1,6 +1,5 @@
-package io.koraframework.json.common.util;
+package io.koraframework.json.common;
 
-import io.koraframework.json.common.RawJson;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;

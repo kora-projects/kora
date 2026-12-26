@@ -1,6 +1,5 @@
-package io.koraframework.json.common.reader;
+package io.koraframework.json.common;
 
-import io.koraframework.json.common.JsonReader;
 import io.koraframework.json.common.util.JsonReadErrors;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;

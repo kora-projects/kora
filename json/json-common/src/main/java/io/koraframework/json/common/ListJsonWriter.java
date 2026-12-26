@@ -1,6 +1,5 @@
-package io.koraframework.json.common.writer;
+package io.koraframework.json.common;
 
-import io.koraframework.json.common.JsonWriter;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonGenerator;
 
