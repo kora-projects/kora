@@ -116,6 +116,7 @@ class ValidationTests extends Assertions implements ValidatorModule {
             Arguments.of(new DigitsValidator<>(3, 0), 100L, 0),
             Arguments.of(new DigitsValidator<>(2, 2), new BigDecimal("1000000"), 1),
             Arguments.of(new DigitsValidator<>(1, 0), "10", 1),
+            Arguments.of(new DigitsValidator<>(2, 0), "1E+2147483647", 1),
             Arguments.of(new BooleanValidator(true), true, 0),
             Arguments.of(new BooleanValidator(true), false, 1),
             Arguments.of(new BooleanValidator(false), false, 0),
