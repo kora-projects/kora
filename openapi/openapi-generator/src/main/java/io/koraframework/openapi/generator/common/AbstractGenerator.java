@@ -170,40 +170,7 @@ public abstract class AbstractGenerator<C, R> {
                 return asType(schema);
             }
         }
-        var type = asType(param);
-        if (type != null) {
-            return type;
-        }
-
-        if (param.isFormParam && param.isFile) {
-            return Classes.formPart;
-        }
-        if (param.isFormParam) {
-            if (param.isModel) {
-                return ClassName.get(modelPackage, param.dataType);
-            }
-            return ClassName.bestGuess(param.dataType);
-        }
-        if (param.isModel) {
-            return ClassName.get(modelPackage, param.dataType);
-        }
-        if (param.isEnumRef) {
-            return ClassName.get(modelPackage, Objects.requireNonNullElse(param.datatypeWithEnum, param.dataType));
-        }
-        if (param.isEnum) {
-            if (param.dataType.contains(".")) {
-                return ClassName.bestGuess(param.dataType);
-            }
-        }
-        throw new IllegalArgumentException("""
-            Cannot resolve Java type for OpenAPI parameter `%s`.
-
-            Parameter dataType: `%s`
-            Parameter baseType: `%s`
-            Location flags: path=%s, query=%s, header=%s, cookie=%s, form=%s, body=%s
-
-            Fix: make sure the parameter schema has a supported OpenAPI type/format or references a generated model.
-            """.formatted(param.paramName, param.dataType, param.baseType, param.isPathParam, param.isQueryParam, param.isHeaderParam, param.isCookieParam, param.isFormParam, param.isBodyParam));
+        return asType(param);
     }
 
     private static boolean isScalar(IJsonSchemaValidationProperties schema) {

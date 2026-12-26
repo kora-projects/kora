@@ -102,16 +102,13 @@ final class EnumMapperModules {
                                 + "  }\n"
                                 + "}");
         }
-        if (enumValueType.equals(TypeName.INT.box()) || enumValueType.equals(TypeName.LONG.box())) {
-            return CodeBlock.of("(gen, object) -> {\n"
-                                + "  if (object == null) {\n"
-                                + "    gen.writeNull();\n"
-                                + "  } else {\n"
-                                + "    gen.writeNumber(object);\n"
-                                + "  }\n"
-                                + "}");
-        }
-        throw new IllegalStateException(unsupportedEnumJsonValueTypeError(enumValueType));
+        return CodeBlock.of("(gen, object) -> {\n"
+                            + "  if (object == null) {\n"
+                            + "    gen.writeNull();\n"
+                            + "  } else {\n"
+                            + "    gen.writeNumber(object);\n"
+                            + "  }\n"
+                            + "}");
     }
 
     private static CodeBlock enumJsonReader(TypeName enumValueType) {
@@ -130,23 +127,10 @@ final class EnumMapperModules {
                                 + "  default -> throw new $T(parser, $S + parser.currentToken());\n"
                                 + "}", streamReadException, "Expecting VALUE_NUMBER_INT token, got ");
         }
-        if (enumValueType.equals(TypeName.LONG.box())) {
-            return CodeBlock.of("parser -> switch (parser.currentToken()) {\n"
-                                + "  case VALUE_NULL -> null;\n"
-                                + "  case VALUE_NUMBER_INT -> parser.getLongValue();\n"
-                                + "  default -> throw new $T(parser, $S + parser.currentToken());\n"
-                                + "}", streamReadException, "Expecting VALUE_NUMBER_INT token, got ");
-        }
-        throw new IllegalStateException(unsupportedEnumJsonValueTypeError(enumValueType));
-    }
-
-    private static String unsupportedEnumJsonValueTypeError(TypeName enumValueType) {
-        return """
-            Unsupported OpenAPI enum JSON value type: `%s`.
-
-            Inline enum JSON reader/writer generation supports `String`, `Integer`, and `Long`.
-
-            Fix: use a string/integer enum schema, or provide custom JSON mapper for this enum value type.
-            """.formatted(enumValueType);
+        return CodeBlock.of("parser -> switch (parser.currentToken()) {\n"
+                            + "  case VALUE_NULL -> null;\n"
+                            + "  case VALUE_NUMBER_INT -> parser.getLongValue();\n"
+                            + "  default -> throw new $T(parser, $S + parser.currentToken());\n"
+                            + "}", streamReadException, "Expecting VALUE_NUMBER_INT token, got ");
     }
 }

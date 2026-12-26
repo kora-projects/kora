@@ -23,49 +23,23 @@ final class GeneratedFiles {
     }
 
     void addTemplates() {
-        switch (params.codegenMode) {
-            case JAVA_CLIENT -> {
-                codegen.modelTemplateFiles().put("javaModel.mustache", ".java");
-                codegen.apiTemplateFiles().put("javaClientApi.mustache", ".java");
-                codegen.apiTemplateFiles().put("javaApiResponses.mustache", "Responses.java");
-                codegen.apiTemplateFiles().put("javaClientResponseMappers.mustache", "ClientResponseMappers.java");
-            }
-            case JAVA_SERVER -> {
-                codegen.apiTemplateFiles().put("javaServerApi.mustache", "Controller.java");
-                codegen.apiTemplateFiles().put("javaServerApiDelegate.mustache", "Delegate.java");
-                codegen.apiTemplateFiles().put("javaApiResponses.mustache", "Responses.java");
-                codegen.apiTemplateFiles().put("javaServerResponseMappers.mustache", "ServerResponseMappers.java");
-                codegen.modelTemplateFiles().put("javaModel.mustache", ".java");
-
-                if (params.delegateMethodBodyMode != DelegateMethodBodyMode.NONE) {
-                    codegen.apiTemplateFiles().put("javaServerApiModule.mustache", "Module.java");
-                }
-            }
-            case KOTLIN_CLIENT -> {
-                codegen.modelTemplateFiles().put("kotlinModel.mustache", ".kt");
-                codegen.apiTemplateFiles().put("kotlinClientApi.mustache", ".kt");
-                codegen.apiTemplateFiles().put("kotlinApiResponses.mustache", "Responses.kt");
-                codegen.apiTemplateFiles().put("kotlinClientResponseMappers.mustache", "ClientResponseMappers.kt");
-            }
-            case KOTLIN_SERVER -> {
-                codegen.modelTemplateFiles().put("kotlinModel.mustache", ".kt");
-                codegen.apiTemplateFiles().put("kotlinServerApi.mustache", "Controller.kt");
-                codegen.apiTemplateFiles().put("kotlinServerApiDelegate.mustache", "Delegate.kt");
-                codegen.apiTemplateFiles().put("kotlinApiResponses.mustache", "Responses.kt");
-                codegen.apiTemplateFiles().put("kotlinServerResponseMappers.mustache", "ServerResponseMappers.kt");
-
-                if (params.delegateMethodBodyMode != DelegateMethodBodyMode.NONE) {
-                    codegen.apiTemplateFiles().put("kotlinServerApiModule.mustache", "Module.kt");
-                }
+        var extension = "." + extension();
+        codegen.modelTemplateFiles().put(language() + "Model.mustache", extension);
+        codegen.apiTemplateFiles().put(language() + side() + "Api.mustache", (params.codegenMode.isServer() ? "Controller" : "") + extension);
+        codegen.apiTemplateFiles().put(language() + "ApiResponses.mustache", "Responses" + extension);
+        codegen.apiTemplateFiles().put(language() + side() + "ResponseMappers.mustache", side() + "ResponseMappers" + extension);
+        if (params.codegenMode.isServer()) {
+            codegen.apiTemplateFiles().put(language() + "ServerApiDelegate.mustache", "Delegate" + extension);
+            if (params.delegateMethodBodyMode != DelegateMethodBodyMode.NONE) {
+                codegen.apiTemplateFiles().put(language() + "ServerApiModule.mustache", "Module" + extension);
             }
         }
     }
 
     void useRequestMappers(boolean hasRequestMappers) {
-        var side = params.codegenMode.isClient() ? "Client" : "Server";
-        var requestMappersTemplate = language() + side + "RequestMappers.mustache";
+        var requestMappersTemplate = language() + side() + "RequestMappers.mustache";
         if (hasRequestMappers) {
-            codegen.apiTemplateFiles().put(requestMappersTemplate, side + "RequestMappers." + extension());
+            codegen.apiTemplateFiles().put(requestMappersTemplate, side() + "RequestMappers." + extension());
         } else {
             codegen.apiTemplateFiles().remove(requestMappersTemplate);
         }
@@ -84,29 +58,17 @@ final class GeneratedFiles {
             codegen.supportingFiles().add(new SupportingFile("apiPackage.mustache", apiPackage));
         }
         if (!Objects.requireNonNullElse(securitySchemas, Map.of()).isEmpty() && (params.codegenMode.isServer() || params.codegenMode.isClient() && !params.authAsMethodArgument)) {
-            switch (params.codegenMode) {
-                case JAVA_CLIENT -> {
-                    var securitySchemaClass = codegen.apiFileFolder() + File.separator + "ApiSecurity.java";
-                    codegen.supportingFiles().add(new SupportingFile("javaClientSecuritySchema.mustache", securitySchemaClass));
-                }
-                case JAVA_SERVER -> {
-                    var securitySchemaClass = codegen.apiFileFolder() + File.separator + "ApiSecurity.java";
-                    codegen.supportingFiles().add(new SupportingFile("javaServerSecuritySchema.mustache", securitySchemaClass));
-                }
-                case KOTLIN_CLIENT -> {
-                    var securitySchemaClass = codegen.apiFileFolder() + File.separator + "ApiSecurity.kt";
-                    codegen.supportingFiles().add(new SupportingFile("kotlinClientSecuritySchema.mustache", securitySchemaClass));
-                }
-                case KOTLIN_SERVER -> {
-                    var securitySchemaClass = codegen.apiFileFolder() + File.separator + "ApiSecurity.kt";
-                    codegen.supportingFiles().add(new SupportingFile("kotlinServerSecuritySchema.mustache", securitySchemaClass));
-                }
-            }
+            var securitySchemaClass = codegen.apiFileFolder() + File.separator + "ApiSecurity." + extension();
+            codegen.supportingFiles().add(new SupportingFile(language() + side() + "SecuritySchema.mustache", securitySchemaClass));
         }
     }
 
     private String language() {
         return params.codegenMode.isJava() ? "java" : "kotlin";
+    }
+
+    private String side() {
+        return params.codegenMode.isClient() ? "Client" : "Server";
     }
 
     private String extension() {

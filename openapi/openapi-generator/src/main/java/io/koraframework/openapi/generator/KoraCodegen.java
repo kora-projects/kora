@@ -15,11 +15,8 @@ import io.koraframework.openapi.generator.common.Unions;
 import io.koraframework.openapi.generator.javagen.*;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
-import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
-import io.swagger.v3.oas.models.parameters.Parameter;
-import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.servers.Server;
 import org.apache.commons.lang3.StringUtils;
@@ -410,85 +407,6 @@ public class KoraCodegen extends DefaultCodegen {
             return null;
         }
         return toDefaultValue(schema);
-    }
-
-    /**
-     * Return the example value of the parameter. Overrides the
-     * setParameterExampleValue(CodegenParameter, Parameter) method in
-     * DefaultCodegen to always call setParameterExampleValue(CodegenParameter)
-     * in this class, which adds single quotes around strings from the
-     * x-example property.
-     *
-     * @param codegenParameter Codegen parameter
-     * @param parameter        Parameter
-     */
-    @Override
-    public void setParameterExampleValue(CodegenParameter codegenParameter, Parameter parameter) {
-        if (parameter.getExample() != null) {
-            codegenParameter.example = parameter.getExample().toString();
-        }
-
-        if (parameter.getExamples() != null && !parameter.getExamples().isEmpty()) {
-            Example example = parameter.getExamples().values().iterator().next();
-            if (example.getValue() != null) {
-                codegenParameter.example = example.getValue().toString();
-            }
-        }
-
-        var schema = parameter.getSchema();
-        if (schema != null && schema.getExample() != null) {
-            codegenParameter.example = schema.getExample().toString();
-        }
-
-        setParameterExampleValue(codegenParameter);
-    }
-
-    /**
-     * Return the example value of the parameter. Overrides the parent method in DefaultCodegen
-     * to not set examples on complex models, as they don't compile properly.
-     *
-     * @param codegenParameter Codegen parameter
-     * @param requestBody      Request body
-     */
-    @Override
-    public void setParameterExampleValue(CodegenParameter codegenParameter, RequestBody requestBody) {
-        var isModel = (codegenParameter.isModel || (codegenParameter.isContainer && codegenParameter.getItems().isModel));
-
-        var content = requestBody.getContent();
-
-        if (content.size() > 1) {
-            // @see ModelUtils.getSchemaFromContent()
-            LOGGER.warn("Multiple MediaTypes found, using only the first one");
-        }
-
-        var mediaType = content.values().iterator().next();
-        if (mediaType.getExample() != null) {
-            if (isModel) {
-                LOGGER.warn("Ignoring complex example on request body");
-            } else {
-                codegenParameter.example = mediaType.getExample().toString();
-                return;
-            }
-        }
-
-        if (mediaType.getExamples() != null && !mediaType.getExamples().isEmpty()) {
-            Example example = mediaType.getExamples().values().iterator().next();
-            if (example.getValue() != null) {
-                if (isModel) {
-                    LOGGER.warn("Ignoring complex example on request body");
-                } else {
-                    codegenParameter.example = example.getValue().toString();
-                    return;
-                }
-            }
-        }
-
-        setParameterExampleValue(codegenParameter);
-    }
-
-    @Override
-    public void setParameterExampleValue(CodegenParameter p) {
-        p.example = ParameterExamples.of(p, this);
     }
 
     @Override

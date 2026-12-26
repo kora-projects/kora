@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 final class EnumVarNames {
@@ -54,38 +55,14 @@ final class EnumVarNames {
     }
 
     String name(String value, String datatype) {
-        if (value.length() == 0) {
-            return "EMPTY";
-        }
-
-        // for symbol, e.g. $, #
-        if (symbolNames.get(value) != null) {
-            return symbolNames.get(value).toUpperCase(Locale.ROOT);
-        }
-
-        value = CyrillicNames.toLatin(value);
-        String upperSnakeCase = getUpperSnakeCase(value, Locale.ROOT);
-
-        // number
-        if ("Integer".equals(datatype) || "Int".equals(datatype) || "Long".equals(datatype) ||
-            "Float".equals(datatype) || "Double".equals(datatype) || "BigDecimal".equals(datatype)) {
-            String varName = "NUMBER_" + upperSnakeCase;
-            varName = varName.replaceAll("-", "MINUS_");
-            varName = varName.replaceAll("\\+", "PLUS_");
-            varName = varName.replaceAll("\\.", "_DOT_");
-            return varName;
-        }
-
-        // string
-        String var = upperSnakeCase.replaceAll("\\W+", "_").toUpperCase(Locale.ROOT);
-        if (var.matches("\\d.*")) {
-            return "_" + var;
-        } else {
-            return var;
-        }
+        return format(value, datatype, EnumVarNames::getUpperSnakeCase);
     }
 
     private String deprecatedName(String value, String datatype) {
+        return format(value, datatype, UnaryOperator.identity());
+    }
+
+    private String format(String value, String datatype, UnaryOperator<String> wordCase) {
         if (value.length() == 0) {
             return "EMPTY";
         }
@@ -95,12 +72,12 @@ final class EnumVarNames {
             return symbolNames.get(value).toUpperCase(Locale.ROOT);
         }
 
-        value = CyrillicNames.toLatin(value);
+        var name = wordCase.apply(CyrillicNames.toLatin(value));
 
         // number
         if ("Integer".equals(datatype) || "Int".equals(datatype) || "Long".equals(datatype) ||
             "Float".equals(datatype) || "Double".equals(datatype) || "BigDecimal".equals(datatype)) {
-            String varName = "NUMBER_" + value;
+            String varName = "NUMBER_" + name;
             varName = varName.replaceAll("-", "MINUS_");
             varName = varName.replaceAll("\\+", "PLUS_");
             varName = varName.replaceAll("\\.", "_DOT_");
@@ -108,7 +85,7 @@ final class EnumVarNames {
         }
 
         // string
-        String var = value.replaceAll("\\W+", "_").toUpperCase(Locale.ROOT);
+        String var = name.replaceAll("\\W+", "_").toUpperCase(Locale.ROOT);
         if (var.matches("\\d.*")) {
             return "_" + var;
         } else {
@@ -116,12 +93,12 @@ final class EnumVarNames {
         }
     }
 
-    private static String getUpperSnakeCase(String value, Locale locale) {
+    private static String getUpperSnakeCase(String value) {
         return Arrays.stream(value.split("[^a-zA-Z0-9]"))
             .map(String::strip)
             .flatMap(s -> Arrays.stream(s.split("(?<=[\\d+])(?=[A-Za-z])|(?<=[a-z])(?=[A-Z\\d])|(?<=[A-Z])(?=[A-Z][a-z])|( +)"))) // too much, don't guarantee how it works
             .map(String::strip)
-            .map(s -> s.toUpperCase(locale))
+            .map(s -> s.toUpperCase(Locale.ROOT))
             .collect(Collectors.joining("_"));
     }
 
