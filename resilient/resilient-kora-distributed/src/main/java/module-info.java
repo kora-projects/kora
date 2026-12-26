@@ -8,5 +8,6 @@ module kora.resilent.distributed.kora {
     requires kora.resilent.kora;
 
     exports io.koraframework.resilient.distributed.ratelimiter;
+    exports io.koraframework.resilient.distributed.ratelimiter.annotation;
     exports io.koraframework.resilient.distributed.retry;
 }
