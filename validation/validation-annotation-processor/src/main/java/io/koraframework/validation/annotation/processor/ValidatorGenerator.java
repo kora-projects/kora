@@ -326,13 +326,12 @@ public class ValidatorGenerator {
             if (!constraints.isEmpty() || !validateds.isEmpty() || (isJsonNullable && isNotNull)) {
                 final boolean isNullable = CommonUtils.isNullable(element) || CommonUtils.isNullable(fieldElement);
                 final boolean isPrimitive = fieldElement.asType() instanceof PrimitiveType;
-                final boolean isRecord = element.getKind() == ElementKind.RECORD;
 
                 final TypeMirror fieldType = ValidUtils.getBoxType(targetType, processingEnv);
                 final ValidMeta.Field fieldMeta = new ValidMeta.Field(
                     ValidMeta.Type.ofElement(processingEnv.getTypeUtils().asElement(fieldType), fieldType),
                     fieldElement.getSimpleName().toString(),
-                    isRecord,
+                    getAccessorName(element, fieldElement),
                     isNullable,
                     isNotNull,
                     isJsonNullable,
@@ -344,6 +343,31 @@ public class ValidatorGenerator {
             }
         }
         return new ValidMeta(element, fields);
+    }
+
+    private String getAccessorName(TypeElement element, VariableElement field) {
+        final String name = field.getSimpleName().toString();
+        if (element.getKind() == ElementKind.RECORD) {
+            return name;
+        }
+        final String getter = "get" + CommonUtils.capitalize(name);
+        if (field.asType().getKind() != TypeKind.BOOLEAN || hasAccessor(element, getter)) {
+            return getter;
+        }
+        final String booleanGetter = "is" + CommonUtils.capitalize(name);
+        if (hasAccessor(element, booleanGetter)) {
+            return booleanGetter;
+        }
+        return name.matches("is[A-Z].*") && hasAccessor(element, name)
+            ? name
+            : getter;
+    }
+
+    private boolean hasAccessor(TypeElement element, String name) {
+        return elements.getAllMembers(element).stream()
+            .filter(e -> e.getKind() == ElementKind.METHOD && e.getSimpleName().contentEquals(name))
+            .map(ExecutableElement.class::cast)
+            .anyMatch(m -> m.getParameters().isEmpty() && !m.getModifiers().contains(Modifier.STATIC) && !m.getModifiers().contains(Modifier.PRIVATE));
     }
 
     private static List<ValidMeta.Constraint> getValidatedByConstraints(ProcessingEnvironment env, VariableElement field) {
@@ -390,7 +414,7 @@ public class ValidatorGenerator {
                 fields.add(new ValidMeta.Field(
                     ValidMeta.Type.ofElement(processingEnv.getTypeUtils().asElement(fieldType), fieldType),
                     method.getSimpleName().toString(),
-                    true,
+                    method.getSimpleName().toString(),
                     isNullable,
                     isNotNull,
                     isJsonNullable,
