@@ -201,6 +201,11 @@ public final class GraphImpl implements InitializedGraph {
             newPromise.graph = GraphImpl.this;
         }
         try {
+            for (int i = tmpGraph.switchedOff.nextSetBit(0); i >= 0; i = tmpGraph.switchedOff.nextSetBit(i + 1)) {
+                if (!this.isInUse(oldObjects.get(i))) {
+                    tmpGraph.initialized.set(i);
+                }
+            }
             this.releaseNodes(oldObjects, tmpGraph.initialized);
         } catch (Throwable e) {
             this.logger.warn("Error on releasing temporary objects after init error", e);
@@ -218,6 +223,29 @@ public final class GraphImpl implements InitializedGraph {
         this.conditionResultsCache.putAll(tmpGraph.conditionResultsCache);
         tmpGraph.delegate = this;
         logger.trace("Dependency container refreshed, ");
+    }
+
+    /**
+     * A factory can return an object that belongs to another component. When the condition of such a component stops
+     * matching, the object is still in use if any component of the current graph holds it, directly or as {@link Wrapped}.
+     */
+    private boolean isInUse(@Nullable Object object) {
+        for (int i = 0; i < this.objects.length(); i++) {
+            var value = this.objects.get(i);
+            if (value == object || value instanceof Wrapped<?> wrapped && this.isWrapping(wrapped, object)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isWrapping(Wrapped<?> wrapped, @Nullable Object object) {
+        try {
+            return wrapped.value() == object;
+        } catch (RuntimeException e) {
+            this.logger.warn("Can't get a value of wrapper {}, treating it as not using the object that is being released", wrapped.getClass(), e);
+            return false;
+        }
     }
 
     private void releaseNodes(AtomicReferenceArray<Object> objects, BitSet root) {
@@ -338,6 +366,7 @@ public final class GraphImpl implements InitializedGraph {
         private final Collection<BasePromiseOf<?>> newPromises = new ConcurrentLinkedDeque<>();
         private final AtomicReferenceArray<@Nullable CompletableFuture<@Nullable Void>> inits;
         private final BitSet initialized;
+        private final BitSet switchedOff;
         private final boolean debugEnabled;
         @Nullable
         public volatile GraphImpl delegate;
@@ -350,6 +379,7 @@ public final class GraphImpl implements InitializedGraph {
             }
             this.inits = new AtomicReferenceArray<>(this.tmpArray.length());
             this.initialized = new BitSet(this.tmpArray.length());
+            this.switchedOff = new BitSet(this.tmpArray.length());
             this.debugEnabled = this.rootGraph.logger.isDebugEnabled();
         }
 
@@ -522,7 +552,7 @@ public final class GraphImpl implements InitializedGraph {
                         this.rootGraph.logger.trace("Creating node {} canceled: {}", node.index, failed.reason());
                         if (oldObject != null && !(oldObject instanceof ConditionFailedGraphValue)) {
                             synchronized (TmpGraph.this) {
-                                this.initialized.set(node.index);
+                                this.switchedOff.set(node.index);
                             }
                         }
                         this.tmpArray.set(node.index, new ConditionFailedGraphValue(failed));
@@ -531,6 +561,10 @@ public final class GraphImpl implements InitializedGraph {
                 }
             }
 
+            var interceptorObjects = new ArrayList<GraphInterceptor<T>>(node.interceptors.size());
+            for (var interceptorNode : node.interceptors) {
+                interceptorObjects.add(this.get(interceptorNode));
+            }
 
             if (this.rootGraph.logger.isTraceEnabled()) {
                 var dependenciesStr = node.createDependencies.stream().map(Node::toString).collect(Collectors.joining(",", "[", "]"));
@@ -562,9 +596,9 @@ public final class GraphImpl implements InitializedGraph {
             if (newObject instanceof Lifecycle lifecycle) {
                 this.initializeNode(node, lifecycle);
             }
-            for (var interceptorNode : node.interceptors) {
-                var interceptor = (NodeImpl<? extends GraphInterceptor<T>>) interceptorNode;
-                var interceptorObject = (GraphInterceptor<T>) this.get(interceptor);
+            for (int i = 0; i < interceptorObjects.size(); i++) {
+                var interceptor = (NodeImpl<? extends GraphInterceptor<T>>) node.interceptors.get(i);
+                var interceptorObject = interceptorObjects.get(i);
                 // todo handle somehow errors on that stage?
                 this.rootGraph.logger.trace("Intercepting init node {} of class {} with node {} of class {}", node.index, newObject.getClass(), interceptor.index, interceptorObject.getClass());
                 try {

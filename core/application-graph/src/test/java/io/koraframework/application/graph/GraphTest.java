@@ -462,6 +462,35 @@ class GraphTest {
     }
 
     @Test
+    void sharedObjectIsReleasedWhenConditionOfItsLastHolderFails() throws Exception {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var version = new AtomicInteger(0);
+        var released = new AtomicInteger(0);
+        var shared = (AutoCloseable) released::incrementAndGet;
+        var configNode = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> version.incrementAndGet());
+        for (var lastVersion : List.of(1, 2)) {
+            var conditionNode = draw.addNode(GraphCondition.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
+                var config = g.get(configNode);
+                return (GraphCondition) () -> config <= lastVersion
+                    ? GraphCondition.ConditionResult.matched("on")
+                    : GraphCondition.ConditionResult.failed("off");
+            });
+            draw.addNode(AutoCloseable.class, null, g -> g.condition(conditionNode).eval(),
+                List.of(conditionNode), List.of(conditionNode), List.of(), _ -> shared);
+        }
+        var graph = draw.init();
+
+        graph.refresh(configNode);
+        assertThat(released).hasValue(0);
+
+        graph.refresh(configNode);
+        assertThat(released).hasValue(1);
+
+        graph.release();
+        assertThat(released).hasValue(1);
+    }
+
+    @Test
     void replaceNodeTest() throws Exception {
         var graph = ReferenceGraph.graph();
         var draw = graph.draw.copy();

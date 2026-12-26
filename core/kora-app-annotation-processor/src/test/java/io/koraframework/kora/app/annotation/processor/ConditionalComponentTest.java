@@ -548,4 +548,198 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
         graph.release();
         Assertions.assertThat(EVENTS).containsExactly("create", "init", "release");
     }
+
+    @Test
+    public void testSharedComponentIsNotReleasedWhenConditionOfItsAliasFails() throws Exception {
+        EVENTS.clear();
+        FLAG = true;
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default Integer config() { return io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FLAG ? 1 : 0; }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default GraphCondition flag(Integer config) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition(); }
+
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle shared() {
+                    return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle();
+                }
+
+                @Tag(String.class)
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle alias(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle shared) {
+                    return shared;
+                }
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default String feature(@Tag(String.class) io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle alias) { return "feature"; }
+
+                @Root
+                default StringBuilder consumer(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle shared) { return new StringBuilder(); }
+            }
+            """);
+        var graph = draw.init();
+        var configNode = draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().get();
+
+        FLAG = false;
+        graph.refresh(configNode);
+        Assertions.assertThat(EVENTS).containsExactly("create", "init", "init");
+
+        graph.release();
+        Assertions.assertThat(EVENTS).containsExactly("create", "init", "init", "release");
+    }
+
+    @Test
+    public void testWrappedValueIsNotReleasedWhenConditionOfComponentReturningItFails() throws Exception {
+        EVENTS.clear();
+        FLAG = true;
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default Integer config() { return io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FLAG ? 1 : 0; }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default GraphCondition flag(Integer config) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition(); }
+
+                default Wrapped<io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle> wrapper() {
+                    var value = new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle();
+                    return () -> value;
+                }
+
+                @Root
+                default StringBuilder consumer(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle value) { return new StringBuilder(); }
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                @Tag(String.class)
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle alias(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle value) {
+                    return value;
+                }
+            }
+            """);
+        var graph = draw.init();
+        var configNode = draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().get();
+
+        FLAG = false;
+        graph.refresh(configNode);
+
+        Assertions.assertThat(EVENTS).containsExactly("create", "init");
+    }
+
+    @Test
+    public void testObjectOfComponentsWithOppositeConditionsIsReleasedOnce() throws Exception {
+        EVENTS.clear();
+        FLAG = true;
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default Integer config() { return io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FLAG ? 1 : 0; }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default GraphCondition flag(Integer config) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition(); }
+
+                io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle SHARED = new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle();
+
+                @Tag(String.class)
+                default GraphCondition notFlag(Integer config) {
+                    return () -> config == 1 ? new GraphCondition.ConditionResult.Failed("flag") : new GraphCondition.ConditionResult.Matched("flag");
+                }
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle first() { return SHARED; }
+
+                @Root
+                @Tag(String.class)
+                @Conditional(tag = String.class)
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle second() { return SHARED; }
+            }
+            """);
+        var graph = draw.init();
+        var configNode = draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().get();
+
+        FLAG = false;
+        graph.refresh(configNode);
+        Assertions.assertThat(EVENTS).containsExactly("create", "init", "init");
+
+        graph.release();
+        Assertions.assertThat(EVENTS).containsExactly("create", "init", "init", "release");
+    }
+
+    @Test
+    public void testFailedRefreshKeepsComponentWhoseConditionFails() throws Exception {
+        EVENTS.clear();
+        FLAG = true;
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default Integer config() { return io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FLAG ? 1 : 0; }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default GraphCondition flag(Integer config) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition(); }
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle job() {
+                    return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle();
+                }
+
+                @Root
+                default String broken(Integer config) {
+                    if (config == 0) throw new IllegalStateException("broken");
+                    return "ok";
+                }
+            }
+            """);
+        var graph = draw.init();
+        var configNode = draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().get();
+        var jobNode = draw.getNodes().stream().filter(n -> n.type().equals(TestLifecycle.class)).findFirst().get();
+        var job = graph.get(jobNode);
+
+        FLAG = false;
+        Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessage("broken");
+        Assertions.assertThat(graph.get(jobNode)).isSameAs(job);
+        Assertions.assertThat(EVENTS).containsExactly("create", "init");
+
+        graph.release();
+        Assertions.assertThat(EVENTS).containsExactly("create", "init", "release");
+    }
+
+    @Test
+    public void testComponentWhoseConditionFailsIsReleasedBeforeItsDependency() throws Exception {
+        EVENTS.clear();
+        FLAG = true;
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default Integer config() { return io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FLAG ? 1 : 0; }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default GraphCondition flag(Integer config) { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition(); }
+
+                class Pool extends io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle {
+                    public void release() { io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.EVENTS.add("release pool"); }
+                }
+
+                default Pool pool(Integer config) { return new Pool(); }
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FlagCondition.class)
+                default io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle job(ValueOf<Pool> pool) {
+                    return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.TestLifecycle();
+                }
+
+                @Root
+                default StringBuilder consumer(Pool pool) { return new StringBuilder(); }
+            }
+            """);
+        var graph = draw.init();
+        var configNode = draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().get();
+        EVENTS.clear();
+
+        FLAG = false;
+        graph.refresh(configNode);
+
+        Assertions.assertThat(EVENTS).containsExactly("create", "init", "release", "release pool");
+    }
 }

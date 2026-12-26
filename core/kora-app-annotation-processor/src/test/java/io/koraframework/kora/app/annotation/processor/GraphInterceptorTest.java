@@ -277,4 +277,48 @@ public class GraphInterceptorTest extends AbstractKoraAppTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("interceptor failed");
     }
+
+    @Test
+    public void testRefreshWithInterceptorWhoseConditionFailsCreatesNothing() throws Exception {
+        ConditionalComponentTest.EVENTS.clear();
+        ConditionalComponentTest.FLAG = true;
+        var draw = compile("""
+            import io.koraframework.application.graph.GraphInterceptor;
+            import %1$s;
+
+            @KoraApp
+            public interface ExampleApplication {
+                class TestInterceptor implements GraphInterceptor<ConditionalComponentTest.TestLifecycle> {
+                    public ConditionalComponentTest.TestLifecycle afterInit(ConditionalComponentTest.TestLifecycle value) {
+                        return value;
+                    }
+
+                    public ConditionalComponentTest.TestLifecycle beforeRelease(ConditionalComponentTest.TestLifecycle value) {
+                        return value;
+                    }
+                }
+
+                default Integer config() { return ConditionalComponentTest.FLAG ? 1 : 0; }
+
+                @Tag(ConditionalComponentTest.FlagCondition.class)
+                default GraphCondition flag(Integer config) { return new ConditionalComponentTest.FlagCondition(); }
+
+                @Conditional(tag = ConditionalComponentTest.FlagCondition.class)
+                default TestInterceptor interceptor() { return new TestInterceptor(); }
+
+                @Root
+                default ConditionalComponentTest.TestLifecycle component() { return new ConditionalComponentTest.TestLifecycle(); }
+            }
+            """.formatted(ConditionalComponentTest.class.getCanonicalName()));
+        var graph = draw.init();
+        var configNode = draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().get();
+
+        ConditionalComponentTest.FLAG = false;
+        assertThatThrownBy(() -> graph.refresh(configNode))
+            .hasMessage("Graph node value was not initialized because condition failed: flag");
+        assertThat(ConditionalComponentTest.EVENTS).containsExactly("create", "init");
+
+        graph.release();
+        assertThat(ConditionalComponentTest.EVENTS).containsExactly("create", "init", "release");
+    }
 }
