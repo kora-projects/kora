@@ -1,4 +1,4 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
 import io.koraframework.common.telemetry.Observation;
 import io.koraframework.http.client.common.HttpClient;
@@ -6,9 +6,6 @@ import io.koraframework.http.client.common.request.HttpClientRequest;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.common.header.MutableHttpHeaders;
-import io.koraframework.s3.client.kora.S3Client;
-import io.koraframework.s3.client.kora.S3ClientConfig;
-import io.koraframework.s3.client.kora.S3Credentials;
 import io.koraframework.s3.client.kora.exception.*;
 import io.koraframework.s3.client.kora.impl.xml.*;
 import io.koraframework.s3.client.kora.model.request.*;

@@ -1,4 +1,4 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
 import io.koraframework.s3.client.kora.impl.xml.CompleteMultipartUploadRequest;
 import io.koraframework.s3.client.kora.model.response.ListBucketResult;

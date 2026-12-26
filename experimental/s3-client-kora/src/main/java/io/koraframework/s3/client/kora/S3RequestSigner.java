@@ -1,11 +1,10 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
-import io.koraframework.s3.client.kora.S3Credentials;
+import io.koraframework.s3.client.kora.util.UriEncodingUtils;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
@@ -94,7 +93,7 @@ public final class S3RequestSigner implements S3Credentials {
         }
 
 
-        var canonicalQueryStr = getCanonicalizedQueryString(queryParameters);
+        var canonicalQueryStr = UriEncodingUtils.getCanonicalizedQueryString(queryParameters);
         // CanonicalRequest =
         //   HTTPRequestMethod + '\n' +
         //   CanonicalURI + '\n' +
@@ -123,35 +122,6 @@ public final class S3RequestSigner implements S3Credentials {
         var authorization = "AWS4-HMAC-SHA256 Credential=" + accessKey + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
 
         return new SignRequestResult(amzDate, authorization, signature);
-    }
-
-    public static String getCanonicalizedQueryString(SortedMap<String, String> parameters) {
-        if (parameters == null || parameters.isEmpty()) {
-            return "";
-        }
-
-        var builder = new StringBuilder();
-        for (var it = parameters.entrySet().iterator(); it.hasNext(); ) {
-            var pair = it.next();
-            builder.append(pair.getKey());
-            builder.append("=");
-            builder.append(pair.getValue());
-            if (it.hasNext()) {
-                builder.append("&");
-            }
-        }
-        return builder.toString();
-    }
-
-    /**
-     * Encodes a URI component as required by AWS Signature Version 4: every byte except unreserved characters
-     * {@code A-Za-z0-9-_.~} is percent-encoded, space becomes {@code %20}.
-     */
-    public static String uriEncode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8)
-            .replace("+", "%20")
-            .replace("*", "%2A")
-            .replace("%7E", "~");
     }
 
     public String awsSign(String region, String signerDate, String stringToSign) {

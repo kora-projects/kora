@@ -1,4 +1,4 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
 import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.body.HttpBodyInput;

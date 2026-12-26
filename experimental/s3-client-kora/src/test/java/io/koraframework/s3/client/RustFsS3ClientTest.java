@@ -1,10 +1,10 @@
 package io.koraframework.s3.client;
 
 import io.koraframework.s3.client.kora.S3Credentials;
+import io.koraframework.s3.client.kora.S3RequestSigner;
 import io.koraframework.s3.client.kora.exception.S3ClientDeleteException;
 import io.koraframework.s3.client.kora.exception.S3ClientErrorException;
 import io.koraframework.s3.client.kora.exception.S3ClientResponseException;
-import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import io.koraframework.s3.client.kora.impl.xml.DeleteObjectsResult;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;

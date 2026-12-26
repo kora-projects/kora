@@ -1,6 +1,5 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
-import io.koraframework.s3.client.kora.S3Client;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;

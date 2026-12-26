@@ -1,8 +1,7 @@
 package io.koraframework.s3.client.kora.model.request;
 
-import io.koraframework.s3.client.kora.impl.S3RequestSigner;
-
 import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.util.UriEncodingUtils;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
@@ -79,13 +78,13 @@ public class ListObjectsArgs implements Cloneable {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("continuation-token=").append(S3RequestSigner.uriEncode(this.continuationToken));
+            sb.append("continuation-token=").append(UriEncodingUtils.uriEncode(this.continuationToken));
         }
         if (this.delimiter != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("delimiter=").append(S3RequestSigner.uriEncode(this.delimiter));
+            sb.append("delimiter=").append(UriEncodingUtils.uriEncode(this.delimiter));
         }
         if (this.fetchOwner != null) {
             if (!sb.isEmpty()) {
@@ -103,13 +102,13 @@ public class ListObjectsArgs implements Cloneable {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("prefix=").append(S3RequestSigner.uriEncode(this.prefix));
+            sb.append("prefix=").append(UriEncodingUtils.uriEncode(this.prefix));
         }
         if (this.startAfter != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("start-after=").append(S3RequestSigner.uriEncode(this.startAfter));
+            sb.append("start-after=").append(UriEncodingUtils.uriEncode(this.startAfter));
         }
         return sb;
     }
@@ -117,10 +116,10 @@ public class ListObjectsArgs implements Cloneable {
     public SortedMap<String, String> toQueryMap() {
         var map = new TreeMap<String, String>();
         if (this.continuationToken != null) {
-            map.put("continuation-token", S3RequestSigner.uriEncode(this.continuationToken));
+            map.put("continuation-token", UriEncodingUtils.uriEncode(this.continuationToken));
         }
         if (this.delimiter != null) {
-            map.put("delimiter", S3RequestSigner.uriEncode(this.delimiter));
+            map.put("delimiter", UriEncodingUtils.uriEncode(this.delimiter));
         }
         if (this.fetchOwner != null) {
             map.put("fetch-owner", this.fetchOwner);
@@ -129,10 +128,10 @@ public class ListObjectsArgs implements Cloneable {
             map.put("max-keys", this.maxKeys.toString());
         }
         if (this.prefix != null) {
-            map.put("prefix", S3RequestSigner.uriEncode(this.prefix));
+            map.put("prefix", UriEncodingUtils.uriEncode(this.prefix));
         }
         if (this.startAfter != null) {
-            map.put("start-after", S3RequestSigner.uriEncode(this.startAfter));
+            map.put("start-after", UriEncodingUtils.uriEncode(this.startAfter));
         }
         return map;
     }

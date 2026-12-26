@@ -1,8 +1,8 @@
 package io.koraframework.s3.client.kora.model.request;
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
-import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import io.koraframework.s3.client.kora.model.Range;
+import io.koraframework.s3.client.kora.util.UriEncodingUtils;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
@@ -222,7 +222,7 @@ public class GetObjectArgs {
     }
 
     public StringBuilder toQueryString() {
-        return new StringBuilder(S3RequestSigner.getCanonicalizedQueryString(this.toQueryMap()));
+        return new StringBuilder(UriEncodingUtils.getCanonicalizedQueryString(this.toQueryMap()));
     }
 
     public SortedMap<String, String> toQueryMap() {
@@ -231,25 +231,25 @@ public class GetObjectArgs {
             map.put("partNumber", this.partNumber.toString());
         }
         if (this.responseCacheControl != null) {
-            map.put("response-cache-control", S3RequestSigner.uriEncode(this.responseCacheControl));
+            map.put("response-cache-control", UriEncodingUtils.uriEncode(this.responseCacheControl));
         }
         if (this.responseContentDisposition != null) {
-            map.put("response-content-disposition", S3RequestSigner.uriEncode(this.responseContentDisposition));
+            map.put("response-content-disposition", UriEncodingUtils.uriEncode(this.responseContentDisposition));
         }
         if (this.responseContentEncoding != null) {
-            map.put("response-content-encoding", S3RequestSigner.uriEncode(this.responseContentEncoding));
+            map.put("response-content-encoding", UriEncodingUtils.uriEncode(this.responseContentEncoding));
         }
         if (this.responseContentLanguage != null) {
-            map.put("response-content-language", S3RequestSigner.uriEncode(this.responseContentLanguage));
+            map.put("response-content-language", UriEncodingUtils.uriEncode(this.responseContentLanguage));
         }
         if (this.responseContentType != null) {
-            map.put("response-content-type", S3RequestSigner.uriEncode(this.responseContentType));
+            map.put("response-content-type", UriEncodingUtils.uriEncode(this.responseContentType));
         }
         if (this.responseExpires != null) {
-            map.put("response-expires", S3RequestSigner.uriEncode(this.responseExpires));
+            map.put("response-expires", UriEncodingUtils.uriEncode(this.responseExpires));
         }
         if (this.versionId != null) {
-            map.put("versionId", S3RequestSigner.uriEncode(this.versionId));
+            map.put("versionId", UriEncodingUtils.uriEncode(this.versionId));
         }
         return map;
     }

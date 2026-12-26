@@ -1,7 +1,6 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
 import io.koraframework.http.common.body.HttpBodyOutput;
-import io.koraframework.s3.client.kora.S3Client;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;

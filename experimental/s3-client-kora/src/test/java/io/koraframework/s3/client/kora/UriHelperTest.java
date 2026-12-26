@@ -1,6 +1,5 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
-import io.koraframework.s3.client.kora.S3ClientConfig;
 import io.koraframework.s3.client.kora.telemetry.S3ClientTelemetryConfig;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;

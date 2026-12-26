@@ -1,6 +1,6 @@
-package io.koraframework.s3.client.kora.impl;
+package io.koraframework.s3.client.kora;
 
-import io.koraframework.s3.client.kora.S3ClientConfig;
+import io.koraframework.s3.client.kora.util.UriEncodingUtils;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
@@ -58,6 +58,6 @@ final class UriHelper {
         if (str == null) {
             return "";
         }
-        return S3RequestSigner.uriEncode(str);
+        return UriEncodingUtils.uriEncode(str);
     }
 }
