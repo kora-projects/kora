@@ -22,6 +22,9 @@ import java.util.Map;
 /**
  * Asynchronous appender enriching every event with the Kora MDC and the current span before queueing it.
  * <p>
+ * Structured arguments are rendered on the logging thread as well, so an object changed after the logging call is
+ * written as it was at the time of the call.
+ * <p>
  * Its defaults favour the application over the log: a bounded queue of {@value #DEFAULT_QUEUE_SIZE} events that never
  * blocks a logging thread when full, and a shutdown that waits at most a second for the queue to be flushed, so a stalled output can not hold the process from exiting. Each setting is
  * read from a system property or an environment variable, see {@link KoraLogbackProperties}, and a value set in a
@@ -51,6 +54,18 @@ public final class KoraAsyncAppender extends AsyncAppenderBase<ILoggingEvent> {
 
     /** Lets Logback derive the threshold from the queue size, a fifth of it. */
     private static final int DEFAULT_DISCARDING_THRESHOLD = -1;
+
+    /** Accepts everything a generator can write, as it only reads arguments rendered by {@link #render}. */
+    private static final JsonFactory REPLAY_FACTORY = JsonFactory.builder()
+        .streamReadConstraints(StreamReadConstraints.builder()
+            .maxNumberLength(Integer.MAX_VALUE)
+            .maxNameLength(Integer.MAX_VALUE)
+            .maxStringLength(Integer.MAX_VALUE)
+            .maxNestingDepth(Integer.MAX_VALUE)
+            .maxDocumentLength(-1)
+            .maxTokenCount(-1)
+            .build())
+        .build();
 
     // the context is not known yet while constructing, so problems are kept until start can report them
     private final List<String> settingWarnings = new ArrayList<>();
@@ -84,6 +99,9 @@ public final class KoraAsyncAppender extends AsyncAppenderBase<ILoggingEvent> {
 
     @Override
     protected void append(ILoggingEvent eventObject) {
+        if (this.isQueueBelowDiscardingThreshold() && this.isDiscardable(eventObject)) {
+            return;
+        }
         var koraLoggingEvent = new KoraLoggingEvent(
             eventObject.getThreadName(),
             eventObject.getLoggerName(),
@@ -106,9 +124,6 @@ public final class KoraAsyncAppender extends AsyncAppenderBase<ILoggingEvent> {
         );
         super.append(koraLoggingEvent);
     }
-
-    // Structured arguments are lazy writers over the logged objects, which the logging thread is free to change once
-    // the event is queued, so they are rendered here and only replayed on the worker thread
 
     private static @Nullable List<Marker> renderMarkers(@Nullable List<Marker> markers) {
         if (markers == null) {
@@ -149,28 +164,18 @@ public final class KoraAsyncAppender extends AsyncAppenderBase<ILoggingEvent> {
         return result;
     }
 
-    // reads only JSON a writer has just written, so it accepts everything the generator can write
-    private static final JsonFactory REPLAY_FACTORY = JsonFactory.builder()
-        .streamReadConstraints(StreamReadConstraints.builder()
-            .maxNumberLength(Integer.MAX_VALUE)
-            .maxNameLength(Integer.MAX_VALUE)
-            .maxStringLength(Integer.MAX_VALUE)
-            .maxNestingDepth(Integer.MAX_VALUE)
-            .maxDocumentLength(-1)
-            .maxTokenCount(-1)
-            .build())
-        .build();
-
+    /**
+     * Renders the argument now and returns a writer that replays it token by token, so an encoder that merges
+     * {@code data} objects or masks fields still sees every name and value. A failing writer is returned as is and left
+     * to the encoder, which reports the failure in the record.
+     */
     private static StructuredArgumentWriter render(StructuredArgumentWriter writer) {
         String json;
         try {
             json = writer.writeToString();
         } catch (RuntimeException e) {
-            // left for the encoder, which reports a failing writer in the record instead of losing the whole event
             return writer;
         }
-        // replayed token by token through the generator's own write methods rather than written raw or copied, so an
-        // encoder wrapping it still sees every name and value: it can merge several data objects into one and mask fields
         return gen -> {
             try (var parser = REPLAY_FACTORY.createParser(ObjectReadContext.empty(), json)) {
                 for (var token = parser.nextToken(); token != null; token = parser.nextToken()) {
@@ -181,7 +186,6 @@ public final class KoraAsyncAppender extends AsyncAppenderBase<ILoggingEvent> {
                         case END_ARRAY -> gen.writeEndArray();
                         case PROPERTY_NAME -> gen.writeName(parser.currentName());
                         case VALUE_STRING -> gen.writeString(parser.getString());
-                        // as the writer wrote them, without a round trip through double
                         case VALUE_NUMBER_INT, VALUE_NUMBER_FLOAT -> gen.writeNumber(parser.getString());
                         case VALUE_TRUE -> gen.writeBoolean(true);
                         case VALUE_FALSE -> gen.writeBoolean(false);

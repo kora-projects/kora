@@ -165,7 +165,6 @@ class JsonRecordEncoderTest {
 
     @Test
     void shouldWriteLargeArgumentsRenderedByAsyncAppenderAsSynchronousEncoderDoes() {
-        // close to the nesting the generator allows to write into a record
         var depth = 450;
         var writers = List.<StructuredArgumentWriter>of(
             gen -> gen.writeNumber(new BigInteger("9".repeat(1500))),
@@ -210,7 +209,6 @@ class JsonRecordEncoderTest {
         logger.setAdditive(false);
         logger.addAppender(appender);
         log.accept(logger);
-        // flushes the queue
         appender.stop();
         return list.list.getFirst();
     }

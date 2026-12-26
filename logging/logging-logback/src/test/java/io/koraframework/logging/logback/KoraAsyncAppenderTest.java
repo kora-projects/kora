@@ -125,7 +125,6 @@ class KoraAsyncAppenderTest {
         context.setMDCAdapter(new LogbackMDCAdapter());
         var release = new CountDownLatch(1);
         var rendered = new CopyOnWriteArrayList<String>();
-        // renders on the worker thread, as an encoder does, once the logging thread has moved on
         var downstream = new AppenderBase<ILoggingEvent>() {
             @Override
             protected void append(ILoggingEvent event) {
@@ -169,10 +168,8 @@ class KoraAsyncAppenderTest {
             .addArgument(StructuredArgument.arg("argument", writer))
             .addKeyValue("pair", writer)
             .log("message {}");
-        // the logged method goes on and changes what it logged
         items.clear();
         release.countDown();
-        // flushes the queue
         appender.stop();
 
         assertThat(rendered).containsExactly(
@@ -180,6 +177,32 @@ class KoraAsyncAppenderTest {
             "argument={\"items\":\"[a, b]\"}",
             "pair={\"items\":\"[a, b]\"}"
         );
+    }
+
+    @Test
+    void shouldNotRenderStructuredArgumentsOfDiscardedEvents() {
+        var context = new LoggerContext();
+        context.setMDCAdapter(new LogbackMDCAdapter());
+        var list = new ListAppender<ILoggingEvent>();
+        list.setContext(context);
+        list.start();
+        var appender = new KoraAsyncAppender();
+        appender.setQueueSize(4);
+        appender.setDiscardingThreshold(5);
+        appender.setContext(context);
+        appender.addAppender(list);
+        appender.start();
+        var logger = context.getLogger("test");
+        logger.setLevel(Level.INFO);
+        logger.setAdditive(false);
+        logger.addAppender(appender);
+        var rendered = new ArrayList<String>();
+
+        logger.info(StructuredArgument.marker("data", gen -> rendered.add("info")), "message");
+        logger.warn(StructuredArgument.marker("data", gen -> rendered.add("warn")), "message");
+        appender.stop();
+
+        assertThat(rendered).containsExactly("warn");
     }
 
     private static void logEveryLevel(KoraAsyncAppender appender, ListAppender<ILoggingEvent> list) {
