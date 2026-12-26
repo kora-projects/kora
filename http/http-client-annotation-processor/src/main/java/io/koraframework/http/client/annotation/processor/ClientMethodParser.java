@@ -9,7 +9,6 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
-import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -103,21 +102,14 @@ final class ClientMethodParser {
             return List.of();
         }
         return annotations.stream()
-            .map(a -> this.parseMapperData(element, a))
+            .map(this::parseMapperData)
             .toList();
     }
 
-    private ResponseCodeMapperData parseMapperData(ExecutableElement method, AnnotationMirror annotation) {
+    private ResponseCodeMapperData parseMapperData(AnnotationMirror annotation) {
         var code = Objects.requireNonNull(AnnotationUtils.<Integer>parseAnnotationValueWithoutDefault(annotation, "code"));
         var type = AnnotationUtils.<TypeMirror>parseAnnotationValueWithoutDefault(annotation, "type");
         var mapper = AnnotationUtils.<DeclaredType>parseAnnotationValueWithoutDefault(annotation, "mapper");
-        if (mapper == null && type == null) {
-            var returnType = method.getReturnType();
-            if (returnType.getKind() == TypeKind.VOID) {
-                returnType = elements.getTypeElement("java.lang.Void").asType();
-            }
-            return new ResponseCodeMapperData(code, null, null);
-        }
         return new ResponseCodeMapperData(code, type, mapper);
     }
 }

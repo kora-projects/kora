@@ -39,18 +39,7 @@ record ResponseCodeMapperData(int code, @Nullable TypeMirror type, @Nullable Dec
 
     TypeName futureResponseMapperType(TypeMirror returnType) {
         if (this.mapper() != null) {
-            var mapperElement = (TypeElement) this.mapper().asElement();
-            if (mapperElement.getTypeParameters().isEmpty()) {
-                return TypeName.get(this.mapper());
-            } else {
-                if (this.type() != null) {
-                    var publisherParam = TypeName.get(this.type());
-                    return ParameterizedTypeName.get(ClassName.get(mapperElement), publisherParam);
-                } else {
-                    var publisherParam = TypeName.get(returnType);
-                    return ParameterizedTypeName.get(ClassName.get(mapperElement), publisherParam);
-                }
-            }
+            return this.responseMapperType(returnType);
         }
         if (this.type() != null) {
             var publisherParam = TypeName.get(this.type());

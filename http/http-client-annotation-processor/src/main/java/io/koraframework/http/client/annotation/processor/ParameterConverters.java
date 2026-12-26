@@ -45,32 +45,28 @@ final class ParameterConverters {
                     }
                 }
                 if (parameter instanceof Parameter.HeaderParameter headerParameter) {
-                    var type = method.parameterType(headerParameter.parameter());
-                    if (CommonUtils.isCollection(type)) {
-                        type = ((DeclaredType) type).getTypeArguments().get(0);
-                    } else if (CommonUtils.isMap(type)) {
-                        type = ((DeclaredType) type).getTypeArguments().get(1);
-                    }
-
-                    if (requiresConverter(type) && !ClassName.get(method.parameterType(headerParameter.parameter())).equals(httpHeaders)) {
-                        result.put(converterName(method, headerParameter.parameter()), converterTypeName(type));
-                    }
+                    addConverter(result, method, headerParameter.parameter(), httpHeaders);
                 }
                 if (parameter instanceof Parameter.CookieParameter cookieParameter) {
-                    var type = method.parameterType(cookieParameter.parameter());
-                    if (CommonUtils.isCollection(type)) {
-                        type = ((DeclaredType) type).getTypeArguments().get(0);
-                    } else if (CommonUtils.isMap(type)) {
-                        type = ((DeclaredType) type).getTypeArguments().get(1);
-                    }
-
-                    if (requiresConverter(type) && !ClassName.get(method.parameterType(cookieParameter.parameter())).equals(httpCookie)) {
-                        result.put(converterName(method, cookieParameter.parameter()), converterTypeName(type));
-                    }
+                    addConverter(result, method, cookieParameter.parameter(), httpCookie);
                 }
             }
         }
         return result;
+    }
+
+    private static void addConverter(Map<String, ParameterizedTypeName> result, MethodData method, VariableElement parameter, ClassName typeWithoutConverter) {
+        var parameterType = method.parameterType(parameter);
+        var type = parameterType;
+        if (CommonUtils.isCollection(type)) {
+            type = ((DeclaredType) type).getTypeArguments().get(0);
+        } else if (CommonUtils.isMap(type)) {
+            type = ((DeclaredType) type).getTypeArguments().get(1);
+        }
+
+        if (requiresConverter(type) && !ClassName.get(parameterType).equals(typeWithoutConverter)) {
+            result.put(converterName(method, parameter), converterTypeName(type));
+        }
     }
 
     static boolean requiresConverter(TypeMirror type) {

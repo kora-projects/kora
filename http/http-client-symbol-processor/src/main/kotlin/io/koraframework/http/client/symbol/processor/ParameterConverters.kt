@@ -3,6 +3,7 @@ package io.koraframework.http.client.symbol.processor
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSValueParameter
+import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
@@ -40,35 +41,26 @@ internal class ParameterConverters(private val resolver: Resolver) {
                         }
                     }
 
-                    is Parameter.HeaderParameter -> {
-                        var parameterType = parameter.parameter.type.resolveUnaliased()
-                        if (parameterType.isCollection()) {
-                            parameterType = parameterType.arguments[0].type?.resolveUnaliased() ?: continue
-                        } else if (parameterType.isMap()) {
-                            parameterType = parameterType.arguments[1].type?.resolveUnaliased() ?: continue
-                        }
+                    is Parameter.HeaderParameter -> addConverter(result, method, parameter.parameter, httpHeaders)
 
-                        if (requiresConverter(parameterType) && !parameterType.isClass(httpHeaders)) {
-                            result.put(converterName(method, parameter.parameter), converterTypeName(parameterType))
-                        }
-                    }
-
-                    is Parameter.CookieParameter -> {
-                        var parameterType = parameter.parameter.type.resolveUnaliased()
-                        if (parameterType.isCollection()) {
-                            parameterType = parameterType.arguments[0].type?.resolveUnaliased() ?: continue
-                        } else if (parameterType.isMap()) {
-                            parameterType = parameterType.arguments[1].type?.resolveUnaliased() ?: continue
-                        }
-
-                        if (requiresConverter(parameterType) && !parameterType.isClass(httpCookie)) {
-                            result.put(converterName(method, parameter.parameter), converterTypeName(parameterType))
-                        }
-                    }
+                    is Parameter.CookieParameter -> addConverter(result, method, parameter.parameter, httpCookie)
                 }
             }
         }
         return result
+    }
+
+    private fun addConverter(result: MutableMap<String, ParameterizedTypeName>, method: MethodData, parameter: KSValueParameter, typeWithoutConverter: ClassName) {
+        var type = parameter.type.resolveUnaliased()
+        if (type.isCollection()) {
+            type = type.arguments[0].type?.resolveUnaliased() ?: return
+        } else if (type.isMap()) {
+            type = type.arguments[1].type?.resolveUnaliased() ?: return
+        }
+
+        if (requiresConverter(type) && !type.isClass(typeWithoutConverter)) {
+            result.put(converterName(method, parameter), converterTypeName(type))
+        }
     }
 
     fun requiresConverter(type: KSType): Boolean {

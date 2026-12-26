@@ -8,7 +8,6 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 
-import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -29,7 +28,7 @@ public class ControllerModuleGenerator {
     private final Elements elements;
     private final RequestHandlerGenerator requestHandlerGenerator;
 
-    public ControllerModuleGenerator(Types types, Elements elements, RoundEnvironment roundEnv, RequestHandlerGenerator requestHandlerGenerator) {
+    public ControllerModuleGenerator(Types types, Elements elements, RequestHandlerGenerator requestHandlerGenerator) {
         this.types = types;
         this.elements = elements;
         this.requestHandlerGenerator = requestHandlerGenerator;
