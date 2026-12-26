@@ -645,7 +645,8 @@ class GraphBuilder {
             // a promised proxy can only stand in for a single component, so a cycle going through
             // All<T>/TypeRef<T>/Graph can not be broken this way and has to be reported as is
             if (!dependencyClaim.claimType.isProxyable()) {
-                throw cycleException(frame, prevFrame, dependencyClaim, "Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.")
+                throw cycleException(frame, prevFrame, dependencyClaim, "Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.",
+                    "Use All<ValueOf<T>> or All<PromiseOf<T>> instead of All<T> to get the components lazily.")
             }
             val proxyDependencyClaim = DependencyClaim(
                 dependencyClaim.type, CommonClassNames.promisedProxy.canonicalName, dependencyClaim.claimType, dependencyClaim.source

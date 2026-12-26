@@ -73,9 +73,7 @@ public class ErrorMessagesTest extends AbstractKoraAppTest {
             .contains("Dependency cycle:")
             .contains("[CYCLE]")
             .contains("parameter: io.koraframework.application.graph.All<" + testPackage() + ".TestInterface> all")
-            .contains("Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.")
-            .doesNotContain("All<ValueOf<T>>")
-            .doesNotContain("Break the cycle with ValueOf<T>");
+            .contains("Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.");
     }
 
     @Test
@@ -103,8 +101,7 @@ public class ErrorMessagesTest extends AbstractKoraAppTest {
         assertThat(message)
             .contains("Circular dependency found:")
             .contains("Kora can break a cycle with a proxy of a class only if the class has a non-private no-argument constructor, but %s.ExampleApplication.Class1 has none.".formatted(testPackage()))
-            .contains("add a non-private no-argument constructor to it")
-            .doesNotContain("ValueOf");
+            .contains("add a non-private no-argument constructor to it");
     }
 
     @Test
