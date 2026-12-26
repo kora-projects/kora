@@ -4,6 +4,7 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
@@ -145,7 +146,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         for (parameter in parameters) {
             if (parameter is QueryParameter.BatchParameter) {
                 if (returnType != resolver.builtIns.unitType) {
-                    throw ProcessingErrorException("@Batch method must return Unit", method)
+                    throw ProcessingErrorException(batchReturnTypeError(method, returnType), method)
                 }
                 return null
             }
@@ -208,4 +209,15 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         constructorBuilder.addStatement("this._cassandraSession = _cassandraSession")
     }
 
+    private fun batchReturnTypeError(method: KSFunctionDeclaration, returnType: KSType): String {
+        val owner = method.parentDeclaration?.qualifiedName?.asString() ?: method.parentDeclaration?.simpleName?.asString() ?: "<unknown>"
+        return """
+            Invalid Cassandra `@Batch` repository method return type: `$returnType`.
+
+            Method `$owner#${method.simpleName.asString()}` has a batch parameter, but Cassandra batch execution does not map result rows.
+            Supported return type: `Unit`.
+
+            Fix: remove the return type or change it to `Unit`.
+        """.trimIndent()
+    }
 }

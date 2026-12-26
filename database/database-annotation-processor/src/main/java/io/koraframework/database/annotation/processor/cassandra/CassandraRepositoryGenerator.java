@@ -21,6 +21,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.Comparator;
@@ -190,7 +191,7 @@ public class CassandraRepositoryGenerator implements RepositoryGenerator {
                     ? CommonUtils.isVoid(Visitors.visitDeclaredType(returnType, dt -> dt.getTypeArguments().get(0)))
                     : returnType.getKind() == TypeKind.VOID;
                 if (!isVoid) {
-                    throw new ProcessingErrorException("@Batch method must return void, CompletionStage<Void> or CompletableFuture<Void>", method);
+                    throw new ProcessingErrorException(batchReturnTypeError(method, returnType), method);
                 }
                 return Optional.empty();
             }
@@ -249,5 +250,16 @@ public class CassandraRepositoryGenerator implements RepositoryGenerator {
             constructorBuilder.addParameter(CassandraTypes.CONNECTION_FACTORY, "_cassandraSession");
         }
         constructorBuilder.addStatement("this._cassandraSession = _cassandraSession");
+    }
+
+    private static String batchReturnTypeError(ExecutableElement method, TypeMirror returnType) {
+        return """
+            Invalid Cassandra `@Batch` repository method return type: `%s`.
+
+            Method `%s#%s` has a batch parameter, but Cassandra batch execution does not map result rows.
+            Supported return types: `void`, `CompletionStage<Void>`, or `CompletableFuture<Void>`.
+
+            Fix: change the return type to one of the supported batch result types.
+            """.formatted(returnType, method.getEnclosingElement().getSimpleName(), method.getSimpleName());
     }
 }
