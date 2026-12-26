@@ -108,10 +108,12 @@ final class KafkaPublisherTransactionalGenerator {
                 .returns(ParameterizedTypeName.get(KafkaClassNames.transaction, WildcardTypeName.subtypeOf(publisherType)))
                 .addStatement("return this.delegate.begin()")
                 .build()
-            )
-            .build();
+            );
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            b.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
-        JavaFile.builder(packageName, b)
+        JavaFile.builder(packageName, b.build())
             .build()
             .writeTo(this.processingEnv.getFiler());
     }

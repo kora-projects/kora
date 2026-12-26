@@ -3,6 +3,7 @@ package io.koraframework.s3.client.kora.annotation.processor.gen;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.s3.client.kora.annotation.processor.S3ClassNames;
@@ -35,6 +36,9 @@ public class ClientGenerator {
             .addAnnotation(AnnotationUtils.generated(S3ClientAnnotationProcessor.class))
             .addField(S3ClassNames.CLIENT, "client", Modifier.PRIVATE, Modifier.FINAL)
             .addField(configType, "config", Modifier.PRIVATE, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(processingEnv.getElementUtils(), s3client)) {
+            b.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC)
             .addParameter(String.class, "configPath")
