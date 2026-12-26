@@ -1,5 +1,6 @@
 package io.koraframework.resilient.circuitbreaker;
 
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -192,10 +193,10 @@ final class RingBufferKoraCircuitBreaker extends AbstractRecordingKoraCircuitBre
     @Override
     public String toString() {
         if (!config.enabled()) {
-            return "RingBufferKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + State.CLOSED + '}';
+            return "RingBufferKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + CircuitBreakerState.CLOSED + '}';
         }
         final long value = state.get();
-        final State current = getState(value);
+        final CircuitBreakerState current = getState(value);
         final StringBuilder sb = new StringBuilder("RingBufferKoraCircuitBreaker{name='")
             .append(name).append("', state=").append(current);
         switch (current) {

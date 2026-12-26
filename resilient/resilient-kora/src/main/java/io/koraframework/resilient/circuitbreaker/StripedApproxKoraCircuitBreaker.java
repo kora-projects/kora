@@ -1,5 +1,6 @@
 package io.koraframework.resilient.circuitbreaker;
 
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -166,10 +167,10 @@ final class StripedApproxKoraCircuitBreaker extends AbstractRecordingKoraCircuit
     @Override
     public String toString() {
         if (!config.enabled()) {
-            return "StripedApproxKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + State.CLOSED + '}';
+            return "StripedApproxKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + CircuitBreakerState.CLOSED + '}';
         }
         final long value = state.get();
-        final State current = getState(value);
+        final CircuitBreakerState current = getState(value);
         final StringBuilder sb = new StringBuilder("StripedApproxKoraCircuitBreaker{name='")
             .append(name).append("', state=").append(current);
         switch (current) {

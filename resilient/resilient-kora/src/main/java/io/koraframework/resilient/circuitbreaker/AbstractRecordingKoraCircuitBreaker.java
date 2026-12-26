@@ -1,5 +1,6 @@
 package io.koraframework.resilient.circuitbreaker;
 
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation.CallResult;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
@@ -29,9 +30,9 @@ abstract class AbstractRecordingKoraCircuitBreaker extends AbstractKoraCircuitBr
                 return;
             }
 
-            if (getState(state.get()) == State.CLOSED) {
+            if (getState(state.get()) == CircuitBreakerState.CLOSED) {
                 recordSuccess();
-                observation.recordCallResult(State.CLOSED, CallResult.SUCCESS);
+                observation.recordCallResult(CircuitBreakerState.CLOSED, CallResult.SUCCESS);
                 return;
             }
 
@@ -51,20 +52,20 @@ abstract class AbstractRecordingKoraCircuitBreaker extends AbstractKoraCircuitBr
 
             if (!failurePredicate.isCircuitBreakerFailure(throwable)) {
                 releaseIgnoredError();
-                if (getState(state.get()) == State.CLOSED) {
+                if (getState(state.get()) == CircuitBreakerState.CLOSED) {
                     recordIgnored();
                 }
                 observation.recordCallResult(getState(state.get()), CallResult.IGNORED_FAILURE);
                 return;
             }
 
-            if (getState(state.get()) == State.CLOSED) {
+            if (getState(state.get()) == CircuitBreakerState.CLOSED) {
                 if (recordFailureAndCheckThreshold()) {
                     openFromClosed(observation, throwable);
                 } else {
                     observation.observeError(throwable);
                 }
-                observation.recordCallResult(State.CLOSED, CallResult.FAILURE);
+                observation.recordCallResult(CircuitBreakerState.CLOSED, CallResult.FAILURE);
                 return;
             }
 
@@ -76,9 +77,9 @@ abstract class AbstractRecordingKoraCircuitBreaker extends AbstractKoraCircuitBr
 
     private void openFromClosed(CircuitBreakerObservation observation, Throwable throwable) {
         final long currentStateLong = state.get();
-        if (getState(currentStateLong) == State.CLOSED && state.compareAndSet(currentStateLong, currentElapsedNanos())) {
+        if (getState(currentStateLong) == CircuitBreakerState.CLOSED && state.compareAndSet(currentStateLong, currentElapsedNanos())) {
             clearWindow();
-            onStateChange(State.CLOSED, State.OPEN, throwable, observation);
+            onStateChange(CircuitBreakerState.CLOSED, CircuitBreakerState.OPEN, throwable, observation);
         } else {
             observation.observeError(throwable);
         }

@@ -1,40 +1,40 @@
-package io.koraframework.resilient.retry.telemetry;
+package io.koraframework.resilient.circuitbreaker;
 
-import io.koraframework.resilient.retry.RetryConfig;
+import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetryConfig;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.Map;
 
-public final class RetryOperationTelemetryConfig implements RetryTelemetryConfig {
+public final class CircuitBreakerOperationTelemetryConfig implements CircuitBreakerTelemetryConfig {
 
-    private final RetryLoggingConfig logging;
-    private final RetryMetricsConfig metrics;
-    private final RetryTracingConfig tracing;
+    private final CircuitBreakerLoggingConfig logging;
+    private final CircuitBreakerMetricsConfig metrics;
+    private final CircuitBreakerTracingConfig tracing;
 
-    public RetryOperationTelemetryConfig(RetryTelemetryConfig global, RetryConfig.@Nullable TelemetryConfig operation) {
+    public CircuitBreakerOperationTelemetryConfig(CircuitBreakerTelemetryConfig global, CircuitBreakerConfig.@Nullable TelemetryConfig operation) {
         this.logging = new OperationLoggingConfig(global.logging(), operation == null ? null : operation.logging());
         this.metrics = new OperationMetricsConfig(global.metrics(), operation == null ? null : operation.metrics());
         this.tracing = new OperationTracingConfig(global.tracing(), operation == null ? null : operation.tracing());
     }
 
     @Override
-    public RetryLoggingConfig logging() {
+    public CircuitBreakerLoggingConfig logging() {
         return this.logging;
     }
 
     @Override
-    public RetryMetricsConfig metrics() {
+    public CircuitBreakerMetricsConfig metrics() {
         return this.metrics;
     }
 
     @Override
-    public RetryTracingConfig tracing() {
+    public CircuitBreakerTracingConfig tracing() {
         return this.tracing;
     }
 
     private record OperationLoggingConfig(io.koraframework.telemetry.common.TelemetryConfig.LoggingConfig global,
-                                          RetryConfig.TelemetryConfig.@Nullable LoggingConfig operation) implements RetryLoggingConfig {
+                                          CircuitBreakerConfig.TelemetryConfig.@Nullable LoggingConfig operation) implements CircuitBreakerLoggingConfig {
         @Override
         public boolean enabled() {
             if (this.operation != null && this.operation.enabled() != null) {
@@ -45,7 +45,7 @@ public final class RetryOperationTelemetryConfig implements RetryTelemetryConfig
     }
 
     private record OperationMetricsConfig(io.koraframework.telemetry.common.TelemetryConfig.MetricsConfig global,
-                                          RetryConfig.TelemetryConfig.@Nullable MetricsConfig operation) implements RetryMetricsConfig {
+                                          CircuitBreakerConfig.TelemetryConfig.@Nullable MetricsConfig operation) implements CircuitBreakerMetricsConfig {
         @Override
         public boolean enabled() {
             if (this.operation != null && this.operation.enabled() != null) {
@@ -72,7 +72,7 @@ public final class RetryOperationTelemetryConfig implements RetryTelemetryConfig
     }
 
     private record OperationTracingConfig(io.koraframework.telemetry.common.TelemetryConfig.TracingConfig global,
-                                          RetryConfig.TelemetryConfig.@Nullable TracingConfig operation) implements RetryTracingConfig {
+                                          CircuitBreakerConfig.TelemetryConfig.@Nullable TracingConfig operation) implements CircuitBreakerTracingConfig {
         @Override
         public boolean enabled() {
             if (this.operation != null && this.operation.enabled() != null) {

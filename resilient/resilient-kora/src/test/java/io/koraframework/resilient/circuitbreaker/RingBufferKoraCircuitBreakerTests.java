@@ -1,6 +1,7 @@
 package io.koraframework.resilient.circuitbreaker;
 
 import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.impl.NoopCircuitBreakerTelemetry;
 import io.koraframework.resilient.common.ThrowableCallable;
 import org.awaitility.Awaitility;
@@ -64,7 +65,7 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
     void switchFromClosedToOpen() {
         var circuitBreaker = ringBuffer(config(10, 8, 30, 3));
 
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         for (int i = 0; i < 7; i++) {
             assertTrue(circuitBreaker.tryAcquire());
             circuitBreaker.releaseOnSuccess();
@@ -73,13 +74,13 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
 
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -88,13 +89,13 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
 
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
 
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -104,11 +105,11 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         open(circuitBreaker);
 
         awaitily().until(circuitBreaker::tryAcquire);
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -118,14 +119,14 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         open(circuitBreaker);
 
         awaitily().until(circuitBreaker::tryAcquire);
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker.tryAcquire());
         assertFalse(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
 
         assertTrue(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -145,17 +146,17 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         open(circuitBreaker);
 
         awaitily().dontCatchUncaughtExceptions().untilAsserted(() -> assertDoesNotThrow(circuitBreaker::acquire));
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("OPS")));
         awaitily().dontCatchUncaughtExceptions().untilAsserted(() -> assertDoesNotThrow(circuitBreaker::acquire));
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("OPS")));
 
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         awaitily().dontCatchUncaughtExceptions().untilAsserted(() -> assertDoesNotThrow(circuitBreaker::acquire));
         circuitBreaker.releaseOnError(new IllegalStateException());
 
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
         assertFalse(circuitBreaker.tryAcquire());
     }
 
@@ -179,17 +180,17 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(failSupplier));
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(failSupplier));
         assertThrows(CallNotPermittedException.class, () -> circuitBreaker.accept(failSupplier));
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(successCallable);
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(failSupplier));
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(successCallable);
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         awaitily().until(successCallable);
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -204,11 +205,11 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new NullPointerException());
         assertTrue(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -224,13 +225,13 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
 
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
         assertFalse(circuitBreaker.tryAcquire());
 
         ticker.addAndGet(WAIT_IN_OPEN.toNanos());
 
         assertTrue(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -240,11 +241,11 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(() -> {
             throw new IllegalStateException();
         }));
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -296,7 +297,7 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
 
         assertTrue(failures.isEmpty(), () -> failures.toString());
         var snapshot = circuitBreaker.snapshot();
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertEquals(windowSize, snapshot.total());
         assertEquals(0, snapshot.failures());
     }
@@ -312,30 +313,30 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
             ticker::get
         );
 
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         ticker.addAndGet(WAIT_IN_OPEN.toNanos());
         assertTrue(circuitBreaker.tryAcquire()); // open switched to half open
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // two ignored (predicate-rejected) exceptions must not corrupt the packed half-open state
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("ignored 1")));
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("ignored 2")));
 
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -348,18 +349,18 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
             NoopCircuitBreakerTelemetry.INSTANCE,
             ticker::get
         );
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         ticker.addAndGet(WAIT_IN_OPEN.toNanos());
         assertTrue(circuitBreaker.tryAcquire()); // open switched to half open, acquired=1
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // success is recorded and acquired stays 1, then the first ignored error releases the slot (acquired=0, success=1)
         circuitBreaker.releaseOnSuccess();
@@ -368,22 +369,22 @@ class RingBufferKoraCircuitBreakerTests extends Assertions {
         // acquired is already 0: a second ignored error must not borrow from the success counter
         // (without the guard it would turn success=1/acquired=0 into success=0/acquired=0xFFFF and block half-open calls)
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("ignored 2")));
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // success counter is preserved, so one more successful call closes the breaker (permitted calls = 2)
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     private static void open(RingBufferKoraCircuitBreaker circuitBreaker) {
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     private static RingBufferKoraCircuitBreaker ringBuffer(CircuitBreakerConfig config) {

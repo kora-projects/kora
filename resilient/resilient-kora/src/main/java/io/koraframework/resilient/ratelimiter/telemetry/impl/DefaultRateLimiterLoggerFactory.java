@@ -1,6 +1,5 @@
 package io.koraframework.resilient.ratelimiter.telemetry.impl;
 
-import io.koraframework.resilient.ratelimiter.RateLimiter;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,7 +9,7 @@ public class DefaultRateLimiterLoggerFactory {
     public static final DefaultRateLimiterLoggerFactory INSTANCE = new DefaultRateLimiterLoggerFactory();
 
     public DefaultRateLimiterLogger create(DefaultRateLimiterTelemetry.TelemetryContext context) {
-        var logger = LoggerFactory.getLogger(RateLimiter.class.getCanonicalName() + "." + context.name());
+        var logger = LoggerFactory.getLogger("io.koraframework.resilient.ratelimiter.RateLimiter." + context.name());
         return new DefaultRateLimiterLogger(logger, context);
     }
 

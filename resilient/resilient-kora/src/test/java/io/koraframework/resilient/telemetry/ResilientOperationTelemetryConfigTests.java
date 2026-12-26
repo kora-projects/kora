@@ -1,16 +1,16 @@
 package io.koraframework.resilient.telemetry;
 
 import io.koraframework.resilient.circuitbreaker.CircuitBreakerConfig;
-import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerOperationTelemetryConfig;
+import io.koraframework.resilient.circuitbreaker.CircuitBreakerOperationTelemetryConfig;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetryConfig;
 import io.koraframework.resilient.ratelimiter.RateLimiterConfig;
-import io.koraframework.resilient.ratelimiter.telemetry.RateLimiterOperationTelemetryConfig;
+import io.koraframework.resilient.ratelimiter.RateLimiterOperationTelemetryConfig;
 import io.koraframework.resilient.ratelimiter.telemetry.RateLimiterTelemetryConfig;
 import io.koraframework.resilient.retry.RetryConfig;
-import io.koraframework.resilient.retry.telemetry.RetryOperationTelemetryConfig;
+import io.koraframework.resilient.retry.RetryOperationTelemetryConfig;
 import io.koraframework.resilient.retry.telemetry.RetryTelemetryConfig;
 import io.koraframework.resilient.timeout.TimeoutConfig;
-import io.koraframework.resilient.timeout.telemetry.TimeoutOperationTelemetryConfig;
+import io.koraframework.resilient.timeout.TimeoutOperationTelemetryConfig;
 import io.koraframework.resilient.timeout.telemetry.TimeoutTelemetryConfig;
 import io.koraframework.telemetry.common.TelemetryConfig;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,7 @@
 package io.koraframework.resilient.circuitbreaker;
 
 import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation.CallAcquireStatus;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation.CallResult;
@@ -41,9 +42,9 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
         this.startedNanos = currentTimeNanos.getAsLong();
     }
 
-    final State getState() {
+    final CircuitBreakerState getState() {
         if (!config.enabled()) {
-            return State.CLOSED;
+            return CircuitBreakerState.CLOSED;
         } else {
             return getState(state.get());
         }
@@ -71,13 +72,13 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
         if (!config.enabled()) {
             var observation = this.telemetry.observe();
             try {
-                observation.recordCallAcquire(State.CLOSED, CallAcquireStatus.DISABLED);
+                observation.recordCallAcquire(CircuitBreakerState.CLOSED, CallAcquireStatus.DISABLED);
                 var result = callable.call();
-                observation.recordCallResult(State.CLOSED, CallResult.SUCCESS);
+                observation.recordCallResult(CircuitBreakerState.CLOSED, CallResult.SUCCESS);
                 return result;
             } catch (Throwable e) {
                 observation.observeError(e);
-                observation.recordCallResult(State.CLOSED, CallResult.FAILURE);
+                observation.recordCallResult(CircuitBreakerState.CLOSED, CallResult.FAILURE);
                 throw e;
             } finally {
                 observation.end();
@@ -124,18 +125,18 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
 
     private boolean tryAcquire(CircuitBreakerObservation observation) {
         if (!config.enabled()) {
-            observation.recordCallAcquire(State.CLOSED, CallAcquireStatus.DISABLED);
+            observation.recordCallAcquire(CircuitBreakerState.CLOSED, CallAcquireStatus.DISABLED);
             return true;
         }
 
         final long stateLong = state.get();
-        final State state = getState(stateLong);
-        if (state == State.CLOSED) {
+        final CircuitBreakerState state = getState(stateLong);
+        if (state == CircuitBreakerState.CLOSED) {
             observation.recordCallAcquire(state, CallAcquireStatus.PERMITTED);
             return true;
         }
 
-        if (state == State.HALF_OPEN) {
+        if (state == CircuitBreakerState.HALF_OPEN) {
             final int acquired = countHalfOpenAcquired(stateLong);
             if (acquired < config.permittedCallsInHalfOpenState()) {
                 final boolean isAcquired = this.state.compareAndSet(stateLong, stateLong + 1);
@@ -157,8 +158,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
         if (beenInOpenState >= waitDurationInOpenStateInNanos) {
             if (this.state.compareAndSet(stateLong, HALF_OPEN_STATE + 1)) {
                 clearWindow();
-                onStateChange(State.OPEN, State.HALF_OPEN, null, observation);
-                observation.recordCallAcquire(State.HALF_OPEN, CallAcquireStatus.PERMITTED);
+                onStateChange(CircuitBreakerState.OPEN, CircuitBreakerState.HALF_OPEN, null, observation);
+                observation.recordCallAcquire(CircuitBreakerState.HALF_OPEN, CallAcquireStatus.PERMITTED);
                 return true;
             } else {
                 // prob concurrently switched to half open and have to reacquire
@@ -171,8 +172,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
     }
 
     final void transitionOnSuccess(CircuitBreakerObservation observation) {
-        State prevState;
-        State newState;
+        CircuitBreakerState prevState;
+        CircuitBreakerState newState;
         while (true) {
             final long currentStateLong = state.get();
             final long newStateLong = calculateStateOnSuccess(currentStateLong);
@@ -191,8 +192,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
     }
 
     final void transitionOnFailure(CircuitBreakerObservation observation, Throwable throwable) {
-        State prevState;
-        State newState;
+        CircuitBreakerState prevState;
+        CircuitBreakerState newState;
         while (true) {
             final long currentStateLong = state.get();
             final long newStateLong = calculateStateOnFailure(currentStateLong);
@@ -213,8 +214,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
     }
 
     long calculateStateOnSuccess(long currentState) {
-        final State state = getState(currentState);
-        if (state == State.HALF_OPEN) {
+        final CircuitBreakerState state = getState(currentState);
+        if (state == CircuitBreakerState.HALF_OPEN) {
             final int success = countHalfOpenSuccess(currentState) + 1;
             final int permitted = config.permittedCallsInHalfOpenState();
             if (success >= permitted) {
@@ -228,8 +229,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
     }
 
     long calculateStateOnFailure(long currentState) {
-        final State state = getState(currentState);
-        if (state == State.HALF_OPEN) {
+        final CircuitBreakerState state = getState(currentState);
+        if (state == CircuitBreakerState.HALF_OPEN) {
             return currentElapsedNanos();
         } else {
             return currentState;
@@ -239,8 +240,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
     final void releaseIgnoredError() {
         while (true) {
             final long currentStateLong = state.get();
-            final State currentState = getState(currentStateLong);
-            if (currentState != State.HALF_OPEN) {
+            final CircuitBreakerState currentState = getState(currentStateLong);
+            if (currentState != CircuitBreakerState.HALF_OPEN) {
                 return;
             }
             if (countHalfOpenAcquired(currentStateLong) == 0) {
@@ -259,8 +260,8 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
         return Math.max(0, currentTimeNanos.getAsLong() - startedNanos);
     }
 
-    static void onStateChange(State prevState,
-                              State newState,
+    static void onStateChange(CircuitBreakerState prevState,
+                              CircuitBreakerState newState,
                               @Nullable Throwable throwable,
                               CircuitBreakerObservation observation) {
         if (throwable != null) {
@@ -278,11 +279,11 @@ abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
         }
     }
 
-    static State getState(long value) {
+    static CircuitBreakerState getState(long value) {
         return switch ((int) (value >> 62 & 0x03)) {
-            case 0 -> State.OPEN;
-            case 1 -> State.HALF_OPEN;
-            default -> State.CLOSED;
+            case 0 -> CircuitBreakerState.OPEN;
+            case 1 -> CircuitBreakerState.HALF_OPEN;
+            default -> CircuitBreakerState.CLOSED;
         };
     }
 

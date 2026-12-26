@@ -1,6 +1,5 @@
 package io.koraframework.resilient.retry.telemetry.impl;
 
-import io.koraframework.resilient.retry.Retry;
 import io.koraframework.resilient.retry.telemetry.RetryObservation.StopReason;
 import io.koraframework.resilient.telemetry.ResilientLogUtils;
 import org.jspecify.annotations.Nullable;
@@ -12,7 +11,7 @@ public class DefaultRetryLoggerFactory {
     public static final DefaultRetryLoggerFactory INSTANCE = new DefaultRetryLoggerFactory();
 
     public DefaultRetryLogger create(DefaultRetryTelemetry.TelemetryContext context) {
-        var logger = LoggerFactory.getLogger(Retry.class.getCanonicalName() + "." + context.name());
+        var logger = LoggerFactory.getLogger("io.koraframework.resilient.retry.Retry." + context.name());
         return new DefaultRetryLogger(logger, context);
     }
 

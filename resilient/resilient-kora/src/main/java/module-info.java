@@ -12,6 +12,7 @@ module kora.resilent.kora {
     exports io.koraframework.resilient.circuitbreaker;
     exports io.koraframework.resilient.circuitbreaker.annotation;
     exports io.koraframework.resilient.circuitbreaker.exception;
+    exports io.koraframework.resilient.circuitbreaker.model;
     exports io.koraframework.resilient.circuitbreaker.telemetry;
     exports io.koraframework.resilient.circuitbreaker.telemetry.impl;
     exports io.koraframework.resilient.fallback;

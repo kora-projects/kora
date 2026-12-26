@@ -1,5 +1,6 @@
 package io.koraframework.resilient.circuitbreaker;
 
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -272,10 +273,10 @@ final class TimeBasedKoraCircuitBreaker extends AbstractRecordingKoraCircuitBrea
     @Override
     public String toString() {
         if (!config.enabled()) {
-            return "TimeBasedKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + State.CLOSED + '}';
+            return "TimeBasedKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + CircuitBreakerState.CLOSED + '}';
         }
         final long value = state.get();
-        final State current = getState(value);
+        final CircuitBreakerState current = getState(value);
         final StringBuilder sb = new StringBuilder("TimeBasedKoraCircuitBreaker{name='")
             .append(name).append("', state=").append(current);
         switch (current) {

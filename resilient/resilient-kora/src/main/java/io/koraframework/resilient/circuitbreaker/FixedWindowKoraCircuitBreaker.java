@@ -1,5 +1,6 @@
 package io.koraframework.resilient.circuitbreaker;
 
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation.CallResult;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 
@@ -74,7 +75,7 @@ final class FixedWindowKoraCircuitBreaker extends AbstractKoraCircuitBreaker {
 
     @Override
     long calculateStateOnSuccess(long currentState) {
-        if (getState(currentState) != State.CLOSED) {
+        if (getState(currentState) != CircuitBreakerState.CLOSED) {
             return super.calculateStateOnSuccess(currentState);
         }
 
@@ -109,7 +110,7 @@ final class FixedWindowKoraCircuitBreaker extends AbstractKoraCircuitBreaker {
 
     @Override
     long calculateStateOnFailure(long currentState) {
-        if (getState(currentState) != State.CLOSED) {
+        if (getState(currentState) != CircuitBreakerState.CLOSED) {
             return super.calculateStateOnFailure(currentState);
         }
 
@@ -134,10 +135,10 @@ final class FixedWindowKoraCircuitBreaker extends AbstractKoraCircuitBreaker {
     @Override
     public String toString() {
         if (!config.enabled()) {
-            return "FixedWindowKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + State.CLOSED + '}';
+            return "FixedWindowKoraCircuitBreaker{name='" + name + "', enabled=false, state=" + CircuitBreakerState.CLOSED + '}';
         }
         final long value = state.get();
-        final State current = getState(value);
+        final CircuitBreakerState current = getState(value);
         final StringBuilder sb = new StringBuilder("FixedWindowKoraCircuitBreaker{name='")
             .append(name).append("', state=").append(current);
         switch (current) {

@@ -246,7 +246,7 @@ class ResilientSymbolProcessor(
                 ClassName("io.koraframework.resilient.circuitbreaker", "CircuitBreakerPredicate"),
                 ClassName("io.koraframework.resilient.circuitbreaker.telemetry", "CircuitBreakerTelemetryFactory"),
                 ClassName("io.koraframework.resilient.circuitbreaker.telemetry", "CircuitBreakerTelemetryConfig"),
-                ClassName("io.koraframework.resilient.circuitbreaker.telemetry", "CircuitBreakerOperationTelemetryConfig"),
+                ClassName("io.koraframework.resilient.circuitbreaker", "CircuitBreakerOperationTelemetryConfig"),
                 "circuitBreaker"
             ),
             Spec(
@@ -257,7 +257,7 @@ class ResilientSymbolProcessor(
                 ClassName("io.koraframework.resilient.retry", "RetryPredicate"),
                 ClassName("io.koraframework.resilient.retry.telemetry", "RetryTelemetryFactory"),
                 ClassName("io.koraframework.resilient.retry.telemetry", "RetryTelemetryConfig"),
-                ClassName("io.koraframework.resilient.retry.telemetry", "RetryOperationTelemetryConfig"),
+                ClassName("io.koraframework.resilient.retry", "RetryOperationTelemetryConfig"),
                 "retry"
             ),
             Spec(
@@ -268,7 +268,7 @@ class ResilientSymbolProcessor(
                 null,
                 ClassName("io.koraframework.resilient.timeout.telemetry", "TimeoutTelemetryFactory"),
                 ClassName("io.koraframework.resilient.timeout.telemetry", "TimeoutTelemetryConfig"),
-                ClassName("io.koraframework.resilient.timeout.telemetry", "TimeoutOperationTelemetryConfig"),
+                ClassName("io.koraframework.resilient.timeout", "TimeoutOperationTelemetryConfig"),
                 "timeout"
             ),
             Spec(
@@ -279,7 +279,7 @@ class ResilientSymbolProcessor(
                 null,
                 ClassName("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryFactory"),
                 ClassName("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryConfig"),
-                ClassName("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterOperationTelemetryConfig"),
+                ClassName("io.koraframework.resilient.ratelimiter", "RateLimiterOperationTelemetryConfig"),
                 "rateLimiter"
             ),
             Spec(
@@ -290,7 +290,7 @@ class ResilientSymbolProcessor(
                 null,
                 ClassName("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryFactory"),
                 ClassName("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryConfig"),
-                ClassName("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterOperationTelemetryConfig"),
+                ClassName("io.koraframework.resilient.ratelimiter", "RateLimiterOperationTelemetryConfig"),
                 "rateLimiter",
                 DISTRIBUTED_RATE_LIMITER_CLIENT
             )

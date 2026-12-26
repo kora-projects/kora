@@ -1,40 +1,40 @@
-package io.koraframework.resilient.timeout.telemetry;
+package io.koraframework.resilient.ratelimiter;
 
-import io.koraframework.resilient.timeout.TimeoutConfig;
+import io.koraframework.resilient.ratelimiter.telemetry.RateLimiterTelemetryConfig;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.Map;
 
-public final class TimeoutOperationTelemetryConfig implements TimeoutTelemetryConfig {
+public final class RateLimiterOperationTelemetryConfig implements RateLimiterTelemetryConfig {
 
-    private final TimeoutLoggingConfig logging;
-    private final TimeoutMetricsConfig metrics;
-    private final TimeoutTracingConfig tracing;
+    private final RateLimiterLoggingConfig logging;
+    private final RateLimiterMetricsConfig metrics;
+    private final RateLimiterTracingConfig tracing;
 
-    public TimeoutOperationTelemetryConfig(TimeoutTelemetryConfig global, TimeoutConfig.@Nullable TelemetryConfig operation) {
+    public RateLimiterOperationTelemetryConfig(RateLimiterTelemetryConfig global, RateLimiterConfig.@Nullable TelemetryConfig operation) {
         this.logging = new OperationLoggingConfig(global.logging(), operation == null ? null : operation.logging());
         this.metrics = new OperationMetricsConfig(global.metrics(), operation == null ? null : operation.metrics());
         this.tracing = new OperationTracingConfig(global.tracing(), operation == null ? null : operation.tracing());
     }
 
     @Override
-    public TimeoutLoggingConfig logging() {
+    public RateLimiterLoggingConfig logging() {
         return this.logging;
     }
 
     @Override
-    public TimeoutMetricsConfig metrics() {
+    public RateLimiterMetricsConfig metrics() {
         return this.metrics;
     }
 
     @Override
-    public TimeoutTracingConfig tracing() {
+    public RateLimiterTracingConfig tracing() {
         return this.tracing;
     }
 
     private record OperationLoggingConfig(io.koraframework.telemetry.common.TelemetryConfig.LoggingConfig global,
-                                          TimeoutConfig.TelemetryConfig.@Nullable LoggingConfig operation) implements TimeoutLoggingConfig {
+                                          RateLimiterConfig.TelemetryConfig.@Nullable LoggingConfig operation) implements RateLimiterLoggingConfig {
         @Override
         public boolean enabled() {
             if (this.operation != null && this.operation.enabled() != null) {
@@ -45,7 +45,7 @@ public final class TimeoutOperationTelemetryConfig implements TimeoutTelemetryCo
     }
 
     private record OperationMetricsConfig(io.koraframework.telemetry.common.TelemetryConfig.MetricsConfig global,
-                                          TimeoutConfig.TelemetryConfig.@Nullable MetricsConfig operation) implements TimeoutMetricsConfig {
+                                          RateLimiterConfig.TelemetryConfig.@Nullable MetricsConfig operation) implements RateLimiterMetricsConfig {
         @Override
         public boolean enabled() {
             if (this.operation != null && this.operation.enabled() != null) {
@@ -72,7 +72,7 @@ public final class TimeoutOperationTelemetryConfig implements TimeoutTelemetryCo
     }
 
     private record OperationTracingConfig(io.koraframework.telemetry.common.TelemetryConfig.TracingConfig global,
-                                          TimeoutConfig.TelemetryConfig.@Nullable TracingConfig operation) implements TimeoutTracingConfig {
+                                          RateLimiterConfig.TelemetryConfig.@Nullable TracingConfig operation) implements RateLimiterTracingConfig {
         @Override
         public boolean enabled() {
             if (this.operation != null && this.operation.enabled() != null) {

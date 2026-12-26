@@ -1,6 +1,7 @@
 package io.koraframework.resilient.circuitbreaker;
 
 import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 import io.koraframework.resilient.common.ThrowableCallable;
 import io.koraframework.resilient.common.ThrowableRunnable;
@@ -59,7 +60,7 @@ public class KoraCircuitBreaker implements CircuitBreaker {
         this.delegate.releaseOnError(throwable);
     }
 
-    State getState() {
+    CircuitBreakerState getState() {
         return this.delegate.getState();
     }
 
