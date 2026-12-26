@@ -11,6 +11,17 @@ public final class HandlerWrapper {
 
     private HandlerWrapper() {}
 
+    /**
+     * Rethrows an exception of a listener method as is, including a checked exception that the handler interfaces do not declare.
+     *
+     * @param e exception thrown by the listener method
+     * @return never returns, the type lets the caller write {@code throw HandlerWrapper.rethrow(e)}
+     */
+    @SuppressWarnings("unchecked")
+    public static <E extends Throwable> RuntimeException rethrow(Throwable e) throws E {
+        throw (E) e;
+    }
+
     public static <K, V> BaseKafkaRecordsHandler<K, V> wrapHandlerRecord(boolean shouldCommit, ValueOf<KafkaRecordHandler<K, V>> handler) {
         return new RecordHandler<>(shouldCommit, handler);
     }

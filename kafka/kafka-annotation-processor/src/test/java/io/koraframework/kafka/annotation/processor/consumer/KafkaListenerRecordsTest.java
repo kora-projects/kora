@@ -9,6 +9,8 @@ import io.koraframework.kafka.common.consumer.ConsumerAwareRebalanceListener;
 import io.koraframework.kafka.common.consumer.KafkaListenerConfig;
 import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetryFactory;
 
+import java.sql.SQLException;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class KafkaListenerRecordsTest extends AbstractKafkaListenerAnnotationProcessorTest {
@@ -118,5 +120,20 @@ public class KafkaListenerRecordsTest extends AbstractKafkaListenerAnnotationPro
                 .hasValue("test-value")
             )
         );
+    }
+
+    @Test
+    public void testProcessRecordsThrowsCheckedException() {
+        var handler = compile("""
+            public class KafkaListenerClass {
+                @KafkaListener("test.config.path")
+                public void process(ConsumerRecords<String, String> event) throws java.sql.SQLException {
+                    throw new java.sql.SQLException("test");
+                }
+            }
+            """)
+            .recordsHandler(String.class, String.class);
+
+        handler.handle(record("test", "test-value"), SQLException.class);
     }
 }
