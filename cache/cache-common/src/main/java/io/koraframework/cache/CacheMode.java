@@ -1,4 +1,4 @@
-package io.koraframework.cache.annotation;
+package io.koraframework.cache;
 
 public enum CacheMode {
     SYNC,

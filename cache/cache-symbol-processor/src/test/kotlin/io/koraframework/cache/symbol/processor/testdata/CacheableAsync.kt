@@ -1,8 +1,8 @@
 package io.koraframework.cache.symbol.processor.testdata
 
+import io.koraframework.cache.CacheMode
 import io.koraframework.cache.annotation.CacheInvalidate
 import io.koraframework.cache.annotation.CacheInvalidateAll
-import io.koraframework.cache.annotation.CacheMode
 import io.koraframework.cache.annotation.CachePut
 import io.koraframework.cache.annotation.Cacheable
 import io.koraframework.cache.symbol.processor.testcache.DummyCache21

@@ -21,7 +21,7 @@ import java.util.concurrent.Future
 abstract class AbstractAopCacheAspect : KoraAspect {
 
     private val executor = ClassName("java.util.concurrent", "Executor")
-    private val cacheMode = ClassName("io.koraframework.cache.annotation", "CacheMode")
+    private val cacheMode = ClassName("io.koraframework.cache", "CacheMode")
 
     protected fun getCacheOperation(annotation: ClassName, method: KSFunctionDeclaration, aspectContext: KoraAspect.AspectContext): CacheOperation {
         val unsupportedReturnType = when {

@@ -22,7 +22,7 @@ class AsyncCacheAopTests : AbstractSymbolProcessorTest(), CaffeineCacheModule, R
             import io.koraframework.cache.annotation.Cache;
             import io.koraframework.cache.annotation.CacheInvalidate;
             import io.koraframework.cache.annotation.CacheInvalidateAll;
-            import io.koraframework.cache.annotation.CacheMode;
+            import io.koraframework.cache.CacheMode;
             import io.koraframework.cache.annotation.CachePut;
             import io.koraframework.cache.annotation.Cacheable;
             import io.koraframework.cache.caffeine.CaffeineCache;

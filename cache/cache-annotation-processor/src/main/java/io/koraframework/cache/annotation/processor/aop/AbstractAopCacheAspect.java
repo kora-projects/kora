@@ -20,7 +20,7 @@ import static com.palantir.javapoet.CodeBlock.joining;
 abstract class AbstractAopCacheAspect implements KoraAspect {
 
     private static final ClassName EXECUTOR = ClassName.get(Executor.class);
-    private static final ClassName CACHE_MODE = ClassName.get("io.koraframework.cache.annotation", "CacheMode");
+    private static final ClassName CACHE_MODE = ClassName.get("io.koraframework.cache", "CacheMode");
 
     private final ProcessingEnvironment env;
 
