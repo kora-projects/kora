@@ -80,7 +80,7 @@ public class DeleteObjectArgs {
             headers.add("x-amz-request-payer", this.requestPayer);
         }
         if (this.bypassGovernanceRetention != null) {
-            headers.add("x-amz-bypass-governance-retention", this.requestPayer);
+            headers.add("x-amz-bypass-governance-retention", this.bypassGovernanceRetention);
         }
         if (this.expectedBucketOwner != null) {
             headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
@@ -104,7 +104,7 @@ public class DeleteObjectArgs {
             headers.put("x-amz-request-payer", this.requestPayer);
         }
         if (this.bypassGovernanceRetention != null) {
-            headers.put("x-amz-bypass-governance-retention", this.requestPayer);
+            headers.put("x-amz-bypass-governance-retention", this.bypassGovernanceRetention);
         }
         if (this.expectedBucketOwner != null) {
             headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);

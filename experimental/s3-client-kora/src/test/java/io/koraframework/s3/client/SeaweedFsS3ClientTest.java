@@ -4,6 +4,7 @@ import io.koraframework.s3.client.kora.S3Credentials;
 import io.koraframework.s3.client.kora.exception.S3ClientDeleteException;
 import io.koraframework.s3.client.kora.exception.S3ClientErrorException;
 import io.koraframework.s3.client.kora.impl.xml.DeleteObjectsResult;
+import io.koraframework.s3.client.kora.model.request.DeleteObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -20,9 +21,12 @@ import org.testcontainers.utility.DockerImageName;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 
@@ -92,6 +96,31 @@ class SeaweedFsS3ClientTest extends AbstractS3ClientTest {
     boolean supportsListPartsMarker() {
         // SeaweedFS 4.47 ignores part-number-marker and always returns the first page
         return false;
+    }
+
+    @Test
+    void testDeleteObjectBypassGovernanceRetention() throws Exception {
+        var bucket = UUID.randomUUID().toString();
+        var key = UUID.randomUUID().toString();
+        minioClient.makeBucket(MakeBucketArgs.builder()
+            .bucket(bucket)
+            .objectLock(true)
+            .build());
+        var putArgs = new io.koraframework.s3.client.kora.model.request.PutObjectArgs();
+        putArgs.objectLockMode = "GOVERNANCE";
+        putArgs.objectLockRetainUntilDate = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        s3Client().putObject(credentials, bucket, key, putArgs, new byte[]{1, 2, 3}, 0, 3);
+        var versionId = s3Client().headObject(credentials, bucket, key).versionId();
+
+        assertThatThrownBy(() -> s3Client().deleteObject(credentials, bucket, key, new DeleteObjectArgs().setVersionId(versionId)))
+            .isInstanceOf(S3ClientErrorException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "AccessDenied");
+        assertThat(s3Client().headObjectOptional(credentials, bucket, key)).isNotNull();
+
+        s3Client().deleteObject(credentials, bucket, key, new DeleteObjectArgs()
+            .setVersionId(versionId)
+            .setBypassGovernanceRetention("true"));
+        assertThat(s3Client().headObjectOptional(credentials, bucket, key)).isNull();
     }
 
     @Nested
