@@ -33,7 +33,7 @@ class FieldFactory(builder: TypeSpec.Builder, constructor: FunSpec.Builder, pref
         return fields[FieldKey(mapperType, resultMapperTag)]!!
     }
 
-    internal data class FieldKey(val typeName: TypeName, val tag: String?)
+    internal data class FieldKey(val typeName: TypeName, val tag: String?, val initializer: CodeBlock? = null)
 
     init {
         this.builder = builder
@@ -58,7 +58,7 @@ class FieldFactory(builder: TypeSpec.Builder, constructor: FunSpec.Builder, pref
     }
 
     fun add(typeName: TypeName, initializer: CodeBlock): String {
-        val key = FieldKey(typeName, null)
+        val key = FieldKey(typeName, null, initializer)
         val existed = fields[key]
         if (existed != null) {
             return existed

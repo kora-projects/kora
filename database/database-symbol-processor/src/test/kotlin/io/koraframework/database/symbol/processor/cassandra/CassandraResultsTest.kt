@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor.cassandra
 
+import com.datastax.oss.driver.api.core.cql.Row
 import com.datastax.oss.driver.api.core.cql.Statement
 import io.koraframework.common.annotation.Tag
 import io.koraframework.database.cassandra.mapper.result.CassandraResultSetMapper
@@ -135,6 +136,84 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
             
             """.trimIndent()
         )
+    }
+
+    @Test
+    fun testMethodsWithSameReturnTypeAndDifferentRowMappers() {
+        val repository = compile(
+            listOf<Any>(), """
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("SELECT 1")
+                @Mapping(RowMapper1::class)
+                fun test1(): List<Int>
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper2::class)
+                fun test2(): List<Int>
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper1::class)
+                fun test3(): List<Int>
+            }
+            """.trimIndent(), """
+            class RowMapper1 : CassandraRowMapper<Int> {
+                override fun apply(row: Row): Int = 1
+            }
+            """.trimIndent(), """
+            class RowMapper2 : CassandraRowMapper<Int> {
+                override fun apply(row: Row): Int = 2
+            }
+            """.trimIndent()
+        )
+        whenever(executor.resultSet.iterator()).thenAnswer { mutableListOf(Mockito.mock(Row::class.java)).iterator() }
+
+        assertThat(repository.invoke<Any>("test1")).isEqualTo(listOf(1))
+        assertThat(repository.invoke<Any>("test2")).isEqualTo(listOf(2))
+        assertThat(repository.invoke<Any>("test3")).isEqualTo(listOf(1))
+        assertThat(repository.objectClass.java.declaredFields.filter { it.type == CassandraResultSetMapper::class.java }).hasSize(2)
+    }
+
+    @Test
+    fun testMethodsWithSameReturnTypeWithAndWithoutRowMapper() {
+        val intMapper = Mockito.mock(CassandraResultSetMapper::class.java)
+        val longMapper = Mockito.mock(CassandraResultSetMapper::class.java)
+        whenever(intMapper.apply(ArgumentMatchers.any())).thenReturn(listOf(0))
+        whenever(longMapper.apply(ArgumentMatchers.any())).thenReturn(listOf(0L))
+        val repository = compile(
+            listOf(intMapper, longMapper), """
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("SELECT 1")
+                fun test1(): List<Int>
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper1::class)
+                fun test2(): List<Int>
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper2::class)
+                fun test3(): List<Long>
+
+                @Query("SELECT 4")
+                fun test4(): List<Long>
+            }
+            """.trimIndent(), """
+            class RowMapper1 : CassandraRowMapper<Int> {
+                override fun apply(row: Row): Int = 1
+            }
+            """.trimIndent(), """
+            class RowMapper2 : CassandraRowMapper<Long> {
+                override fun apply(row: Row): Long = 2L
+            }
+            """.trimIndent()
+        )
+        whenever(executor.resultSet.iterator()).thenAnswer { mutableListOf(Mockito.mock(Row::class.java)).iterator() }
+
+        assertThat(repository.invoke<Any>("test1")).isEqualTo(listOf(0))
+        assertThat(repository.invoke<Any>("test2")).isEqualTo(listOf(1))
+        assertThat(repository.invoke<Any>("test3")).isEqualTo(listOf(2L))
+        assertThat(repository.invoke<Any>("test4")).isEqualTo(listOf(0L))
     }
 
     @Test

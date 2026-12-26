@@ -37,7 +37,11 @@ public class FieldFactory {
         return this.fields.get(new FieldKey(mapperTypeName, mappingData.mapperTag()));
     }
 
-    record FieldKey(TypeName typeName, @Nullable String tag) {}
+    record FieldKey(TypeName typeName, @Nullable String tag, @Nullable CodeBlock initializer) {
+        FieldKey(TypeName typeName, @Nullable String tag) {
+            this(typeName, tag, null);
+        }
+    }
 
     public FieldFactory(Types types, Elements elements, TypeSpec.@Nullable Builder builder, MethodSpec.Builder constructor, String prefix) {
         this.types = types;
@@ -69,7 +73,7 @@ public class FieldFactory {
     }
 
     public String add(TypeName typeName, CodeBlock initializer) {
-        var key = new FieldKey(typeName, null);
+        var key = new FieldKey(typeName, null, initializer);
         var existed = this.fields.get(key);
         if (existed != null) {
             return existed;

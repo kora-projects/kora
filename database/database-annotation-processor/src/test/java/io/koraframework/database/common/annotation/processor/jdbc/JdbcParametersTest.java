@@ -384,6 +384,34 @@ public class JdbcParametersTest extends AbstractJdbcRepositoryTest {
     }
 
     @Test
+    public void testParametersWithSameTypeWithAndWithoutMapping() throws SQLException {
+        var mapper = Mockito.mock(JdbcParameterColumnMapper.class);
+        var repository = compileJdbc(List.of(mapper), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Query("INSERT INTO test(value1, value2) VALUES (:value1, :value2)")
+                void test(@Mapping(TestMapper.class) TestRecord value1, TestRecord value2);
+            }
+            """, """
+            public record TestRecord(String value) {}
+            """, """
+            public final class TestMapper implements JdbcParameterColumnMapper<TestRecord> {
+                @Override
+                public void set(PreparedStatement stmt, int index, @Nullable TestRecord value) throws SQLException {
+                    stmt.setString(index, value.value());
+                }
+            }
+            """);
+
+        var value1 = newObject("TestRecord", "a");
+        var value2 = newObject("TestRecord", "b");
+        repository.invoke("test", value1, value2);
+
+        verify(executor.preparedStatement).setString(1, "a");
+        verify(mapper).set(any(), eq(2), eq(value2));
+    }
+
+    @Test
     public void testParameterMappingByTag() throws SQLException {
         var mapper = Mockito.mock(JdbcParameterColumnMapper.class);
         var repository = compileJdbc(List.of(mapper), """
