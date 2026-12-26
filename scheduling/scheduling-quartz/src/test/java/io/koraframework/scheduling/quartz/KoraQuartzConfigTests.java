@@ -1,6 +1,8 @@
 package io.koraframework.scheduling.quartz;
 
 import io.koraframework.config.common.mapper.ConfigValueMapper;
+import io.koraframework.config.common.mapper.PropertiesConfigValueMapper;
+import io.koraframework.config.common.util.ConfigMappingUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import io.koraframework.config.common.Config;
@@ -10,8 +12,10 @@ import io.koraframework.config.common.ConfigValuePath;
 import io.koraframework.config.common.origin.SimpleConfigOrigin;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -53,5 +57,27 @@ class KoraQuartzConfigTests {
         koraQuartzScheduler.init();
 
         assertNotEquals("DefaultQuartzScheduler", koraQuartzScheduler.value().getSchedulerName());
+    }
+
+    @Test
+    void numberAndBooleanPropertiesAreApplied() throws Exception {
+        var config = ConfigMappingUtils.fromMap(Map.of("scheduling", Map.of("quartz", Map.of("properties", Map.of(
+            "org.quartz.scheduler.instanceName", "typed-properties",
+            "org.quartz.threadPool.threadCount", 3,
+            "org.quartz.threadPool.makeThreadsDaemons", true
+        )))));
+        var quartzModule = new QuartzModule() {};
+        var properties = quartzModule.quartzProperties(config, new PropertiesConfigValueMapper());
+        var scheduler = quartzModule.koraQuartzScheduler(new KoraQuartzJobFactory(List.of()), properties, new QuartzConfig() {});
+
+        scheduler.init();
+        try {
+            assertThat(Thread.getAllStackTraces().keySet())
+                .filteredOn(thread -> thread.getName().startsWith("typed-properties_Worker-"))
+                .hasSize(3)
+                .allMatch(Thread::isDaemon);
+        } finally {
+            scheduler.release();
+        }
     }
 }

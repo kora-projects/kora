@@ -50,10 +50,10 @@ public class KoraQuartzScheduler implements Wrapped<Scheduler>, Lifecycle {
         var started = System.nanoTime();
 
         var propertiesToUse = new Properties();
-        // config values may be numbers or booleans, which stringPropertyNames() would skip
-        for (var entry : this.properties.entrySet()) {
-            propertiesToUse.setProperty(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+        for (var property : this.properties.stringPropertyNames()) {
+            propertiesToUse.setProperty(property, this.properties.getProperty(property));
         }
+        this.properties.forEach((property, value) -> propertiesToUse.setProperty(property.toString(), value.toString()));
 
         // TODO real scheduler
         var factory = new StdSchedulerFactory();
