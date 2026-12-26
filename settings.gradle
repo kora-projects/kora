@@ -6,8 +6,8 @@ pluginManagement {
 }
 
 plugins {
-    id 'io.pfaulabs.jakiri' version '0.10.0'
-    id 'io.pfaulabs.kotachi' version '0.13.2'
+    id 'io.pfaulabs.jakiri' version '0.10.1'
+    id 'io.pfaulabs.kotachi' version '0.13.3'
 }
 
 rootProject.name = 'kora'
