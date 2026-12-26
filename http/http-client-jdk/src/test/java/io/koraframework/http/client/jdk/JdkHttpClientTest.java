@@ -1,12 +1,13 @@
 package io.koraframework.http.client.jdk;
 
 import com.sun.net.httpserver.HttpServer;
+import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.http.client.common.HttpClient;
 import io.koraframework.http.client.common.HttpClientConfig;
 import io.koraframework.http.client.common.HttpClientTest;
 import io.koraframework.http.client.common.exception.HttpClientEncoderException;
-import io.koraframework.http.client.common.exception.HttpClientException;
 import io.koraframework.http.client.common.exception.HttpClientTimeoutException;
+import io.koraframework.http.client.common.exception.HttpClientUnknownException;
 import io.koraframework.http.client.common.request.HttpClientRequest;
 import io.koraframework.http.client.common.request.form.MultipartWriterUtils;
 import io.koraframework.http.common.body.HttpBody;
@@ -14,8 +15,14 @@ import io.koraframework.http.common.body.HttpBodyOutput;
 import io.koraframework.http.common.body.JsonHttpBodyOutput;
 import io.koraframework.http.common.form.FormMultipart;
 import io.koraframework.json.common.JsonWriter;
+import io.koraframework.logging.common.MDC;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -23,18 +30,25 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
+import java.net.SocketAddress;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -277,6 +291,15 @@ class JdkHttpClientTest extends HttpClientTest {
 
     @Test
     void streamingBodyIsNotReplayedOnRedirect() throws Exception {
+        var data = "streamed-body".getBytes(StandardCharsets.UTF_8);
+        assertThat(postOneShotWithRedirect(HttpBodyOutput.octetStream(new ByteArrayInputStream(data)))).isEqualTo(data);
+
+        var file = FormMultipart.file("file", "a.bin", HttpBodyOutput.octetStream(new ByteArrayInputStream(data)));
+        var multipart = MultipartWriterUtils.write("b0undary", List.of(new FormMultipart.FormPart.MultipartData("field", "value"), file));
+        assertThat(new String(postOneShotWithRedirect(multipart), StandardCharsets.UTF_8)).contains("value", "streamed-body");
+    }
+
+    private static byte[] postOneShotWithRedirect(HttpBodyOutput body) throws Exception {
         var received = new ConcurrentHashMap<String, byte[]>();
         var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/", exchange -> {
@@ -293,15 +316,12 @@ class JdkHttpClientTest extends HttpClientTest {
         server.start();
         try {
             var client = new JdkHttpClient(java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build());
-            var data = "streamed-body".getBytes(StandardCharsets.UTF_8);
-            var request = HttpClientRequest.post("http://localhost:" + server.getAddress().getPort() + "/redirect")
-                .body(HttpBodyOutput.octetStream(new ByteArrayInputStream(data)))
-                .build();
+            var request = HttpClientRequest.post("http://localhost:" + server.getAddress().getPort() + "/redirect").body(body).build();
 
             assertThatThrownBy(() -> client.execute(request).close())
                 .isInstanceOf(HttpClientEncoderException.class);
-            assertThat(received.get("/redirect")).isEqualTo(data);
             assertThat(received).doesNotContainKey("/target");
+            return received.get("/redirect");
         } finally {
             server.stop(0);
         }
@@ -366,60 +386,205 @@ class JdkHttpClientTest extends HttpClientTest {
         }
     }
 
-    @Test
-    void streamingBodyWriterStopsWhenRequestTimesOut() throws Exception {
-        var writerStopped = new CountDownLatch(1);
-        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
-            Thread.ofVirtual().start(() -> {
-                try (var socket = serverSocket.accept()) {
-                    readHead(socket.getInputStream());
-                    writeResponse(socket.getOutputStream(), "413 Content Too Large", "", "");
-                    writerStopped.await(5, TimeUnit.SECONDS);
-                } catch (IOException | InterruptedException ignored) {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Timeout(30)
+    void streamingBodyIsResentInFullWhenRedirectDidNotReadIt(boolean firstWriteIsInItsSource) throws Exception {
+        var data = randomBytes(256 * 1024);
+        var redirectAfterBytes = firstWriteIsInItsSource ? 1 : Http2RedirectServer.INITIAL_WINDOW;
+        try (var server = new Http2RedirectServer(redirectAfterBytes)) {
+            var source = ByteBuffer.wrap(data);
+            var writes = new AtomicInteger();
+            var running = new AtomicInteger();
+            var overlapped = new AtomicBoolean();
+            var body = HttpBodyOutput.octetStream(os -> {
+                var first = writes.incrementAndGet() == 1;
+                if (running.incrementAndGet() > 1) {
+                    overlapped.set(true);
+                }
+                try {
+                    source.rewind();
+                    var chunk = new byte[16 * 1024];
+                    while (source.hasRemaining()) {
+                        source.get(chunk);
+                        os.write(chunk);
+                        if (first && firstWriteIsInItsSource && source.position() == chunk.length) {
+                            assertThat(server.targetRequested.await(10, TimeUnit.SECONDS)).isTrue();
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                } finally {
+                    running.decrementAndGet();
                 }
             });
-            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient(), Duration.ofMillis(500));
-            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/")
-                .body(HttpBodyOutput.octetStream(os -> {
-                    try {
-                        for (int i = 0; i < 4096; i++) {
-                            os.write(new byte[16 * 1024]);
-                        }
-                    } finally {
-                        writerStopped.countDown();
-                    }
-                }))
-                .build();
+            var client = new JdkHttpClient(java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build());
+            client.execute(HttpClientRequest.get(server.uri("/upgrade")).build()).close();
 
-            assertThatThrownBy(() -> client.execute(request).close())
-                .isInstanceOf(HttpClientTimeoutException.class);
-            assertThat(writerStopped.await(3, TimeUnit.SECONDS)).isTrue();
+            try (var response = client.execute(HttpClientRequest.post(server.uri("/redirect")).body(body).build())) {
+                assertThat(response.code()).isEqualTo(200);
+            }
+
+            assertThat(running).as("writes that outlived the call").hasValue(0);
+            assertThat(writes).hasValue(2);
+            assertThat(overlapped).isFalse();
+            assertThat(server.targetBody.get(10, TimeUnit.SECONDS)).isEqualTo(data);
         }
     }
 
     @Test
-    void interruptedRequestKeepsInterruptStatus() throws Exception {
+    void streamingBodyIsWrittenInContextOfCaller() throws Exception {
+        var scoped = ScopedValue.<String>newInstance();
+        var threadLocal = new ThreadLocal<String>();
+        var contextKey = ContextKey.<String>named("test");
+        var seenByWriter = new CopyOnWriteArrayList<String>();
+        var seenByTransport = new CopyOnWriteArrayList<String>();
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        server.start();
+        try {
+            var proxySelector = new ProxySelector() {
+                @Override
+                public List<Proxy> select(URI uri) {
+                    seenByTransport.add(Context.current().get(contextKey) + " " + MDC.get().values().keySet());
+                    return List.of(Proxy.NO_PROXY);
+                }
+
+                @Override
+                public void connectFailed(URI uri, SocketAddress sa, IOException e) {
+                }
+            };
+            var client = new JdkHttpClient(java.net.http.HttpClient.newBuilder().proxy(proxySelector).build());
+            var mdc = new MDC();
+            mdc.put0("key", "value");
+            threadLocal.set("thread");
+            var context = ScopedValue.where(scoped, "scope")
+                .where(MDC.VALUE, mdc)
+                .where(OpentelemetryContext.VALUE, Context.root().with(contextKey, "trace"));
+            for (int i = 0; i < 2; i++) {
+                context.call(() -> {
+                    var body = HttpBodyOutput.octetStream(os -> {
+                        seenByWriter.add(scoped.orElse("unbound") + " " + threadLocal.get());
+                        os.write(1);
+                    });
+                    client.execute(HttpClientRequest.post("http://localhost:" + server.getAddress().getPort() + "/").body(body).build()).close();
+                    return null;
+                });
+            }
+        } finally {
+            server.stop(0);
+        }
+
+        assertThat(seenByWriter).containsExactly("scope thread", "scope thread");
+        assertThat(seenByTransport).isNotEmpty().containsOnly("trace [key]");
+    }
+
+    @Test
+    @Timeout(30)
+    void streamingBodyWriterStopsWhenRequestTimesOut() throws Exception {
+        var finished = new CountDownLatch(1);
+        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (var socket = serverSocket.accept()) {
+                    readHead(socket.getInputStream());
+                    writeResponse(socket.getOutputStream(), "200 OK", "", "");
+                    finished.await(30, TimeUnit.SECONDS);
+                } catch (IOException | InterruptedException ignored) {
+                }
+            });
+            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient());
+            var uri = "http://127.0.0.1:" + serverSocket.getLocalPort() + "/";
+            client.execute(HttpClientRequest.get(uri).build()).close();
+            var body = new LargeBody();
+            var request = HttpClientRequest.post(uri).body(HttpBodyOutput.octetStream(body)).requestTimeout(Duration.ofMillis(500)).build();
+
+            assertThatThrownBy(() -> client.execute(request).close())
+                .isInstanceOf(HttpClientTimeoutException.class);
+            assertThat(body.usedBy).containsOnly(Thread.currentThread());
+        } finally {
+            finished.countDown();
+        }
+    }
+
+    @Test
+    void streamingBodyWriterStopsWhenCallerIsInterrupted() throws Exception {
         try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient());
-            var request = HttpClientRequest.get("http://127.0.0.1:" + serverSocket.getLocalPort() + "/slow").build();
-            var error = new AtomicReference<Throwable>();
+            var body = new LargeBody();
+            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/").body(HttpBodyOutput.octetStream(body)).build();
+            var error = new CompletableFuture<Throwable>();
             var interrupted = new AtomicBoolean();
             var thread = Thread.ofVirtual().start(() -> {
                 try {
                     client.execute(request).close();
+                    error.complete(null);
                 } catch (Throwable e) {
-                    error.set(e);
+                    interrupted.set(Thread.currentThread().isInterrupted());
+                    error.complete(e);
                 }
-                interrupted.set(Thread.currentThread().isInterrupted());
             });
+            assertThat(body.started.await(10, TimeUnit.SECONDS)).isTrue();
+            thread.interrupt();
+
+            assertThat(error.get(10, TimeUnit.SECONDS)).isInstanceOf(HttpClientUnknownException.class).hasCauseInstanceOf(InterruptedException.class);
+            assertThat(interrupted).isTrue();
+            assertThat(body.usedBy).containsOnly(thread);
+        }
+    }
+
+    private static final class LargeBody extends InputStream {
+        private final CountDownLatch started = new CountDownLatch(1);
+        private final Set<Thread> usedBy = ConcurrentHashMap.newKeySet();
+        private int remaining = 32 * 1024 * 1024;
+
+        @Override
+        public int read() {
+            usedBy.add(Thread.currentThread());
+            started.countDown();
+            return remaining-- > 0 ? 0 : -1;
+        }
+
+        @Override
+        public void close() {
+            usedBy.add(Thread.currentThread());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void interruptedRequestKeepsInterruptStatus(boolean duringSecondAttempt) throws Exception {
+        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            serverSocket.setSoTimeout(10_000);
+            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient());
+            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/slow").build();
+            var error = new CompletableFuture<Throwable>();
+            var interrupted = new AtomicBoolean();
+            var thread = Thread.ofVirtual().start(() -> {
+                try {
+                    client.execute(request).close();
+                    error.complete(null);
+                } catch (Throwable e) {
+                    interrupted.set(Thread.currentThread().isInterrupted());
+                    error.complete(e);
+                }
+            });
+            if (duringSecondAttempt) {
+                try (var socket = serverSocket.accept()) {
+                    readHead(socket.getInputStream());
+                }
+            }
             try (var socket = serverSocket.accept()) {
                 readHead(socket.getInputStream());
                 thread.interrupt();
-                thread.join(5000);
-            }
 
-            assertThat(error.get()).isInstanceOf(HttpClientException.class);
-            assertThat(interrupted).isTrue();
+                assertThat(error.get(10, TimeUnit.SECONDS)).isInstanceOf(HttpClientUnknownException.class);
+                assertThat(interrupted).isTrue();
+            }
         }
     }
 

@@ -1,14 +1,19 @@
 package io.koraframework.http.client.jdk;
 
+import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.http.client.common.*;
 import io.koraframework.http.client.common.exception.*;
 import io.koraframework.http.client.common.request.HttpClientRequest;
 import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.body.HttpBodyOutput;
+import io.koraframework.logging.common.MDC;
+import io.opentelemetry.context.Context;
 import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.ProtocolException;
 import java.net.http.HttpRequest;
@@ -17,8 +22,10 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -72,7 +79,7 @@ public class JdkHttpClient implements HttpClient {
                 httpClientRequest.method(request.method(), bodyPublisher);
             }
             try {
-                var rs = this.httpClient.send(httpClientRequest.build(), HttpResponse.BodyHandlers.ofInputStream());
+                var rs = this.send(httpClientRequest.build(), bodyPublisher);
                 return new JdkHttpClientResponse(rs);
             } catch (ProtocolException | java.net.ConnectException | java.net.http.HttpConnectTimeoutException e) {
                 throw new HttpClientConnectionException(e);
@@ -85,11 +92,11 @@ public class JdkHttpClient implements HttpClient {
                 if (e.getCause() instanceof HttpClientException h) {
                     throw h;
                 }
-                if (bodyPublisher instanceof RequestBodyPublisher r && r.subscription != null) {
+                if (bodyPublisher instanceof RequestBodyPublisher r && r.isSubscribed()) {
                     throw e;
                 }
                 try {
-                    var rs = this.httpClient.send(httpClientRequest.build(), HttpResponse.BodyHandlers.ofInputStream());
+                    var rs = this.send(httpClientRequest.build(), bodyPublisher);
                     return new JdkHttpClientResponse(rs);
                 } catch (ProtocolException | java.net.http.HttpConnectTimeoutException e1) {
                     throw new HttpClientConnectionException(e1);
@@ -101,13 +108,48 @@ public class JdkHttpClient implements HttpClient {
                     }
                     throw new HttpClientUnknownException(ex);
                 }
-            } finally {
-                if (bodyPublisher instanceof RequestBodyPublisher r) {
-                    r.stop();
-                }
             }
         } catch (IOException e) {
             throw new HttpClientUnknownException(e);
+        }
+    }
+
+    private HttpResponse<InputStream> send(HttpRequest request, HttpRequest.BodyPublisher bodyPublisher) throws IOException, InterruptedException {
+        if (bodyPublisher instanceof RequestBodyPublisher streamed) {
+            return this.sendStreamed(request, streamed);
+        }
+        return this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    /**
+     * Sends the request on a virtual thread and writes its body on the calling one: {@link HttpBodyOutput#write} may block until the server reads,
+     * and may use the scoped values, the thread locals or the transaction of the caller.
+     */
+    private HttpResponse<InputStream> sendStreamed(HttpRequest request, RequestBodyPublisher body) throws IOException, InterruptedException {
+        if (Thread.interrupted()) {
+            throw new InterruptedException();
+        }
+        var context = ScopedValue.where(OpentelemetryContext.VALUE, Context.current())
+            .where(MDC.VALUE, MDC.VALUE.isBound() ? MDC.get() : new MDC());
+        var response = new FutureTask<HttpResponse<InputStream>>(() -> context.call(() -> this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream()))) {
+            @Override
+            protected void done() {
+                body.signalChange();
+            }
+        };
+        Thread.ofVirtual().name("http-client-jdk-send").start(response);
+        try {
+            body.writeUntilDone(response);
+            return response.get();
+        } catch (ExecutionException e) {
+            switch (e.getCause()) {
+                case IOException io -> throw io;
+                case RuntimeException runtime -> throw runtime;
+                case Error error -> throw error;
+                default -> throw new IOException(e.getCause());
+            }
+        } finally {
+            response.cancel(true);
         }
     }
 
@@ -138,131 +180,194 @@ public class JdkHttpClient implements HttpClient {
     }
 
     /**
-     * Fails a repeated subscription (e.g. a 307/308 redirect) for a body that can be written only once ({@link HttpBodyOutput#isOneShot()}).
+     * Every {@link HttpBodyOutput#write} runs on the thread that called {@link #writeUntilDone}, so writes never overlap and none outlives the call;
+     * the JDK client only records its demand. A repeated subscription (e.g. a 307/308 redirect) replaces the previous one
+     * and fails for a body that can be written only once ({@link HttpBodyOutput#isOneShot()}).
      */
-    private static class RequestBodyPublisher implements HttpRequest.BodyPublisher {
-        private final HttpBodyOutput httpBodyOutput;
+    private static final class RequestBodyPublisher implements HttpRequest.BodyPublisher {
+        private final HttpBodyOutput body;
+        private final ReentrantLock lock = new ReentrantLock();
+        private final Condition changed = lock.newCondition();
         @Nullable
-        private volatile StreamSubscription subscription;
+        private StreamSubscription current;
 
-        private RequestBodyPublisher(HttpBodyOutput httpBodyOutput) {
-            this.httpBodyOutput = httpBodyOutput;
+        private RequestBodyPublisher(HttpBodyOutput body) {
+            this.body = body;
         }
 
         @Override
         public long contentLength() {
-            return httpBodyOutput.contentLength();
+            return body.contentLength();
         }
 
         @Override
         public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-            var repeated = this.subscription != null;
-            var subscription = new StreamSubscription(httpBodyOutput, subscriber);
-            this.subscription = subscription;
-            if (repeated && httpBodyOutput.isOneShot()) {
-                subscription.cancel();
-                subscriber.onSubscribe(subscription);
-                subscriber.onError(new HttpClientEncoderException(new IllegalStateException("Streaming request body can't be sent twice")));
-                return;
+            var subscription = new StreamSubscription(subscriber);
+            boolean rejected;
+            lock.lock();
+            try {
+                rejected = current != null && body.isOneShot();
+                subscription.cancelled = rejected;
+                current = subscription;
+                changed.signal();
+            } finally {
+                lock.unlock();
             }
             subscriber.onSubscribe(subscription);
+            if (rejected) {
+                subscriber.onError(new HttpClientEncoderException(new IllegalStateException("Streaming request body can't be sent twice")));
+            }
+        }
+
+        private boolean isSubscribed() {
+            lock.lock();
+            try {
+                return current != null;
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private void signalChange() {
+            lock.lock();
+            try {
+                changed.signal();
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private void writeUntilDone(Future<?> response) throws InterruptedException {
+            for (var next = this.awaitRequested(response); next != null; next = this.awaitRequested(response)) {
+                next.write(response);
+            }
+        }
+
+        @Nullable
+        private StreamSubscription awaitRequested(Future<?> response) throws InterruptedException {
+            lock.lock();
+            try {
+                while (!response.isDone()) {
+                    if (current != null && current.isReadyToStart()) {
+                        current.started = true;
+                        return current;
+                    }
+                    changed.await();
+                }
+                return null;
+            } finally {
+                lock.unlock();
+            }
         }
 
         /**
-         * Ends a body writer that is still waiting for demand: the JDK client does not always cancel the subscription of a failed request.
+         * Its mutable state is guarded by the lock of the publisher. Chunks are copied, because writers reuse their buffers.
          */
-        private void stop() {
-            var subscription = this.subscription;
-            if (subscription != null) {
-                subscription.cancel();
+        private final class StreamSubscription implements Flow.Subscription {
+            private final Flow.Subscriber<? super ByteBuffer> subscriber;
+            private long demand = 0;
+            private boolean started = false;
+            private boolean cancelled = false;
+            @Nullable
+            private IllegalArgumentException invalidDemand;
+
+            private StreamSubscription(Flow.Subscriber<? super ByteBuffer> subscriber) {
+                this.subscriber = subscriber;
             }
-        }
-    }
 
-    /**
-     * Runs {@link HttpBodyOutput#write} on its own virtual thread: every chunk is copied, because writers reuse their buffers,
-     * and the writer blocks until the JDK client requests more data.
-     */
-    private static class StreamSubscription implements Flow.Subscription {
-        private final Flow.Subscriber<? super ByteBuffer> subscriber;
-        private final HttpBodyOutput body;
-        private final AtomicBoolean started = new AtomicBoolean(false);
-        private final ReentrantLock lock = new ReentrantLock();
-        private final Condition demandChanged = lock.newCondition();
-        private long demand = 0;
-        private volatile boolean cancelled = false;
-
-        private StreamSubscription(HttpBodyOutput body, Flow.Subscriber<? super ByteBuffer> subscriber) {
-            this.body = body;
-            this.subscriber = subscriber;
-        }
-
-        @Override
-        public void request(long n) {
-            lock.lock();
-            try {
-                if (cancelled) {
-                    return;
+            @Override
+            public void request(long n) {
+                lock.lock();
+                try {
+                    if (n <= 0) {
+                        invalidDemand = new IllegalArgumentException("Requested " + n + " chunks of the request body, expected a positive number");
+                    } else {
+                        demand = demand + n < 0 ? Long.MAX_VALUE : demand + n;
+                    }
+                    changed.signal();
+                } finally {
+                    lock.unlock();
                 }
-                demand = demand + n < 0 ? Long.MAX_VALUE : demand + n;
-                demandChanged.signal();
-            } finally {
-                lock.unlock();
             }
-            if (started.compareAndSet(false, true)) {
-                Thread.ofVirtual().name("kora-jdk-http-client-body-writer").start(this::write);
-            }
-        }
 
-        @Override
-        public void cancel() {
-            lock.lock();
-            try {
-                cancelled = true;
-                demandChanged.signal();
-            } finally {
-                lock.unlock();
+            @Override
+            public void cancel() {
+                lock.lock();
+                try {
+                    cancelled = true;
+                    changed.signal();
+                } finally {
+                    lock.unlock();
+                }
             }
-        }
 
-        private void write() {
-            var out = new OutputStream() {
-                @Override
-                public void write(int b) {
-                    throw new IllegalStateException();
-                }
-
-                @Override
-                public void write(byte[] b, int off, int len) throws IOException {
-                    awaitDemand();
-                    subscriber.onNext(ByteBuffer.wrap(Arrays.copyOfRange(b, off, off + len)));
-                }
-            };
-            try (var stream = new BufferedOutputStream(out); this.body) {
-                body.write(stream);
-            } catch (Throwable e) {
-                if (!cancelled) {
-                    subscriber.onError(new HttpClientEncoderException(e));
-                }
-                return;
+            private boolean isReadyToStart() {
+                return !started && !cancelled && (demand > 0 || invalidDemand != null);
             }
-            if (!cancelled) {
-                subscriber.onComplete();
-            }
-        }
 
-        private void awaitDemand() throws IOException {
-            lock.lock();
-            try {
-                while (demand == 0 && !cancelled) {
-                    demandChanged.awaitUninterruptibly();
+            private boolean isActive(Future<?> response) {
+                return current == this && !cancelled && !response.isDone();
+            }
+
+            private void write(Future<?> response) {
+                Throwable failure = null;
+                try (body) {
+                    var out = new BufferedOutputStream(new OutputStream() {
+                        @Override
+                        public void write(int b) {
+                            throw new IllegalStateException();
+                        }
+
+                        @Override
+                        public void write(byte[] b, int off, int len) throws IOException {
+                            awaitDemand(response);
+                            subscriber.onNext(ByteBuffer.wrap(Arrays.copyOfRange(b, off, off + len)));
+                        }
+                    });
+                    body.write(out);
+                    out.flush();
+                } catch (Throwable e) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        return;
+                    }
+                    failure = new HttpClientEncoderException(e);
                 }
-                if (cancelled) {
-                    throw new IOException("Request body subscription was cancelled");
+                lock.lock();
+                try {
+                    if (!this.isActive(response)) {
+                        return;
+                    }
+                    if (invalidDemand != null) {
+                        failure = invalidDemand;
+                    }
+                } finally {
+                    lock.unlock();
                 }
-                demand--;
-            } finally {
-                lock.unlock();
+                if (failure == null) {
+                    subscriber.onComplete();
+                } else {
+                    subscriber.onError(failure);
+                }
+            }
+
+            private void awaitDemand(Future<?> response) throws IOException {
+                try {
+                    lock.lockInterruptibly();
+                    try {
+                        while (demand == 0 && invalidDemand == null && this.isActive(response)) {
+                            changed.await();
+                        }
+                        if (invalidDemand != null || !this.isActive(response)) {
+                            throw new IOException("The request body is no longer needed");
+                        }
+                        demand--;
+                    } finally {
+                        lock.unlock();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new InterruptedIOException("Interrupted while sending the request body");
+                }
             }
         }
     }
