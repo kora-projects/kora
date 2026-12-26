@@ -29,14 +29,14 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
                 .filter(io.koraframework.openapi.generator.AbstractGenerator::isRangeCode)
                 .sorted(Comparator.comparingInt(r -> rangeCodeLowerBound(r.code)))
                 .toList();
-            if (!ranges.isEmpty()) {
+            if (!ranges.isEmpty() && !usesStreamingOperationMapper(operation)) {
                 var defaultResponse = operation.responses.stream()
                     .filter(r -> r.isDefault)
                     .findFirst()
                     .orElse(null);
                 b.addType(defaultCodeMapper(ctx, className, operation, ranges, defaultResponse));
             }
-            if (usesSuccessfulResponseMapper(ctx, operation)) {
+            if (usesStreamingOperationMapper(operation) || usesSuccessfulResponseMapper(ctx, operation)) {
                 b.addType(operationResponseMapper(ctx, className, operation));
             }
         }
@@ -53,7 +53,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
      */
     private TypeSpec defaultCodeMapper(OperationsMap ctx, ClassName mappers, CodegenOperation operation, List<CodegenResponse> ranges, CodegenResponse defaultResponse) {
         var op = capitalize(operation.operationId);
-        var responseType = ClassName.get(apiPackage, ctx.get("classname") + "Responses", op + "ApiResponse");
+        TypeName responseType = rawResponseEntityType(operation) != null ? rawResponseEntityType(operation) : fullResponseType(ctx, operation);
         var className = mappers.nestedClass(op + "DefaultCodeApiResponseMapper");
         var b = TypeSpec.classBuilder(className)
             .addAnnotation(generated())
@@ -101,7 +101,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
     }
 
     private TypeSpec responseMapper(OperationsMap ctx, ClassName mappers, CodegenOperation operation, CodegenResponse response) {
-        var responseType = ClassName.get(apiPackage, ctx.get("classname") + "Responses", capitalize(operation.operationId) + "ApiResponse");
+        TypeName responseType = hasStreamingBody(response) ? rawResponseEntityType(operation) : fullResponseType(ctx, operation);
         var className = mappers.nestedClass(capitalize(operation.operationId) + response.code + "ApiResponseMapper");
         var b = TypeSpec.classBuilder(className)
             .addAnnotation(generated())
@@ -114,7 +114,11 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
             var mapperType = ParameterizedTypeName.get(Classes.httpClientResponseMapper, asType(response));
             b.addField(mapperType, "delegate", Modifier.PRIVATE, Modifier.FINAL);
             var mapperParam = ParameterSpec.builder(mapperType, "delegate");
-            if (isContentJson(response.getContent()) && requiresJsonMapper(response)) {
+            if (usesOperationObjectMapper(response)) {
+                mapperParam.addAnnotation(AnnotationSpec.builder(Classes.tag)
+                    .addMember("value", "$T.class", responseType)
+                    .build());
+            } else if (isContentJson(response.getContent()) && requiresJsonMapper(response)) {
                 mapperParam.addAnnotation(jsonAnnotation());
             }
             constructor = MethodSpec.constructorBuilder()
@@ -143,9 +147,13 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         }
 
 
-        var responseWithCodeType = operation.responses.size() == 1
-            ? responseType
-            : responseType.nestedClass(capitalize(operation.operationId) + (response.isDefault ? "Default" : response.code) + "ApiResponse");
+        if (constructor != null) {
+            b.addMethod(constructor.build());
+        }
+        if (hasStreamingBody(response)) {
+            return b.addMethod(apply.addStatement("return $T.of(response.code(), response.headers(), content)", Classes.httpResponseEntity).build()).build();
+        }
+        var responseWithCodeType = responseWithCodeType(ctx, operation, response);
         var newArgs = CodeBlock.builder();
         if (hasDynamicStatusCode(response)) {
             newArgs.add("response.code()");
@@ -163,16 +171,13 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
             newArgs.add(header.name);
         }
 
-        if (constructor != null) {
-            b.addMethod(constructor.build());
-        }
-
         return b.addMethod(apply.addStatement("return new $T($L)", responseWithCodeType, newArgs.build()).build()).build();
     }
 
     private TypeSpec operationResponseMapper(OperationsMap ctx, ClassName mappers, CodegenOperation operation) {
         var returnType = clientReturnType(ctx, operation);
-        var className = mappers.nestedClass(capitalize(operation.operationId) + "SuccessfulResponseMapper");
+        var exceptionMode = params.clientResponseMode == SUCCESSFUL;
+        var className = mappers.nestedClass(capitalize(operation.operationId) + (exceptionMode ? "SuccessfulResponseMapper" : "StreamingResponseMapper"));
         var b = TypeSpec.classBuilder(className)
             .addAnnotation(generated())
             .addAnnotation(Classes.defaultComponent)
@@ -218,30 +223,46 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         }
         var defaultResponse = operation.responses.stream().filter(response -> response.isDefault).findFirst();
         if (defaultResponse.isPresent()) {
+            if (operation.responses.stream().noneMatch(io.koraframework.openapi.generator.AbstractGenerator::isSuccessCode)) {
+                // without a declared 2xx, the `default` response is the successful one too
+                apply.beginControlFlow("if (_code >= 200 && _code < 300)")
+                    .addStatement("return this.$N.apply(response)", responseMapperFieldName(operation, defaultResponse.get()))
+                    .endControlFlow();
+            }
             addErrorResponseMapping(ctx, apply, operation, defaultResponse.get());
         } else {
             apply.addStatement("throw $T.fromResponse(response)", Classes.httpClientResponseException);
         }
         apply.endControlFlow();
         apply.endControlFlow();
-        return b.addType(bufferedResponseType())
-            .addMethod(bufferedResponseMethod())
-            .addMethod(responseExceptionMethod())
-            .addMethod(apply.build())
-            .build();
+        if (exceptionMode) {
+            b.addType(bufferedResponseType())
+                .addMethod(bufferedResponseMethod())
+                .addMethod(responseExceptionMethod());
+        }
+        return b.addMethod(apply.build()).build();
     }
 
     private void addResponseMapping(OperationsMap ctx, MethodSpec.Builder apply, CodegenOperation operation, CodegenResponse response, TypeName returnType) {
         if (isSuccessCode(response)) {
-            apply.addStatement("return ($T) this.$N.apply(response)", returnType, responseMapperFieldName(operation, response));
+            if (params.clientResponseMode != SUCCESSFUL) {
+                apply.addStatement("return $T.left(this.$N.apply(response))", Classes.either, responseMapperFieldName(operation, response));
+            } else if (returnType.equals(fullResponseType(ctx, operation)) || hasStreamingBody(response)) {
+                apply.addStatement("return this.$N.apply(response)", responseMapperFieldName(operation, response));
+            } else {
+                apply.addStatement("return ($T) this.$N.apply(response)", returnType, responseMapperFieldName(operation, response));
+            }
         } else {
             addErrorResponseMapping(ctx, apply, operation, response);
         }
     }
 
     private void addErrorResponseMapping(OperationsMap ctx, MethodSpec.Builder apply, CodegenOperation operation, CodegenResponse response) {
+        if (params.clientResponseMode != SUCCESSFUL) {
+            apply.addStatement("return $T.right(this.$N.apply(response))", Classes.either, responseMapperFieldName(operation, response));
+            return;
+        }
         var responseType = fullResponseType(ctx, operation);
-        var responseWithCodeType = responseWithCodeType(ctx, operation, response);
         var exceptionType = ClassName.get(apiPackage, ctx.get("classname").toString(), ClientApiGenerator.responseExceptionSimpleName(ctx, response));
         apply.addStatement("var _bufferedResponse = bufferedResponse(response)")
             .addStatement("$T _response", responseType)
@@ -251,7 +272,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
             .addStatement("throw responseException(response, _bufferedResponse.body(), e)")
             .endControlFlow();
         if (response.dataType != null) {
-            apply.addStatement("throw new $T(response.code(), response.headers(), (($T) _response).content(), _bufferedResponse.body())", exceptionType, responseWithCodeType);
+            apply.addStatement("throw new $T(response.code(), response.headers(), (($T) _response).content(), _bufferedResponse.body())", exceptionType, responseWithCodeType(ctx, operation, response));
         } else {
             apply.addStatement("throw new $T(response.code(), response.headers(), _bufferedResponse.body())", exceptionType);
         }
@@ -318,7 +339,8 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
     }
 
     private boolean usesSuccessfulResponseMapper(OperationsMap ctx, CodegenOperation operation) {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) || !clientReturnType(ctx, operation).equals(fullResponseType(ctx, operation)));
+        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation)
+            || rawResponseEntityType(operation) == null && !clientReturnType(ctx, operation).equals(fullResponseType(ctx, operation)));
     }
 
     private boolean hasErrorResponses(CodegenOperation operation) {
@@ -326,6 +348,10 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
     }
 
     private TypeName clientReturnType(OperationsMap ctx, CodegenOperation operation) {
+        var streamingType = streamingClientReturnType(operation, fullResponseType(ctx, operation));
+        if (streamingType != null) {
+            return streamingType;
+        }
         var responseClassName = fullResponseType(ctx, operation);
         if (params.clientResponseMode != SUCCESSFUL) {
             return responseClassName;
