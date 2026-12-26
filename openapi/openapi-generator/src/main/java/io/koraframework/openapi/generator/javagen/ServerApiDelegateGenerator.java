@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.model.OperationsMap;
-import io.koraframework.openapi.generator.DelegateMethodBodyMode;
+import io.koraframework.openapi.generator.common.DelegateMethodBodyMode;
 
 import javax.lang.model.element.Modifier;
 

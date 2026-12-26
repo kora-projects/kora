@@ -1,4 +1,4 @@
-package io.koraframework.openapi.generator;
+package io.koraframework.openapi.generator.common;
 
 import java.util.Arrays;
 

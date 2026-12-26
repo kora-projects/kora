@@ -1,6 +1,8 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
+import io.koraframework.openapi.generator.common.FormParts;
 import org.openapitools.codegen.CodegenModel;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
@@ -72,7 +74,7 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
             }
             var paramType = asType(formParam);
             // a string is read as is, unless it declares a JSON media type
-            var plainString = !isJsonTypedFormPart(formParam)
+            var plainString = !FormParts.isJsonTypedFormPart(formParam)
                 && (paramType.equals(ParameterizedTypeName.get(List.class, String.class)) || paramType.equals(ClassName.get(String.class)));
             if (plainString || isByteArrayType(formParam) || isByteArrayArrayType(formParam)) {
                 continue;
@@ -86,8 +88,8 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
             b.addField(mapperType, converterName, Modifier.PRIVATE, Modifier.FINAL);
             var param = ParameterSpec.builder(mapperType, converterName);
             // a JSON part uses the @Json reader, any other declared media type has a tag of its own in ApiFormPartsModule
-            var tag = formPartTag(formParam);
-            if (isJsonFormPart(formParam)) {
+            var tag = FormParts.formPartTag(formParam);
+            if (FormParts.isJsonFormPart(formParam)) {
                 param.addAnnotation(Classes.json);
             } else if (tag != null) {
                 param.addAnnotation(formPartTagAnnotation(tag));
@@ -183,13 +185,13 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
                 b.addStatement("$N = $T.getDecoder().decode(_part.content())", formParam.paramName, ClassName.get(Base64.class));
             } else if (formParam.isArray) {
                 var elementType = ((ParameterizedTypeName) type).typeArguments().getFirst();
-                if (elementType.equals(ClassName.get(String.class)) && !isJsonTypedFormPart(formParam)) {
+                if (elementType.equals(ClassName.get(String.class)) && !FormParts.isJsonTypedFormPart(formParam)) {
                     b.addStatement("$N.add(new $T(_part.content(), $T.UTF_8))", formParam.paramName, String.class, StandardCharsets.class);
                 } else {
                     var converterName = formParam.paramName + "Converter";
                     b.addStatement("$N.add($N.read(new $T(_part.content(), $T.UTF_8)))", formParam.paramName, converterName, String.class, StandardCharsets.class);
                 }
-            } else if (type.equals(ClassName.get(String.class)) && !isJsonTypedFormPart(formParam)) {
+            } else if (type.equals(ClassName.get(String.class)) && !FormParts.isJsonTypedFormPart(formParam)) {
                 b.addStatement("$N = new $T(_part.content(), $T.UTF_8)", formParam.paramName, String.class, StandardCharsets.class);
             } else {
                 var converterName = formParam.paramName + "Converter";
@@ -307,12 +309,12 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
                 if (p.isFile || isByteArrayArrayType(p)) {
                     b.addStatement("var $N = $L$N.values().stream().map(_v -> $L).toList()", p.paramName, absent, partName, readUrlEncodedValue(p, "_v"));
                 } else {
-                    var delimiter = urlEncodedArrayDelimiter(p);
+                    var delimiter = FormParts.urlEncodedArrayDelimiter(p);
                     // `explode: false`: one field holds the values joined by the delimiter of the style, it is split before decoding
                     var values = delimiter == null
                         ? CodeBlock.of("$N.values()", partName)
                         : CodeBlock.of("$T.readDelimited(_bodyString, $S, $S)", FORM_URL_ENCODED_MAPPER, p.baseName, delimiter);
-                    if (ptn.typeArguments().getFirst().equals(ClassName.get(String.class)) && !isJsonTypedFormPart(p)) {
+                    if (ptn.typeArguments().getFirst().equals(ClassName.get(String.class)) && !FormParts.isJsonTypedFormPart(p)) {
                         b.addStatement("var $N = $L$L", p.paramName, absent, values);
                     } else {
                         var converterName = p.paramName + "Converter";
@@ -322,7 +324,7 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
                 continue;
             }
             b.addStatement("var $N = _formData.get($S)", partName, p.baseName);
-            var plainString = type.equals(ClassName.get(String.class)) && !p.isFile && !isJsonTypedFormPart(p);
+            var plainString = type.equals(ClassName.get(String.class)) && !p.isFile && !FormParts.isJsonTypedFormPart(p);
             var strName = plainString ? p.paramName : "_" + p.paramName + "_str";
             b.addStatement("var $N = $N != null && !$N.values().isEmpty() ? $N.values().getFirst() : null", strName, partName, partName, partName);
             if (p.required) {

@@ -6,9 +6,10 @@ import com.palantir.javapoet.TypeVariableName
 import com.palantir.javapoet.WildcardTypeName
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import io.koraframework.openapi.generator.AbstractGenerator
-import io.koraframework.openapi.generator.CodegenParams
-import io.koraframework.openapi.generator.KoraCodegen
+import io.koraframework.openapi.generator.common.AbstractGenerator
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.CodegenParams
+import io.koraframework.openapi.generator.common.MediaTypes
 import org.apache.commons.lang3.StringUtils
 import org.openapitools.codegen.CodegenModel
 import org.openapitools.codegen.CodegenOperation
@@ -23,7 +24,7 @@ import org.slf4j.LoggerFactory
 abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>() {
     protected fun buildAdditionalMethodAnnotations(ctx: OperationsMap, operation: CodegenOperation): List<AnnotationSpec> {
         val configPath = if (params.codegenMode.isClient) {
-            clientConfigPath(ctx["classname"].toString())
+            params.clientConfigPath(ctx["classname"].toString())
         } else {
             serverConfigPath(ctx["classname"].toString() + "Controller")
         }
@@ -160,7 +161,7 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
     // the type a property of a form object is converted from or to: the element type of an array, the nested class of an inline enum
     protected fun formObjectPropertyValueType(model: CodegenModel, property: CodegenProperty): TypeName {
         val value = if (property.isArray) property.items else property
-        val inlineEnum = inlineEnum(model, property)
+        val inlineEnum = hierarchy.inlineEnum(model, property)
         if (inlineEnum != null) {
             return ClassName(modelPackage, inlineEnum.owner.classname, inlineEnum.source().enumName)
         }
@@ -270,13 +271,6 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
         return result
     }
 
-    private fun clientConfigPath(clientName: String): String? {
-        params.clientConfigPrefix?.takeIf { it.isNotBlank() }?.let {
-            return it + "." + StringUtils.uncapitalize(clientName)
-        }
-        return params.clientConfig
-    }
-
     private fun serverConfigPath(controllerTypeName: String): String {
         return params.serverConfigPrefix.replace("%{ControllerTypeNameInCamelCase}", StringUtils.uncapitalize(controllerTypeName))
     }
@@ -317,12 +311,12 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
                     .build()
             )
 
-            param.isBodyParam && KoraCodegen.isContentJson(param) && requiresJsonMapper(param) -> b.addAnnotation(
+            param.isBodyParam && MediaTypes.isContentJson(param) && requiresJsonMapper(param) -> b.addAnnotation(
                 AnnotationSpec.builder(Classes.json.asKt())
                     .build()
             )
 
-            param.isBodyParam && params.codegenMode.isClient && customBodyContentType(param) != null -> {
+            param.isBodyParam && params.codegenMode.isClient && MediaTypes.customBodyContentType(param) != null -> {
                 val mapper = ClassName(apiPackage, ctx["classname"].toString() + "ClientRequestMappers", capitalize(operation.operationId) + "BodyParamRequestMapper")
                 b.addAnnotation(
                     AnnotationSpec.builder(Classes.mapping.asKt())

@@ -1,4 +1,4 @@
-package io.koraframework.openapi.generator;
+package io.koraframework.openapi.generator.common;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;

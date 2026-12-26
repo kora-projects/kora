@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
-import io.koraframework.openapi.generator.AbstractGenerator;
-import io.koraframework.openapi.generator.CodegenParams;
-import io.koraframework.openapi.generator.KoraCodegen;
+import io.koraframework.openapi.generator.common.AbstractGenerator;
+import io.koraframework.openapi.generator.common.Classes;
+import io.koraframework.openapi.generator.common.CodegenParams;
+import io.koraframework.openapi.generator.common.MediaTypes;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.openapitools.codegen.CodegenModel;
@@ -117,7 +118,7 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
     // the type a property of a form object is converted from or to: the element type of an array, the nested class of an inline enum
     protected TypeName formObjectPropertyValueType(CodegenModel model, CodegenProperty property) {
         var value = property.isArray ? property.items : property;
-        var inlineEnum = inlineEnum(model, property);
+        var inlineEnum = hierarchy.inlineEnum(model, property);
         if (inlineEnum != null) {
             return ClassName.get(modelPackage, inlineEnum.owner().classname, inlineEnum.source().enumName);
         }
@@ -196,9 +197,9 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
                 .addMember("value", "$S", param.baseName)
                 .build());
         }
-        if (param.isBodyParam && KoraCodegen.isContentJson(param) && requiresJsonMapper(param)) {
+        if (param.isBodyParam && MediaTypes.isContentJson(param) && requiresJsonMapper(param)) {
             b.addAnnotation(jsonAnnotation());
-        } else if (param.isBodyParam && params.codegenMode.isClient() && customBodyContentType(param) != null) {
+        } else if (param.isBodyParam && params.codegenMode.isClient() && MediaTypes.customBodyContentType(param) != null) {
             var mapper = ClassName.get(apiPackage, ctx.get("classname") + "ClientRequestMappers", capitalize(operation.operationId) + "BodyParamRequestMapper");
             b.addAnnotation(AnnotationSpec.builder(Classes.mapping)
                 .addMember("value", "$T.class", mapper)
@@ -408,7 +409,7 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
     protected List<AnnotationSpec> buildAdditionalMethodAnnotations(OperationsMap ctx, CodegenOperation operation) {
         var result = new ArrayList<AnnotationSpec>();
         var configPath = params.codegenMode.isClient()
-            ? clientConfigPath(ctx.get("classname").toString())
+            ? params.clientConfigPath(ctx.get("classname").toString())
             : serverConfigPath(ctx.get("classname") + "Controller");
         for (var extension : resolveExtensions(ctx, operation)) {
             addAnnotations(result, extension.additionalMethodAnnotations(), configPath);
@@ -510,13 +511,6 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
         }
         result.add(arguments.substring(start));
         return result;
-    }
-
-    private String clientConfigPath(String clientName) {
-        if (params.clientConfigPrefix != null && !params.clientConfigPrefix.isBlank()) {
-            return params.clientConfigPrefix + "." + StringUtils.uncapitalize(clientName);
-        }
-        return params.clientConfig;
     }
 
     private String serverConfigPath(String controllerTypeName) {

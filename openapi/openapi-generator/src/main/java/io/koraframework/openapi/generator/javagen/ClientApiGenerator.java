@@ -1,7 +1,8 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
-import io.koraframework.openapi.generator.CodegenParams;
+import io.koraframework.openapi.generator.common.Classes;
+import io.koraframework.openapi.generator.common.CodegenParams;
 import org.apache.commons.lang3.StringUtils;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
@@ -16,8 +17,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-import static io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL;
-import static io.koraframework.openapi.generator.SecurityData.hasNonAnonymousRequirements;
+import static io.koraframework.openapi.generator.common.CodegenParams.ClientResponseMode.SUCCESSFUL;
+import static io.koraframework.openapi.generator.common.SecurityData.hasNonAnonymousRequirements;
 
 public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
 
@@ -221,7 +222,7 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
                     .build()
                 );
             }
-            var hasRanges = operation.responses.stream().anyMatch(io.koraframework.openapi.generator.AbstractGenerator::isRangeCode);
+            var hasRanges = operation.responses.stream().anyMatch(io.koraframework.openapi.generator.common.AbstractGenerator::isRangeCode);
             var defaultResponse = operation.responses.stream().filter(r -> r.isDefault).findFirst().orElse(null);
             if (hasRanges) {
                 b.addAnnotation(AnnotationSpec.builder(Classes.responseCodeMapper)

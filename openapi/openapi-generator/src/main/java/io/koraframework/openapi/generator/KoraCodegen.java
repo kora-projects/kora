@@ -1,29 +1,28 @@
 package io.koraframework.openapi.generator;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
-import com.ibm.icu.text.Transliterator;
 import com.palantir.javapoet.JavaFile;
 import com.samskivert.mustache.Mustache;
 import com.squareup.kotlinpoet.FileSpec;
+import io.koraframework.openapi.generator.common.AbstractGenerator;
+import io.koraframework.openapi.generator.common.CodegenParams;
+import io.koraframework.openapi.generator.common.FormParts;
+import io.koraframework.openapi.generator.common.MediaTypes;
+import io.koraframework.openapi.generator.common.ModelHierarchy;
+import io.koraframework.openapi.generator.common.SecurityData;
+import io.koraframework.openapi.generator.common.Unions;
 import io.koraframework.openapi.generator.javagen.*;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.examples.Example;
-import io.swagger.v3.oas.models.media.ComposedSchema;
-import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.servers.Server;
-import io.swagger.v3.parser.util.SchemaTypeUtil;
-import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.jspecify.annotations.Nullable;
 import org.openapitools.codegen.*;
 import org.openapitools.codegen.meta.features.*;
 import org.openapitools.codegen.model.EnumVarMap;
@@ -36,12 +35,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.io.IOException;
-import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import static org.openapitools.codegen.utils.ModelUtils.getSchemaItems;
 import static org.openapitools.codegen.utils.StringUtils.camelize;
@@ -53,7 +48,6 @@ public class KoraCodegen extends DefaultCodegen {
     private static final Logger LOGGER = LoggerFactory.getLogger(KoraCodegen.class);
     // a record component can't be named after a no-arg method of Object
     private static final Set<String> JAVA_RECORD_COMPONENT_ILLEGAL_NAMES = Set.of("clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
-    public record TagClient(@Nullable String httpClientTag, @Nullable String telemetryTag) {}
 
     @Override
     public String getName() {
@@ -63,18 +57,11 @@ public class KoraCodegen extends DefaultCodegen {
     private CodegenParams params;
     private final Map<String, ModelsMap> models = new HashMap<>();
     private final Map<String, OperationsMap> operationsByClassName = new HashMap<>();
-    // form parts with a converter tagged by the media type of the part, see ApiFormPartsModule
-    private final List<String> defaultFormPartConverters = new ArrayList<>();
-    private final List<String> requiredFormPartConverters = new ArrayList<>();
-    /**
-     * Public no-arg {@link Object} methods: a Java client method with such a name clashes with them in the no-arg per-method config accessor
-     * (final method or incompatible return type). Protected {@code clone} and {@code finalize} can be overridden and are not renamed.
-     */
-    private static final Set<String> JAVA_OBJECT_METHOD_NAMES = Set.of("getClass", "hashCode", "toString", "notify", "notifyAll", "wait");
-    // Client config accessors reserved by the HTTP client processors.
-    private static final Set<String> CLIENT_CONFIG_METHOD_NAMES = Set.of("url", "telemetry", "requestTimeout");
-    private final Map<String, String> clientOperationNames = new HashMap<>();
     private final SecurityData security = new SecurityData();
+    private final EnumVarNames enumVarNames = new EnumVarNames(specialCharReplacements);
+    private final FormPartConverters formPartConverters = new FormPartConverters();
+    private OperationNames operationNames;
+    private GeneratedFiles generatedFiles;
 
     public KoraCodegen() {
         super();
@@ -109,127 +96,16 @@ public class KoraCodegen extends DefaultCodegen {
         super.processOpts();
         useKoraNormalizer();
         params = CodegenParams.parse(additionalProperties);
+        operationNames = new OperationNames(this, params.codegenMode);
         // operations are grouped by sanitizeTag(tag), so the options keyed by tag name are looked up by the same key
         params.clientTags = sanitizeTagKeys(params.clientTags);
         params.extensions = new CodegenParams.GeneratorExtensions(params.extensions.global(), sanitizeTagKeys(params.extensions.tags()), params.extensions.operations());
-        validateClientConfig();
-        switch (params.codegenMode) {
-            case JAVA_CLIENT -> {
-                modelTemplateFiles.put("javaModel.mustache", ".java");
-                apiTemplateFiles.put("javaClientApi.mustache", ".java");
-                apiTemplateFiles.put("javaApiResponses.mustache", "Responses.java");
-                apiTemplateFiles.put("javaClientResponseMappers.mustache", "ClientResponseMappers.java");
-            }
-            case JAVA_SERVER -> {
-                apiTemplateFiles.put("javaServerApi.mustache", "Controller.java");
-                apiTemplateFiles.put("javaServerApiDelegate.mustache", "Delegate.java");
-                apiTemplateFiles.put("javaApiResponses.mustache", "Responses.java");
-                apiTemplateFiles.put("javaServerResponseMappers.mustache", "ServerResponseMappers.java");
-                modelTemplateFiles.put("javaModel.mustache", ".java");
-
-                if (params.delegateMethodBodyMode != DelegateMethodBodyMode.NONE) {
-                    apiTemplateFiles.put("javaServerApiModule.mustache", "Module.java");
-                }
-            }
-            case KOTLIN_CLIENT -> {
-                modelTemplateFiles.put("kotlinModel.mustache", ".kt");
-                apiTemplateFiles.put("kotlinClientApi.mustache", ".kt");
-                apiTemplateFiles.put("kotlinApiResponses.mustache", "Responses.kt");
-                apiTemplateFiles.put("kotlinClientResponseMappers.mustache", "ClientResponseMappers.kt");
-            }
-            case KOTLIN_SERVER -> {
-                modelTemplateFiles.put("kotlinModel.mustache", ".kt");
-                apiTemplateFiles.put("kotlinServerApi.mustache", "Controller.kt");
-                apiTemplateFiles.put("kotlinServerApiDelegate.mustache", "Delegate.kt");
-                apiTemplateFiles.put("kotlinApiResponses.mustache", "Responses.kt");
-                apiTemplateFiles.put("kotlinServerResponseMappers.mustache", "ServerResponseMappers.kt");
-
-                if (params.delegateMethodBodyMode != DelegateMethodBodyMode.NONE) {
-                    apiTemplateFiles.put("kotlinServerApiModule.mustache", "Module.kt");
-                }
-            }
-        }
+        params.validateClientConfig(inputSpec);
+        generatedFiles = new GeneratedFiles(this, params);
+        generatedFiles.addTemplates();
         embeddedTemplateDir = templateDir = "openapi/templates/kora";
-        if (!params.codegenMode.isJava()) {
-            languageSpecificPrimitives = new HashSet<>(
-                Arrays.asList(
-                    "ByteArray",
-                    "String",
-                    "boolean",
-                    "Boolean",
-                    "Double",
-                    "Int",
-                    "Long",
-                    "Float",
-                    "Object"
-                )
-            );
-        } else {
-            languageSpecificPrimitives = new HashSet<>(
-                Arrays.asList(
-                    "String",
-                    "boolean",
-                    "Boolean",
-                    "double",
-                    "Double",
-                    "int",
-                    "Integer",
-                    "long",
-                    "Long",
-                    "float",
-                    "Float",
-                    "Object",
-                    "byte[]")
-            );
-        }
-
-        final Stream<String> languageReservedWords;
-        if (params.codegenMode.isJava()) {
-            languageReservedWords = Stream.of(
-                // Java Reserved Words
-                "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
-                "class", "const", "continue", "default", "do", "double", "else", "enum",
-                "extends", "final", "finally", "float", "for", "goto", "if", "implements",
-                "import", "instanceof", "int", "interface", "long", "native", "new", "package",
-                "private", "protected", "public", "return", "short", "static", "strictfp",
-                "super", "switch", "synchronized", "this", "throw", "throws", "transient",
-                "try", "void", "volatile", "while", "var", "record", "yield", "sealed", "null", "when", "true", "false");
-        } else {
-            languageReservedWords = Stream.of(
-                // Kotlin Reserved Words
-
-                // Kotlin Reserved Keywords but available for field name/class name/func name cause naming is more general
-                // "native", "actual", "annotation", "companion", "const", "expect", "operator", "out", "reified", "protected", "final", "tailrec",
-
-                // Kotlin Reserved Words available but restricted cause naming is too close to Kotlin general usage words
-                "enum", "suspend", "abstract", "lateinit", "override", "private", "public", "sealed",
-
-                "as", "break", "by", "catch", "class",
-                "constructor", "continue", "data", "do", "dynamic",
-                "else", "enum", "external", "false", "finally", "for",
-                "fun", "if", "import", "in", "inline", "interface", "internal", "is",
-                "null", "object", "package",
-                "public", "return", "set", "super",
-                "this", "throw", "true", "try", "typealias", "typeof",
-                "val", "var", "when", "where", "while");
-        }
-
-        setReservedWordsLowerCase(
-            Stream.concat(
-                Stream.of(
-                    // special words
-                    "object",
-                    // used as internal variables, can collide with parameter names
-                    "error",
-                    "localVarPath", "localVarQueryParams", "localVarCollectionQueryParams",
-                    "localVarHeaderParams", "localVarCookieParams", "localVarFormParams", "localVarPostBody",
-                    "localVarAccepts", "localVarAccept", "localVarContentTypes",
-                    "localVarContentType", "localVarAuthNames", "localReturnType"
-                    //  "ApiClient", "ApiException", "ApiResponse", "Configuration", "StringUtil",
-                ),
-                languageReservedWords
-            ).distinct().toList()
-        );
+        languageSpecificPrimitives = new HashSet<>(params.codegenMode.isJava() ? LanguageWords.JAVA_PRIMITIVES : LanguageWords.KOTLIN_PRIMITIVES);
+        setReservedWordsLowerCase(LanguageWords.reservedWords(params.codegenMode.isJava()));
 
         if (!additionalProperties.containsKey(CodegenConstants.MODEL_PACKAGE)) {
             additionalProperties.put(CodegenConstants.MODEL_PACKAGE, modelPackage);
@@ -242,50 +118,12 @@ public class KoraCodegen extends DefaultCodegen {
         this.sanitizeConfig();
     }
 
-    private void validateClientConfig() {
-        if (!params.codegenMode.isClient() || params.clientConfig != null && !params.clientConfig.isBlank() || params.clientConfigPrefix != null && !params.clientConfigPrefix.isBlank()) {
-            return;
-        }
-
-        var fileName = Optional.ofNullable(inputSpec)
-            .map(FilenameUtils::getBaseName)
-            .filter(s -> !s.isBlank())
-            .orElse("openapi");
-        var suggestedName = camelize(fileName, CamelizeOption.LOWERCASE_FIRST_CHAR);
-        throw new IllegalArgumentException(
-            """
-                Missing OpenAPI generator `clientConfig`.
-
-                Generation mode `%s` creates an HTTP client and requires a config path for generated client settings.
-
-                Fix: set `clientConfig`, for example: `httpClient.%s`.
-                Alternatively set `clientConfigPrefix` when generating multiple tagged clients.
-                """.formatted(params.codegenMode.getMode(), suggestedName)
-        );
-    }
-
-    private String clientConfigPath(String clientName) {
-        if (params.clientConfigPrefix != null && !params.clientConfigPrefix.isBlank()) {
-            return params.clientConfigPrefix + "." + StringUtils.uncapitalize(clientName);
-        }
-        return params.clientConfig;
-    }
-
-    private String getUpperSnakeCase(String value, Locale locale) {
-        return Arrays.stream(value.split("[^a-zA-Z0-9]"))
-            .map(String::strip)
-            .flatMap(s -> Arrays.stream(s.split("(?<=[\\d+])(?=[A-Za-z])|(?<=[a-z])(?=[A-Z\\d])|(?<=[A-Z])(?=[A-Z][a-z])|( +)"))) // too much, don't guarantee how it works
-            .map(String::strip)
-            .map(s -> s.toUpperCase(locale))
-            .collect(Collectors.joining("_"));
-    }
-
     @Override
     public Map<String, ModelsMap> postProcessAllModels(Map<String, ModelsMap> objs) {
         objs = super.postProcessAllModels(objs);
         objs = updateAllModels(objs);
         for (var obj : objs.values()) {
-            processAnyOfWithoutDiscriminator(obj.getModels().getFirst().getModel(), objs);
+            AnyOfModels.merge(obj.getModels().getFirst().getModel(), objs);
         }
         for (var obj : objs.values()) {
             var model = (Map<String, Object>) obj;
@@ -309,64 +147,6 @@ public class KoraCodegen extends DefaultCodegen {
 
         this.models.putAll(objs);
         return objs;
-    }
-
-    /**
-     * An anyOf without a discriminator is valid when at least one member is. With a member that is not an object schema
-     * it is a sealed interface, as a oneOf without a discriminator is. Object schemas only make a single class with
-     * the properties of every member: a property is required when every member requires it, and a property the members
-     * declare with different types keeps a declaration per type.
-     */
-    private void processAnyOfWithoutDiscriminator(CodegenModel model, Map<String, ModelsMap> allModels) {
-        var composed = model.getComposedSchemas();
-        if (model.discriminator != null || !model.oneOf.isEmpty() || composed == null || composed.getAnyOf() == null || composed.getAnyOf().isEmpty()) {
-            return;
-        }
-        var members = new ArrayList<CodegenModel>();
-        for (var member : composed.getAnyOf()) {
-            var memberModels = member.getRef() == null ? null : allModels.get(ModelUtils.getSimpleRef(member.getRef()));
-            var memberModel = memberModels == null ? null : memberModels.getModels().getFirst().getModel();
-            if (memberModel == null || memberModel.isEnum || memberModel.isMap || memberModel.isArray || memberModel.isPrimitiveType) {
-                model.vendorExtensions.put(AbstractGenerator.ANY_OF_UNION_EXTENSION, true);
-                // members are subtypes, their properties are not the ones of the interface
-                model.vars.clear();
-                model.allVars.clear();
-                model.requiredVars.clear();
-                model.optionalVars.clear();
-                return;
-            }
-            members.add(memberModel);
-        }
-        var declarations = new HashMap<String, List<CodegenProperty>>();
-        for (var member : members) {
-            for (var property : member.allVars) {
-                declarations.computeIfAbsent(property.baseName, k -> new ArrayList<>()).add(property);
-            }
-        }
-        for (var vars : List.of(model.vars, model.allVars)) {
-            for (var property : vars) {
-                var declared = declarations.get(property.baseName);
-                if (declared == null) {
-                    // the schema declares the property itself
-                    continue;
-                }
-                property.required = declared.size() == members.size() && declared.stream().allMatch(p -> p.required);
-                property.isNullable = declared.stream().anyMatch(p -> p.isNullable);
-                var types = new LinkedHashMap<String, CodegenProperty>();
-                for (var declaration : declared) {
-                    types.putIfAbsent(declaration.dataType, declaration);
-                }
-                if (types.size() > 1) {
-                    property.vendorExtensions.put(AbstractGenerator.ANY_OF_TYPES_EXTENSION, List.copyOf(types.values()));
-                }
-            }
-        }
-        model.requiredVars.clear();
-        model.optionalVars.clear();
-        for (var property : model.allVars) {
-            (property.required ? model.requiredVars : model.optionalVars).add(property);
-        }
-        model.hasRequired = !model.requiredVars.isEmpty();
     }
 
     private void sanitizeConfig() {
@@ -619,202 +399,7 @@ public class KoraCodegen extends DefaultCodegen {
 
     @Override
     public String toDefaultValue(Schema originalSchema) {
-        Schema schema = ModelUtils.getReferencedSchema(this.openAPI, originalSchema);
-        Object defaultValue = schema.getDefault();
-        return toDefaultSchemaValue(originalSchema, schema, defaultValue);
-    }
-
-    private String toDefaultSchemaValue(Schema originalSchema, Schema schema, Object defaultValue) {
-        if (ModelUtils.isArraySchema(schema)) {
-            Object def = defaultValue;
-            if (!(def instanceof ArrayNode an)) {
-                return null;
-            }
-
-            final String pattern;
-            if (ModelUtils.isSet(schema)) {
-                pattern = params.codegenMode.isKotlin()
-                    ? "setOf("
-                    : "java.util.Set.of(";
-            } else {
-                pattern = params.codegenMode.isKotlin()
-                    ? "listOf("
-                    : "java.util.List.of(";
-            }
-
-            Schema<?> itemOriginal = getSchemaItems(schema);
-            Schema itemSchema = ModelUtils.getReferencedSchema(this.openAPI, itemOriginal);
-            var builder = new StringBuilder(String.format(Locale.ROOT, pattern));
-
-            int items = 0;
-            int i = 1;
-            for (JsonNode node : an) {
-                String itemValue = toDefaultSchemaValue(itemOriginal, itemSchema, node.asText());
-                if (itemValue != null) {
-                    builder.append(itemValue);
-                    items++;
-                    if (i != an.size()) {
-                        builder.append(", ");
-                        i++;
-                    }
-                }
-            }
-
-            if (items == 0) {
-                return null;
-            }
-
-            return builder.append(")").toString();
-        } else if (ModelUtils.isMapSchema(schema) && !(schema instanceof ComposedSchema)) {
-            if (defaultValue == null) {
-                return null;
-            }
-
-            if (schema.getProperties() != null && schema.getProperties().size() > 0) {
-                // object is complex object with free-form additional properties
-                if (defaultValue != null) {
-                    return super.toDefaultValue(schema);
-                }
-                return null;
-            }
-
-            String mapInstantiationType = instantiationTypes().getOrDefault("map", "HashMap");
-            final String pattern = "new " + mapInstantiationType + "<%s>()";
-
-            Schema schemaProperties = ModelUtils.getAdditionalProperties(schema);
-            if (schemaProperties == null) {
-                return null;
-            }
-
-            String typeDeclaration = String.format(Locale.ROOT, "String, %s", getTypeDeclaration(schemaProperties));
-            Object java8obj = additionalProperties.get("java8");
-            if (java8obj != null) {
-                Boolean java8 = Boolean.valueOf(java8obj.toString());
-                if (java8 != null && java8) {
-                    typeDeclaration = "";
-                }
-            }
-
-            return String.format(Locale.ROOT, pattern, typeDeclaration);
-        } else if (defaultValue != null && schema.getEnum() != null && originalSchema != schema && originalSchema.get$ref() != null
-                   && (ModelUtils.isIntegerSchema(schema) || ModelUtils.isNumberSchema(schema))) {
-            // a $ref to an integer/number enum model, its default is the enum constant
-            return toModelName(ModelUtils.getSimpleRef(originalSchema.get$ref())) + "." + toEnumVarName(String.valueOf(defaultValue), getTypeDeclaration(schema));
-        } else if (ModelUtils.isIntegerSchema(schema)) {
-            if (defaultValue != null) {
-                if (SchemaTypeUtil.INTEGER64_FORMAT.equals(schema.getFormat())) {
-                    return defaultValue + "L";
-                } else {
-                    return defaultValue.toString();
-                }
-            }
-            return null;
-        } else if (ModelUtils.isNumberSchema(schema)) {
-            if (defaultValue != null) {
-                if (SchemaTypeUtil.FLOAT_FORMAT.equals(schema.getFormat())) {
-                    return defaultValue + "f";
-                } else if (SchemaTypeUtil.DOUBLE_FORMAT.equals(schema.getFormat())) {
-                    if (params.codegenMode.isJava()) {
-                        return defaultValue + "d";
-                    }
-                    // kotlin has no 'd' suffix and doesn't widen an integer literal to Double
-                    var value = defaultValue.toString();
-                    return value.matches(".*[.eE].*") ? value : value + ".0";
-                } else {
-                    return params.codegenMode.isKotlin()
-                        ? "BigDecimal(\"" + defaultValue + "\")"
-                        : "new BigDecimal(\"" + defaultValue + "\")";
-                }
-            }
-            return null;
-        } else if (ModelUtils.isBooleanSchema(schema)) {
-            if (defaultValue != null) {
-                return defaultValue.toString();
-            }
-            return null;
-        } else if (ModelUtils.isURISchema(schema)) {
-            if (defaultValue != null) {
-                String uriValue = escapeText(String.valueOf(defaultValue));
-                return "java.net.URI.create(\"" + uriValue + "\")";
-            }
-            return null;
-        } else if (ModelUtils.isStringSchema(schema)) {
-            if (defaultValue != null) {
-                String _default;
-                if (defaultValue instanceof Date date) {
-                    var dateDef = LocalDate.ofInstant(date.toInstant(), ZoneId.systemDefault()).format(DateTimeFormatter.ISO_DATE);
-                    return "java.time.LocalDate.parse(\"" + dateDef + "\", java.time.format.DateTimeFormatter.ISO_DATE)";
-                } else if (ModelUtils.isDateSchema(schema) && defaultValue instanceof String ds) {
-                    return "java.time.LocalDate.parse(\"" + ds + "\", java.time.format.DateTimeFormatter.ISO_DATE)";
-                } else if (ModelUtils.isDateSchema(schema) && defaultValue instanceof Number dn) {
-                    return "java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(" + dn.longValue() + "L), java.time.ZoneId.systemDefault())";
-                } else if (defaultValue instanceof OffsetDateTime || ModelUtils.isDateTimeSchema(schema)) {
-                    final String def;
-                    if (defaultValue instanceof OffsetDateTime offsetDateTime) {
-                        String dateTimeValue = String.format(Locale.ROOT, offsetDateTime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "");
-                        def = "java.time.OffsetDateTime.parse(\"" + dateTimeValue + "\", java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)";
-                    } else if (defaultValue instanceof String ds) {
-                        def = "java.time.OffsetDateTime.parse(\"" + ds + "\", java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)";
-                    } else if (defaultValue instanceof Number dn) {
-                        def = "java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(" + dn.longValue() + "L), java.time.ZoneId.systemDefault())";
-                    } else {
-                        return null;
-                    }
-
-                    var dateTimeFormat = typeMapping.getOrDefault("date-time", typeMapping.get("DateTime"));
-                    if (OffsetDateTime.class.getCanonicalName().equals(dateTimeFormat) || OffsetDateTime.class.getSimpleName().equals(dateTimeFormat)) {
-                        return def;
-                    } else if (Instant.class.getCanonicalName().equals(dateTimeFormat) || Instant.class.getSimpleName().equals(dateTimeFormat)) {
-                        return def + ".toInstant()";
-                    } else if (ZonedDateTime.class.getCanonicalName().equals(dateTimeFormat) || ZonedDateTime.class.getSimpleName().equals(dateTimeFormat)) {
-                        return def + ".toZonedDateTime()";
-                    } else if (LocalDateTime.class.getCanonicalName().equals(dateTimeFormat) || LocalDateTime.class.getSimpleName().equals(dateTimeFormat)) {
-                        return def + ".toLocalDateTime()";
-                    } else {
-                        return null;
-                    }
-                } else if (defaultValue instanceof UUID || ModelUtils.isUUIDSchema(schema)) {
-                    return "java.util.UUID.fromString(" + stringLiteral(String.valueOf(defaultValue)) + ")";
-                } else if (defaultValue instanceof byte[] vb) {
-                    _default = new String(vb);
-                } else {
-                    _default = String.valueOf(defaultValue);
-                }
-
-                if (schema.getEnum() == null) {
-                    return stringLiteral(_default);
-                } else {
-                    // don't have schema model
-                    if (originalSchema == schema) {
-                        return stringLiteral(_default);
-                    }
-
-                    // convert to enum var name later in postProcessModels
-                    return toModelName(ModelUtils.getSimpleRef(originalSchema.get$ref())) + "." + toEnumVarName(_default, schema.getType());
-                }
-            }
-            return null;
-        } else if (ModelUtils.isObjectSchema(schema)) {
-            if (defaultValue != null) {
-                return super.toDefaultValue(schema);
-            }
-            return null;
-        } else if (ModelUtils.isComposedSchema(schema)) {
-            if (defaultValue != null) {
-                return super.toDefaultValue(schema);
-            }
-            return null;
-        }
-
-        return super.toDefaultValue(schema);
-    }
-
-    private String stringLiteral(String value) {
-        var escaped = escapeText(value);
-        if (params.codegenMode.isKotlin()) {
-            escaped = escaped.replace("$", "\\$");
-        }
-        return "\"" + escaped + "\"";
+        return new DefaultValues(this, openAPI, params.codegenMode.isKotlin()).render(originalSchema);
     }
 
     @Override
@@ -903,87 +488,7 @@ public class KoraCodegen extends DefaultCodegen {
 
     @Override
     public void setParameterExampleValue(CodegenParameter p) {
-        String example;
-
-        if (p.defaultValue == null) {
-            example = p.example;
-        } else {
-            example = p.defaultValue;
-        }
-
-        String type = p.baseType;
-        if (type == null) {
-            type = p.dataType;
-        }
-
-        if ("String".equals(type)) {
-            if (example == null) {
-                example = p.paramName + "_example";
-            }
-            example = "\"" + escapeText(example) + "\"";
-        } else if ("Integer".equals(type) || "Short".equals(type)) {
-            if (example == null) {
-                example = "56";
-            }
-        } else if ("Long".equals(type)) {
-            if (example == null) {
-                example = "56";
-            }
-            example = StringUtils.appendIfMissingIgnoreCase(example, "L");
-        } else if ("Float".equals(type)) {
-            if (example == null) {
-                example = "3.4";
-            }
-            example = StringUtils.appendIfMissingIgnoreCase(example, "F");
-        } else if ("Double".equals(type)) {
-            if (example == null) {
-                example = "3.4";
-            }
-            example = StringUtils.appendIfMissingIgnoreCase(example, "D");
-        } else if ("Boolean".equals(type)) {
-            if (example == null) {
-                example = "true";
-            }
-        } else if ("File".equals(type)) {
-            if (example == null) {
-                example = "/path/to/file";
-            }
-            example = "new File(\"" + escapeText(example) + "\")";
-        } else if ("Date".equals(type)) {
-            example = "new Date()";
-        } else if ("OffsetDateTime".equals(type)) {
-            example = "OffsetDateTime.now()";
-        } else if ("BigDecimal".equals(type)) {
-            example = "new BigDecimal(78)";
-        } else if (p.allowableValues != null && !p.allowableValues.isEmpty()) {
-            Map<String, Object> allowableValues = p.allowableValues;
-            List<Object> values = (List<Object>) allowableValues.get("values");
-            example = type + ".fromValue(\"" + String.valueOf(values.get(0)) + "\")";
-        } else if (!languageSpecificPrimitives.contains(type)) {
-            // type is a model class, e.g. User
-            example = "new " + type + "()";
-        }
-
-        if (example == null) {
-            example = "null";
-        } else if (p.isArray) {
-
-            if (p.items.defaultValue != null) {
-                String innerExample;
-                if ("String".equals(p.items.dataType)) {
-                    innerExample = "\"" + p.items.defaultValue + "\"";
-                } else {
-                    innerExample = p.items.defaultValue;
-                }
-                example = "Arrays.asList(" + innerExample + ")";
-            } else {
-                example = "Arrays.asList()";
-            }
-        } else if (p.isMap) {
-            example = "new HashMap()";
-        }
-
-        p.example = example;
+        p.example = ParameterExamples.of(p, this);
     }
 
     @Override
@@ -1017,53 +522,7 @@ public class KoraCodegen extends DefaultCodegen {
 
     @Override
     public String toOperationId(String operationId) {
-        var assignedName = clientOperationNames.get(operationId);
-        if (assignedName != null) {
-            return assignedName;
-        }
-        var name = normalizeOperationId(operationId);
-        if (params.codegenMode.isClient() && CLIENT_CONFIG_METHOD_NAMES.contains(name)) {
-            return camelize("call_" + name, CamelizeOption.LOWERCASE_FIRST_CHAR);
-        }
-        return name;
-    }
-
-    private String normalizeOperationId(String operationId) {
-        // throw exception if method name is empty
-        if (StringUtils.isEmpty(operationId)) {
-            throw new IllegalArgumentException("""
-                Invalid OpenAPI operation: missing `operationId`.
-
-                Kora uses `operationId` to generate method names, so every operation must define a non-empty value.
-
-                Fix: add a unique `operationId` to this OpenAPI operation.
-                """);
-        }
-
-        var sanitizedOperationId = sanitizeName(operationId);
-        if (sanitizedOperationId.isEmpty()) {
-            throw new IllegalArgumentException("""
-                Invalid OpenAPI operation: `operationId` '%s' has no characters usable in a method name.
-
-                Fix: use letters or digits in the `operationId` of this OpenAPI operation.
-                """.formatted(operationId));
-        }
-        operationId = camelize(sanitizedOperationId, CamelizeOption.LOWERCASE_FIRST_CHAR);
-
-        // method name cannot use reserved keyword, e.g. return
-        if (isReservedWord(operationId) || params.codegenMode == CodegenMode.JAVA_CLIENT && JAVA_OBJECT_METHOD_NAMES.contains(operationId)) {
-            String newOperationId = camelize("call_" + operationId, CamelizeOption.LOWERCASE_FIRST_CHAR);
-            LOGGER.warn("{} (reserved word) cannot be used as method name. Renamed to {}", operationId, newOperationId);
-            return newOperationId;
-        }
-
-        // operationId starts with a number
-        if (operationId.matches("^\\d.*")) {
-            LOGGER.warn(operationId + " (starting with a number) cannot be used as method name. Renamed to " + camelize("call_" + operationId), true);
-            operationId = camelize("call_" + operationId, CamelizeOption.LOWERCASE_FIRST_CHAR);
-        }
-
-        return operationId;
+        return operationNames.methodName(operationId);
     }
 
     @Override
@@ -1073,7 +532,7 @@ public class KoraCodegen extends DefaultCodegen {
         if (allDefinitions != null && codegenModel.parentSchema != null && codegenModel.hasEnums) {
             final var parentModel = allDefinitions.get(codegenModel.parentSchema);
             final CodegenModel parentCodegenModel = super.fromModel(codegenModel.parent, parentModel);
-            codegenModel = reconcileInlineEnums(codegenModel, parentCodegenModel);
+            codegenModel = ModelProperties.reconcileInlineEnums(codegenModel, parentCodegenModel);
         }
         if (model.getOneOf() != null || model.getAnyOf() != null && model.getDiscriminator() != null) {
             // I don't care what DefaultCodegen devs think about it
@@ -1089,45 +548,8 @@ public class KoraCodegen extends DefaultCodegen {
                 codegenModel.optionalVars.removeIf(p -> !model.getProperties().containsKey(p.name));
             }
         }
-        deduplicatePropertyNames(codegenModel);
+        ModelProperties.deduplicateNames(codegenModel, this);
         return codegenModel;
-    }
-
-    /**
-     * Different properties can get the same member name (created_at and createdAt both become createdAt),
-     * so the later ones get a numeric suffix. A name from nameMappings is kept as is. The json name stays in baseName.
-     */
-    private void deduplicatePropertyNames(CodegenModel codegenModel) {
-        var names = new HashMap<String, String>();
-        var used = new HashSet<String>();
-        for (var p : codegenModel.allVars) {
-            if (nameMapping.containsKey(p.baseName) && names.putIfAbsent(p.baseName, p.name) == null) {
-                used.add(p.name);
-            }
-        }
-        for (var vars : List.of(codegenModel.allVars, codegenModel.vars)) {
-            for (var p : vars) {
-                if (names.containsKey(p.baseName)) {
-                    continue;
-                }
-                var name = p.name;
-                for (int i = 2; !used.add(name); i++) {
-                    name = p.name + i;
-                }
-                names.put(p.baseName, name);
-            }
-        }
-        for (var vars : List.of(codegenModel.vars, codegenModel.allVars, codegenModel.requiredVars, codegenModel.optionalVars,
-            codegenModel.readOnlyVars, codegenModel.readWriteVars, codegenModel.parentVars, codegenModel.nonNullableVars)) {
-            for (var p : vars) {
-                var name = names.get(p.baseName);
-                if (name != null && !name.equals(p.name)) {
-                    p.name = name;
-                    p.getter = toGetter(name);
-                    p.setter = toSetter(name);
-                }
-            }
-        }
     }
 
     /**
@@ -1151,316 +573,13 @@ public class KoraCodegen extends DefaultCodegen {
         LOGGER.warn("Kora OpenAPI normalizer is not visible to the generator class loader, so `required` of an allOf member without a type is ignored");
     }
 
-    private void setFilteredSchemaComponentsIfEnabled(OpenAPI openAPI) {
-        if (!this.params.filterWithModels) {
-            return;
-        }
-        if (!this.openapiNormalizer.containsKey("FILTER")) {
-            return;
-        }
-
-        List<Operation> ops = openAPI.getPaths().entrySet().stream()
-            .flatMap(e -> e.getValue().readOperations().stream())
-            .filter(op -> op.getExtensions() != null && String.valueOf(op.getExtensions().get("x-internal")).equals("false"))
-            .toList();
-
-        if (ops.isEmpty()) {
-            return;
-        }
-
-        List<String> requestSchemas = ops.stream()
-            .flatMap(op -> {
-                if (op.getRequestBody() != null && op.getRequestBody().getContent() != null) {
-                    return op.getRequestBody().getContent().values().stream();
-                } else if (op.getRequestBody() != null && op.getRequestBody().get$ref() != null) {
-                    String simpleRef = ModelUtils.getSimpleRef(op.getRequestBody().get$ref());
-                    RequestBody requestBodyFromRef = openAPI.getComponents().getRequestBodies().get(simpleRef);
-                    if (requestBodyFromRef == null || requestBodyFromRef.getContent() == null) {
-                        return Stream.empty();
-                    }
-                    return requestBodyFromRef.getContent().values().stream();
-                } else {
-                    return Stream.of();
-                }
-            })
-            .filter(req -> req.getSchema() != null)
-            .flatMap(req -> getAllRefs(req.getSchema()).stream())
-            .filter(Objects::nonNull)
-            .filter(o -> !o.isBlank())
-            .map(ModelUtils::getSimpleRef)
-            .toList();
-
-        List<String> responseSchemas = ops.stream()
-            .flatMap(op -> {
-                if (op.getResponses() != null) {
-                    return op.getResponses().values().stream();
-                } else {
-                    return Stream.of();
-                }
-            })
-            .flatMap(res -> {
-                if (res.getContent() != null) {
-                    return res.getContent().values().stream();
-                } else if (res.get$ref() != null) {
-                    String simpleRef = ModelUtils.getSimpleRef(res.get$ref());
-                    var responseFromRef = openAPI.getComponents().getResponses().get(simpleRef);
-                    if (responseFromRef == null || responseFromRef.getContent() == null) {
-                        return Stream.empty();
-                    }
-                    return responseFromRef.getContent().values().stream();
-                } else {
-                    return Stream.of();
-                }
-            })
-            .filter(res -> res.getSchema() != null)
-            .flatMap(req -> getAllRefs(req.getSchema()).stream())
-            .filter(Objects::nonNull)
-            .filter(o -> !o.isBlank())
-            .map(ModelUtils::getSimpleRef)
-            .toList();
-
-        Set<String> rootSchemas = Stream.concat(requestSchemas.stream(), responseSchemas.stream())
-            .collect(Collectors.toUnmodifiableSet());
-
-        Set<String> filteredToSaveSchemas = new HashSet<>(rootSchemas);
-        Map<String, Schema> schemas = ModelUtils.getSchemas(openAPI);
-
-        schemas.forEach((name, schema) -> {
-            if (rootSchemas.contains(name)) {
-                Set<String> refs = getSimpleRefRecursive(name, schema, schemas, new HashMap<>(), new HashSet<>());
-                filteredToSaveSchemas.addAll(refs);
-            }
-        });
-
-        schemas.forEach((name, schema) -> {
-            if (!filteredToSaveSchemas.contains(name)) {
-                // if x-internal=true then model WILL NOT be generated by openapi generator
-                schema.addExtension("x-internal", true);
-            } else {
-                schema.addExtension("x-internal", false);
-            }
-        });
-    }
-
-    private Set<String> getSimpleRefRecursive(String targetName,
-                                              Schema<?> targetSchema,
-                                              Map<String, Schema> schemas,
-                                              Map<String, Set<String>> schemaToAllSimpleRefs,
-                                              Set<String> visited) {
-        String visitTarget = targetSchema.get$ref() + "-" + targetName + "-" + targetSchema.hashCode();
-        if (visited.contains(visitTarget)) {
-            return Collections.emptySet();
-        } else {
-            visited.add(visitTarget);
-        }
-
-        final Set<String> simpleRefs = new HashSet<>();
-        simpleRefs.add(targetName);
-
-        Set<String> targetAllRefs = getAllSimpleRefs(targetSchema);
-        simpleRefs.addAll(targetAllRefs);
-
-        if (targetSchema.getDiscriminator() != null) {
-            Map<String, String> mapping = targetSchema.getDiscriminator().getMapping();
-            if (mapping != null) {
-                Set<String> schemaRefs = mapping.values().stream()
-                    .map(ModelUtils::getSimpleRef)
-                    .collect(Collectors.toSet());
-
-                List<Schema> schemaMappings = schemaRefs.stream()
-                    .map(schemas::get)
-                    .toList();
-
-                for (Schema schemaMapping : schemaMappings) {
-                    Set<String> itemRefs = getSimpleRefFromSchemaRef(schemaMapping, schemas, schemaToAllSimpleRefs, visited);
-                    simpleRefs.addAll(itemRefs);
-
-                    Set<String> allRefs = getAllSimpleRefs(schemaMapping);
-                    simpleRefs.addAll(allRefs);
-                }
-                simpleRefs.addAll(schemaRefs);
-            }
-
-            // getting from  targetSchema.getDiscriminator().getMapping() may work only when its specified and won't consider other cases
-            schemas.forEach((candidateName, candidateSchema) -> {
-                if (candidateSchema != targetSchema) {
-                    Set<String> allSimpleRefs = schemaToAllSimpleRefs.computeIfAbsent(candidateName, k -> getAllSimpleRefs(candidateSchema));
-
-                    if (allSimpleRefs.contains(targetName)) {
-                        simpleRefs.add(candidateName);
-                        for (String discRef : allSimpleRefs) {
-                            Schema discSchema = schemas.get(discRef);
-                            Set<String> itemRefs = getSimpleRefFromSchemaRef(discSchema, schemas, schemaToAllSimpleRefs, visited);
-                            simpleRefs.addAll(itemRefs);
-
-                            Set<String> propAllRefs = getAllSimpleRefs(discSchema);
-                            simpleRefs.addAll(propAllRefs);
-                        }
-                        simpleRefs.addAll(allSimpleRefs);
-                    }
-                }
-            });
-        }
-
-        if (targetSchema.getProperties() != null) {
-            targetSchema.getProperties().forEach((propName, prop) -> {
-                Set<String> propRefs = getSimpleRefFromSchemaRef(prop, schemas, schemaToAllSimpleRefs, visited);
-                simpleRefs.addAll(propRefs);
-
-                Set<String> propAllRefs = getAllSimpleRefs(prop);
-                simpleRefs.addAll(propAllRefs);
-
-                if (prop.getItems() != null) {
-                    Set<String> itemRefs = getSimpleRefFromSchemaRef(prop.getItems(), schemas, schemaToAllSimpleRefs, visited);
-                    simpleRefs.addAll(itemRefs);
-
-                    Set<String> itemAllSimpleRefs = getAllSimpleRefs(prop.getItems());
-                    simpleRefs.addAll(itemAllSimpleRefs);
-                }
-            });
-        }
-
-        List<Schema<?>> innerSchemas = getAllInnerSchemas(targetSchema);
-        for (Schema<?> innerSchema : innerSchemas) {
-            Set<String> innerSchemaRefs = getSimpleRefRecursive(targetName, innerSchema, schemas, schemaToAllSimpleRefs, visited);
-            simpleRefs.addAll(innerSchemaRefs);
-
-            Set<String> itemAllSimpleRefs = getAllSimpleRefs(innerSchema);
-            simpleRefs.addAll(itemAllSimpleRefs);
-        }
-
-        Set<String> innerSimpleRefs = new HashSet<>();
-        for (String simpleRef : simpleRefs) {
-            Schema schemaRef = schemas.get(simpleRef);
-            Set<String> innerSchemaRefs = getSimpleRefRecursive(simpleRef, schemaRef, schemas, schemaToAllSimpleRefs, visited);
-            innerSimpleRefs.addAll(innerSchemaRefs);
-        }
-
-        simpleRefs.addAll(innerSimpleRefs);
-        return simpleRefs;
-    }
-
-    private Set<String> getSimpleRefFromSchemaRef(Schema<?> targetSchema,
-                                                  Map<String, Schema> schemas,
-                                                  Map<String, Set<String>> discriminatorSchemaRefs,
-                                                  Set<String> visited) {
-        if (targetSchema.get$ref() == null) {
-            return Collections.emptySet();
-        }
-
-        final Set<String> refs = new HashSet<>();
-        String targetRef = ModelUtils.getSimpleRef(targetSchema.get$ref());
-        refs.add(targetRef);
-
-        Schema targetRefSchema = schemas.get(targetRef);
-        if (targetRefSchema != null) {
-            Set<String> itemsRefs = getSimpleRefRecursive(targetRef, targetRefSchema, schemas, discriminatorSchemaRefs, visited);
-            refs.addAll(itemsRefs);
-        }
-
-        return refs;
-    }
-
-    private Set<String> getAllSimpleRefs(Schema req) {
-        return getAllSimpleRefs(req, new HashSet<>());
-    }
-
-    private Set<String> getAllSimpleRefs(Schema req, Set<Schema<?>> visited) {
-        Set<String> itemAllRefs = getAllRefs(req, visited);
-        return itemAllRefs.stream()
-            .map(ModelUtils::getSimpleRef)
-            .collect(Collectors.toSet());
-    }
-
-    private Set<String> getAllRefs(Schema req) {
-        return getAllRefs(req, new HashSet<>());
-    }
-
-    private Set<String> getAllRefs(Schema req, Set<Schema<?>> visited) {
-        if (req == null) {
-            return Collections.emptySet();
-        } else if (req instanceof ObjectSchema
-            && visited.stream().anyMatch(s -> s == req)) {
-            return Collections.emptySet();
-        } else if (req.get$ref() != null && visited.stream().anyMatch(s -> s.get$ref() != null && s.get$ref().equals(req.get$ref()))) {
-            return Collections.emptySet();
-        }
-
-        if (req instanceof ObjectSchema) {
-            visited.add(req);
-        }
-
-        Set<String> refs = new HashSet<>();
-        if (req.get$ref() != null) {
-            refs.add(req.get$ref());
-        }
-
-        List<Schema<?>> innerSchemas = getAllInnerSchemas(req);
-        for (Schema<?> innerSchema : innerSchemas) {
-            if (innerSchema.get$ref() != null) {
-                refs.add(innerSchema.get$ref());
-            }
-
-            visited.add(innerSchema);
-            Set<String> schemaRefs = getAllRefs(innerSchema, visited);
-            refs.addAll(schemaRefs);
-        }
-
-        return refs;
-    }
-
-    private List<Schema<?>> getAllInnerSchemas(Schema req) {
-        List<Schema<?>> schemas = new ArrayList<>();
-
-        Schema referencedSchema = ModelUtils.getReferencedSchema(openAPI, req);
-        if (referencedSchema != req) {
-            schemas.add(referencedSchema);
-        }
-
-        if (req.getAllOf() != null) {
-            for (Object s : req.getAllOf()) {
-                if (s instanceof Schema<?> schema) {
-                    schemas.add(schema);
-                }
-            }
-        }
-
-        if (req.getAnyOf() != null) {
-            for (Object s : req.getAnyOf()) {
-                if (s instanceof Schema<?> schema) {
-                    schemas.add(schema);
-                }
-            }
-        }
-
-        if (req.getOneOf() != null) {
-            for (Object s : req.getOneOf()) {
-                if (s instanceof Schema<?> schema) {
-                    schemas.add(schema);
-                }
-            }
-        }
-
-        if (req.getItems() != null) {
-            schemas.add(req.getItems());
-        }
-
-        if (req.getAdditionalProperties() instanceof Schema<?> s) {
-            schemas.add(s);
-        }
-
-        if (req.getAdditionalItems() != null) {
-            schemas.add(req.getAdditionalItems());
-        }
-
-        return schemas;
-    }
-
     // only access point Before models will be generated
     @Override
     public void processOpenAPI(OpenAPI openAPI) {
         super.processOpenAPI(openAPI);
-        setFilteredSchemaComponentsIfEnabled(openAPI);
+        if (params.filterWithModels && openapiNormalizer.containsKey("FILTER")) {
+            new UnusedSchemaFilter(openAPI).markUnusedSchemas();
+        }
     }
 
     @Override
@@ -1516,47 +635,23 @@ public class KoraCodegen extends DefaultCodegen {
         }
         // called per tag right before its api templates are rendered, so request mappers file is skipped when there is nothing to put in it
         var isClient = params.codegenMode.isClient();
-        var lang = params.codegenMode.isJava() ? "java" : "kotlin";
-        var side = isClient ? "Client" : "Server";
-        var requestMappersTemplate = lang + side + "RequestMappers.mustache";
         var hasRequestMappers = operationList.stream()
-            .anyMatch(op -> op.getHasFormParams() || isClient && AbstractGenerator.customBodyContentType(op.bodyParam) != null);
-        if (hasRequestMappers) {
-            apiTemplateFiles.put(requestMappersTemplate, side + "RequestMappers." + (params.codegenMode.isJava() ? "java" : "kt"));
-        } else {
-            apiTemplateFiles.remove(requestMappersTemplate);
-        }
+            .anyMatch(op -> op.getHasFormParams() || isClient && MediaTypes.customBodyContentType(op.bodyParam) != null);
+        generatedFiles.useRequestMappers(hasRequestMappers);
         for (var op : operationList) {
             for (var p : op.formParams) {
-                var tag = AbstractGenerator.formPartTag(p);
+                var tag = FormParts.formPartTag(p);
                 if (tag == null) {
                     continue;
                 }
-                if (defaultFormPartConverters.isEmpty() && requiredFormPartConverters.isEmpty()) {
-                    // supporting files are rendered after all api files
-                    var ext = params.codegenMode.isJava() ? "java" : "kt";
-                    this.supportingFiles.add(new SupportingFile(lang + "FormPartsModule.mustache", apiFileFolder() + File.separator + FormPartsModuleGenerator.CLASS_NAME + "." + ext));
+                if (formPartConverters.isEmpty()) {
+                    generatedFiles.addFormPartsModule();
                 }
-                var part = "  - " + op.operationId + "." + p.baseName + " (" + AbstractGenerator.formPartContentType(p) + "): @Tag(" + FormPartsModuleGenerator.CLASS_NAME + "." + tag + ".class) " + p.dataType;
-                (AbstractGenerator.hasDefaultFormPartConverter(p) ? defaultFormPartConverters : requiredFormPartConverters).add(part);
+                formPartConverters.add(op, p, tag);
             }
         }
         this.operationsByClassName.put(objs.getOperations().getClassname(), objs);
         return objs;
-    }
-
-    public static boolean isContentJson(CodegenParameter parameter) {
-        return parameter.containerType != null && AbstractGenerator.isJsonMediaType(parameter.containerType)
-            || isContentJson(parameter.getContent());
-    }
-
-    public static boolean isContentJson(@Nullable Map<String, CodegenMediaType> content) {
-        if (content == null) {
-            return false;
-        }
-
-        // the same rule as for a form part: application/json, text/json and the `+json` suffix
-        return content.keySet().stream().anyMatch(AbstractGenerator::isJsonMediaType);
     }
 
     public String upperCase(String name) {
@@ -1577,157 +672,26 @@ public class KoraCodegen extends DefaultCodegen {
         }
         // webhooks are not generated: the API templates only render `paths` operations
         openAPI.setWebhooks(null);
-        clientOperationNames.clear();
-        if (params.codegenMode.isClient() && openAPI.getPaths() != null) {
-            reserveClientOperationNames(openAPI);
-        }
+        operationNames.reserveClientNames(openAPI);
         security.fromOpenapi(openAPI, params.useSecurityDeclarationOrder, name -> upperCase(toVarName(name)));
-        var securitySchemas = openAPI.getComponents().getSecuritySchemes();
-        if (params.codegenMode.isJava()) {
-            var modelPackage = modelFileFolder() + File.separator + "package-info.java";
-            this.supportingFiles.add(new SupportingFile("modelPackage.mustache", modelPackage));
-            var apiPackage = apiFileFolder() + File.separator + "package-info.java";
-            this.supportingFiles.add(new SupportingFile("apiPackage.mustache", apiPackage));
-        }
-        if (!Objects.requireNonNullElse(securitySchemas, Map.of()).isEmpty() && (params.codegenMode.isServer() || params.codegenMode.isClient() && !params.authAsMethodArgument)) {
-            switch (params.codegenMode) {
-                case JAVA_CLIENT -> {
-                    var securitySchemaClass = apiFileFolder() + File.separator + "ApiSecurity.java";
-                    this.supportingFiles.add(new SupportingFile("javaClientSecuritySchema.mustache", securitySchemaClass));
-                }
-                case JAVA_SERVER -> {
-                    var securitySchemaClass = apiFileFolder() + File.separator + "ApiSecurity.java";
-                    this.supportingFiles.add(new SupportingFile("javaServerSecuritySchema.mustache", securitySchemaClass));
-                }
-                case KOTLIN_CLIENT -> {
-                    var securitySchemaClass = apiFileFolder() + File.separator + "ApiSecurity.kt";
-                    this.supportingFiles.add(new SupportingFile("kotlinClientSecuritySchema.mustache", securitySchemaClass));
-                }
-                case KOTLIN_SERVER -> {
-                    var securitySchemaClass = apiFileFolder() + File.separator + "ApiSecurity.kt";
-                    this.supportingFiles.add(new SupportingFile("kotlinServerSecuritySchema.mustache", securitySchemaClass));
-                }
-            }
-
-        }
-    }
-
-    private void reserveClientOperationNames(OpenAPI openAPI) {
-        var usedNames = new HashSet<String>();
-        var conflictingNames = new LinkedHashMap<String, String>();
-        for (var path : openAPI.getPaths().values()) {
-            for (var operation : path.readOperations()) {
-                var id = operation.getOperationId();
-                if (StringUtils.isEmpty(id)) {
-                    continue;
-                }
-                var name = normalizeOperationId(id);
-                if (CLIENT_CONFIG_METHOD_NAMES.contains(name)) {
-                    conflictingNames.put(id, name);
-                } else {
-                    usedNames.add(name);
-                }
-            }
-        }
-        for (var entry : conflictingNames.entrySet()) {
-            var base = camelize("call_" + entry.getValue(), CamelizeOption.LOWERCASE_FIRST_CHAR);
-            var name = base;
-            for (int suffix = 2; !usedNames.add(name); suffix++) {
-                name = base + suffix;
-            }
-            clientOperationNames.put(entry.getKey(), name);
-            LOGGER.warn("{} (reserved client config name) cannot be used as method name. Renamed to {}", entry.getKey(), name);
-        }
-    }
-
-    private String transliteIfNeeded(String name) {
-        for (int i = 0; i < name.length(); i++) {
-            if (Character.UnicodeBlock.of(name.charAt(i)).equals(Character.UnicodeBlock.CYRILLIC)) {
-                String cyrillicToLatin = "Russian-Latin/BGN";
-                Transliterator.getAvailableIDs();
-                Transliterator toLatinTrans = Transliterator.getInstance(cyrillicToLatin);
-                return toLatinTrans.transliterate(name);
-            }
-        }
-
-        return name;
+        generatedFiles.addSupportingFiles(openAPI.getComponents().getSecuritySchemes());
     }
 
     @Override
     public String sanitizeName(String name, String removeCharRegEx, ArrayList<String> exceptionList) {
         // transliterate first, otherwise every cyrillic character is removed as a non-word one
-        return super.sanitizeName(transliteIfNeeded(name), removeCharRegEx, exceptionList);
+        return super.sanitizeName(CyrillicNames.toLatin(name), removeCharRegEx, exceptionList);
     }
 
     @Override
     public String toEnumName(CodegenProperty property) {
-        String name = transliteIfNeeded(property.name);
+        String name = CyrillicNames.toLatin(property.name);
         return sanitizeName(camelize(name)) + "Enum";
     }
 
     @Override
     public String toEnumVarName(String value, String datatype) {
-        if (value.length() == 0) {
-            return "EMPTY";
-        }
-
-        // for symbol, e.g. $, #
-        if (getSymbolName(value) != null) {
-            return getSymbolName(value).toUpperCase(Locale.ROOT);
-        }
-
-        value = transliteIfNeeded(value);
-        String upperSnakeCase = getUpperSnakeCase(value, Locale.ROOT);
-
-        // number
-        if ("Integer".equals(datatype) || "Int".equals(datatype) || "Long".equals(datatype) ||
-            "Float".equals(datatype) || "Double".equals(datatype) || "BigDecimal".equals(datatype)) {
-            String varName = "NUMBER_" + upperSnakeCase;
-            varName = varName.replaceAll("-", "MINUS_");
-            varName = varName.replaceAll("\\+", "PLUS_");
-            varName = varName.replaceAll("\\.", "_DOT_");
-            return varName;
-        }
-
-        // string
-        String var = upperSnakeCase.replaceAll("\\W+", "_").toUpperCase(Locale.ROOT);
-        if (var.matches("\\d.*")) {
-            return "_" + var;
-        } else {
-            return var;
-        }
-    }
-
-    @Deprecated
-    public String toEnumVarNameDeprecated(String value, String datatype) {
-        if (value.length() == 0) {
-            return "EMPTY";
-        }
-
-        // for symbol, e.g. $, #
-        if (getSymbolName(value) != null) {
-            return getSymbolName(value).toUpperCase(Locale.ROOT);
-        }
-
-        value = transliteIfNeeded(value);
-
-        // number
-        if ("Integer".equals(datatype) || "Int".equals(datatype) || "Long".equals(datatype) ||
-            "Float".equals(datatype) || "Double".equals(datatype) || "BigDecimal".equals(datatype)) {
-            String varName = "NUMBER_" + value;
-            varName = varName.replaceAll("-", "MINUS_");
-            varName = varName.replaceAll("\\+", "PLUS_");
-            varName = varName.replaceAll("\\.", "_DOT_");
-            return varName;
-        }
-
-        // string
-        String var = value.replaceAll("\\W+", "_").toUpperCase(Locale.ROOT);
-        if (var.matches("\\d.*")) {
-            return "_" + var;
-        } else {
-            return var;
-        }
+        return enumVarNames.name(value, datatype);
     }
 
     @Override
@@ -1738,29 +702,6 @@ public class KoraCodegen extends DefaultCodegen {
             ? findCommonPrefixOfVars(values).length()
             : 0;
 
-        for (Object value : values) {
-            String enumName = truncateIdx == 0
-                ? String.valueOf(value)
-                : value.toString().substring(truncateIdx);
-
-            if (enumName.isEmpty()) {
-                enumName = value.toString();
-            }
-
-            final String finalEnumName = toEnumVarName(enumName, dataType);
-            final String finalEnumNameDeprecated = toEnumVarNameDeprecated(enumName, dataType);
-
-            if (!finalEnumNameDeprecated.equals(finalEnumName)) {
-                enumVars.stream()
-                    .filter(e -> finalEnumName.equals(e.get("name")))
-                    .findFirst()
-                    .ifPresent(enumVar -> enumVar.put("nameDeprecated", finalEnumNameDeprecated));
-
-            }
-        }
-
-        // values that differ only in dropped characters, like `Etc/GMT+1` and `Etc/GMT-1`, get the same name:
-        // `+` is spelled out as `PLUS` in such names, so they stay readable and do not depend on the order of values
         var rawNames = new ArrayList<String>();
         for (Object value : values) {
             String rawName = truncateIdx == 0
@@ -1768,25 +709,7 @@ public class KoraCodegen extends DefaultCodegen {
                 : value.toString().substring(truncateIdx);
             rawNames.add(rawName.isEmpty() ? value.toString() : rawName);
         }
-        var names = rawNames.stream().map(n -> toEnumVarName(n, dataType)).toList();
-        for (int i = 0; i < names.size() && i < enumVars.size(); i++) {
-            var name = names.get(i);
-            if (Collections.frequency(names, name) > 1 && rawNames.stream().anyMatch(n -> n.contains("+") && name.equals(toEnumVarName(n, dataType)))) {
-                enumVars.get(i).put("name", toEnumVarName(rawNames.get(i).replace("+", "_PLUS_"), dataType));
-            }
-        }
-
-        // any other collision gets a numeric suffix
-        var usedNames = new HashSet<String>();
-        for (var enumVar : enumVars) {
-            var name = (String) enumVar.get("name");
-            var uniqueName = name;
-            for (int i = 2; !usedNames.add(uniqueName); i++) {
-                uniqueName = name + "_" + i;
-            }
-            enumVar.put("name", uniqueName);
-        }
-
+        enumVarNames.assign(enumVars, rawNames, dataType);
         return enumVars;
     }
 
@@ -1798,7 +721,7 @@ public class KoraCodegen extends DefaultCodegen {
             CodegenModel cm = mo.getModel();
 
             if (cm.isEnum && cm.allowableValues != null) {
-                addDeprecatedEnumVars(cm.allowableValues);
+                EnumVarNames.addDeprecatedNames(cm.allowableValues);
             }
         }
 
@@ -1815,26 +738,7 @@ public class KoraCodegen extends DefaultCodegen {
         }
 
         if (allowableValues != null) {
-            addDeprecatedEnumVars(allowableValues);
-        }
-    }
-
-    private static void addDeprecatedEnumVars(Map<String, Object> allowableValues) {
-        List<Map<String, Object>> enumVars = (List<Map<String, Object>>) allowableValues.get("enumVars");
-        if (enumVars == null) {
-            return;
-        }
-        List<Map<String, Object>> enumVarsDeprecated = new ArrayList<>();
-        for (Map<String, Object> enumVar : enumVars) {
-            if (enumVar.containsKey("nameDeprecated")) {
-                enumVarsDeprecated.add(Map.of("name", enumVar.get("nameDeprecated"),
-                    "nameNew", enumVar.get("name"),
-                    "value", enumVar.get("value")));
-            }
-        }
-
-        if (!enumVarsDeprecated.isEmpty()) {
-            allowableValues.put("enumVarsDeprecated", enumVarsDeprecated);
+            EnumVarNames.addDeprecatedNames(allowableValues);
         }
     }
 
@@ -1903,71 +807,10 @@ public class KoraCodegen extends DefaultCodegen {
         }
         var requestBody = ModelUtils.getReferencedRequestBody(this.openAPI, operation.getRequestBody());
         if (requestBody != null && requestBody.getContent() != null) {
-            for (var content : requestBody.getContent().entrySet()) {
-                var encodings = content.getValue().getEncoding();
-                if (encodings == null) {
-                    continue;
-                }
-                var urlEncoded = content.getKey().toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded");
-                for (var p : op.formParams) {
-                    var encoding = encodings.get(p.baseName);
-                    if (encoding == null) {
-                        continue;
-                    }
-                    if (encoding.getHeaders() != null && !encoding.getHeaders().isEmpty()) {
-                        LOGGER.warn("`encoding.headers` of form field `{}` in operation `{}` are not supported: headers {} of the part are neither sent nor read",
-                            p.baseName, op.operationId, encoding.getHeaders().keySet());
-                    }
-                    if (urlEncoded && encoding.getExplode() != null) {
-                        p.vendorExtensions.put(AbstractGenerator.FORM_EXPLODE_EXTENSION, encoding.getExplode());
-                    }
-                }
-            }
+            FormFieldEncodings.apply(op, requestBody.getContent());
         }
         security.registerOperation(op.operationId, operation);
         return op;
-    }
-
-    private static CodegenModel reconcileInlineEnums(CodegenModel codegenModel, CodegenModel parentCodegenModel) {
-        // This generator uses inline classes to define enums, which breaks when
-        // dealing with models that have subTypes. To clean this up, we will analyze
-        // the parent and child models, look for enums that match, and remove
-        // them from the child models and leave them in the parent.
-        // Because the child models extend the parents, the enums will be available via the parent.
-
-        // Only bother with reconciliation if the parent model has enums.
-        if (!parentCodegenModel.hasEnums) {
-            return codegenModel;
-        }
-
-        // Get the properties for the parent and child models
-        final List<CodegenProperty> parentModelCodegenProperties = parentCodegenModel.vars;
-        List<CodegenProperty> codegenProperties = codegenModel.vars;
-
-        // Iterate over all of the parent model properties
-        boolean removedChildEnum = false;
-        for (CodegenProperty parentModelCodegenPropery : parentModelCodegenProperties) {
-            // Look for enums
-            if (parentModelCodegenPropery.isEnum) {
-                // Now that we have found an enum in the parent class,
-                // and search the child class for the same enum.
-                Iterator<CodegenProperty> iterator = codegenProperties.iterator();
-                while (iterator.hasNext()) {
-                    CodegenProperty codegenProperty = iterator.next();
-                    if (codegenProperty.isEnum && codegenProperty.equals(parentModelCodegenPropery)) {
-                        // We found an enum in the child class that is
-                        // a duplicate of the one in the parent, so remove it.
-                        iterator.remove();
-                        removedChildEnum = true;
-                    }
-                }
-            }
-        }
-
-        if (removedChildEnum) {
-            codegenModel.vars = codegenProperties;
-        }
-        return codegenModel;
     }
 
     private static String sanitizePackageName(String packageName) {
@@ -2064,33 +907,7 @@ public class KoraCodegen extends DefaultCodegen {
 
     @Override
     public void postProcessFile(File file, String fileType) {
-        if (file == null) {
-            return;
-        }
-
-        String javaPostProcessFile = System.getenv("JAVA_POST_PROCESS_FILE");
-        if (StringUtils.isEmpty(javaPostProcessFile)) {
-            return; // skip if JAVA_POST_PROCESS_FILE env variable is not defined
-        }
-
-        // only process files with java extension
-        if ("java".equals(FilenameUtils.getExtension(file.toString()))) {
-            String command = javaPostProcessFile + " " + file;
-            try {
-                Process p = Runtime.getRuntime().exec(command);
-                p.waitFor();
-                int exitValue = p.exitValue();
-                if (exitValue != 0) {
-                    LOGGER.error("Error running the command ({}). Exit value: {}", command, exitValue);
-                } else {
-                    LOGGER.info("Successfully executed: {}", command);
-                }
-            } catch (InterruptedException | IOException e) {
-                LOGGER.error("Error running the command ({}). Exception: {}", command, e.getMessage());
-                // Restore interrupted state
-                Thread.currentThread().interrupt();
-            }
-        }
+        JavaPostProcessCommand.run(file);
     }
 
     @Override
@@ -2162,6 +979,9 @@ public class KoraCodegen extends DefaultCodegen {
         gen.operationsByClassName = operationsByClassName;
         gen.security = security;
         gen.typeMapping = typeMapping;
+        gen.naming = new KoraCodegen();
+        gen.hierarchy = new ModelHierarchy(models, modelPackage, gen.naming);
+        gen.unions = new Unions(models, modelPackage);
     }
 
     <C, T extends AbstractGenerator<C, JavaFile>> Mustache.Lambda javaGen(T gen) {
@@ -2180,22 +1000,14 @@ public class KoraCodegen extends DefaultCodegen {
 
     @Override
     public void postProcess() {
-        var converter = params.codegenMode.isClient() ? "HttpClientParameterWriter" : "HttpServerParameterReader";
-        if (!defaultFormPartConverters.isEmpty()) {
-            LOGGER.info("Form parts of a JSON-like media type are converted with the @Json {} by default components of {}, provide own component with the tag to override:\n{}",
-                converter, FormPartsModuleGenerator.CLASS_NAME, String.join("\n", defaultFormPartConverters));
-        }
-        if (!requiredFormPartConverters.isEmpty()) {
-            LOGGER.info("Form parts of a non-JSON media type have no default converter, provide a {} component with the tag for each of them:\n{}",
-                converter, String.join("\n", requiredFormPartConverters));
-        }
+        formPartConverters.log(params.codegenMode.isClient());
         if (!params.codegenMode.isClient() || operationsByClassName.isEmpty()) {
             return;
         }
 
         var clients = operationsByClassName.keySet().stream()
             .sorted()
-            .map(clientName -> "  - " + clientName + " -> " + clientConfigPath(clientName) + " (configPath)")
+            .map(clientName -> "  - " + clientName + " -> " + params.clientConfigPath(clientName) + " (configPath)")
             .collect(Collectors.joining("\n"));
         LOGGER.info("Generated Kora OpenAPI HTTP clients and config paths:\n{}", clients);
     }

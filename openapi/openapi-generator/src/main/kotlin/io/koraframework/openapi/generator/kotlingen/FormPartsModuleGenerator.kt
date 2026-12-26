@@ -2,6 +2,8 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.FormParts
 import io.koraframework.openapi.generator.javagen.FormPartsModuleGenerator.CLASS_NAME
 import java.util.TreeMap
 import java.util.TreeSet
@@ -23,15 +25,15 @@ class FormPartsModuleGenerator : AbstractKotlinGenerator<Map<String, Any>>() {
         for (operations in TreeMap(operationsByClassName).values) {
             for (operation in operations.operations.operation) {
                 for (p in operation.formParams) {
-                    val tag = formPartTag(p) ?: continue
+                    val tag = FormParts.formPartTag(p) ?: continue
                     tags.add(tag)
-                    if (hasDefaultFormPartConverter(p)) {
+                    if (FormParts.hasDefaultFormPartConverter(p)) {
                         val paramType = asType(p).asKt()
                         // an array part is converted element by element
                         val valueType = (if (p.isArray) (paramType as ParameterizedTypeName).typeArguments.single() else paramType)
                             .copy(nullable = false, annotations = emptyList())
                         defaultConverters.computeIfAbsent(DefaultConverter(tag, valueType)) { ArrayList() }
-                            .add("${operation.operationId}.${p.baseName} (${formPartContentType(p)})")
+                            .add("${operation.operationId}.${p.baseName} (${FormParts.formPartContentType(p)})")
                     }
                 }
             }

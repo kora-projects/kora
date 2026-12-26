@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
-import io.koraframework.openapi.generator.CodegenParams
-import io.koraframework.openapi.generator.SecurityData
-import io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.CodegenParams
+import io.koraframework.openapi.generator.common.SecurityData
+import io.koraframework.openapi.generator.common.CodegenParams.ClientResponseMode.SUCCESSFUL
 import org.apache.commons.lang3.StringUtils
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.CodegenResponse

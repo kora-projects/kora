@@ -1,6 +1,13 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
+import io.koraframework.openapi.generator.common.ModelHierarchy.AllowedValues;
+import io.koraframework.openapi.generator.common.ModelHierarchy.InlineEnum;
+import io.koraframework.openapi.generator.common.Unions;
+import io.koraframework.openapi.generator.common.Unions.JsonValueKind;
+import io.koraframework.openapi.generator.common.Unions.OneOfMember;
+import io.koraframework.openapi.generator.javagen.EnumMapperModules.EnumMapping;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.openapitools.codegen.CodegenModel;
@@ -16,8 +23,6 @@ import java.util.stream.Collectors;
 
 public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
     private record Field(String name, String jsonName, TypeName type, boolean required, boolean nullable, String description, String defaultValue, String example) {}
-    private record EnumMapping(ClassName className, CodegenModel model) {}
-
     @Override
     public JavaFile generate(ModelsMap ctx) {
         var models = ctx.getModels();
@@ -34,7 +39,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
             type = buildEnum(ctx, model);
         } else if (model.discriminator != null) {
             type = buildSealed(ctx, model);
-        } else if (isUnionWithoutDiscriminator(model)) {
+        } else if (Unions.isUnionWithoutDiscriminator(model)) {
             type = buildOneOfWithoutDiscriminator(model);
         } else {
             type = buildRecord(ctx, model);
@@ -57,16 +62,16 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
             b.addAnnotation(Classes.valid);
         }
         var permittedSubclasses = new HashSet<ClassName>();
-        for (var mappedModel : discriminatorMappedModels(model)) {
+        for (var mappedModel : hierarchy.discriminatorMappedModels(model)) {
             permittedSubclasses.add((ClassName) asType(mappedModel.getModel()));
         }
         b.addPermittedSubclasses(permittedSubclasses);
         for (var field : model.allVars) {
             if (field.name.equals(model.discriminator.getPropertyName())) {
-                requireDiscriminatorProperty(model, field);
+                hierarchy.requireDiscriminatorProperty(model, field);
             }
             var type = fieldType(field);
-            var inlineEnum = inlineEnum(model, field);
+            var inlineEnum = hierarchy.inlineEnum(model, field);
             if (inlineEnum != null) {
                 // subtypes implement this accessor, so they share the enum nested here instead of declaring one each
                 var enumModel = enumModel(inlineEnum);
@@ -120,11 +125,11 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         }
         for (var entry : models.entrySet()) {
             var m = entry.getValue().getModels().getFirst().getModel();
-            var unionMembers = unionMemberSchemas(m);
+            var unionMembers = Unions.unionMemberSchemas(m);
             if (unionMembers != null) {
                 var isSuper = false;
                 for (var codegenProperty : unionMembers) {
-                    if (codegenProperty.getDataType() != null && codegenProperty.getDataType().equals(model.getDataType()) || isOneOfMember(codegenProperty, model)) {
+                    if (codegenProperty.getDataType() != null && codegenProperty.getDataType().equals(model.getDataType()) || unions.isOneOfMember(codegenProperty, model)) {
                         superinterfaces.add((ClassName) asType(m));
                         isSuper = true;
                         break;
@@ -138,7 +143,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
             }
             if (m.discriminator != null) {
                 var isSuper = false;
-                for (var mappedModel : discriminatorMappedModels(m)) {
+                for (var mappedModel : hierarchy.discriminatorMappedModels(m)) {
                     if (mappedModel.getModelName().equals(model.classname)) {
                         superinterfaces.add((ClassName) asType(m));
                         discriminatorFields.add(m.discriminator.getPropertyName());
@@ -186,7 +191,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
             }
             checkSealedParentProperty(model, field);
             if (discriminatorFields.contains(field.name)) {
-                requireDiscriminatorProperty(model, field);
+                hierarchy.requireDiscriminatorProperty(model, field);
             }
             if (field.isAnyType) {
                 var parentFieldMaybe = parentFields.get(field.name);
@@ -195,7 +200,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
                 }
             }
             var fieldType = fieldType(field);
-            var inlineEnum = inlineEnum(model, field);
+            var inlineEnum = hierarchy.inlineEnum(model, field);
             if (inlineEnum != null) {
                 var enumModel = enumModel(inlineEnum);
                 var enumClassName = ClassName.get(modelPackage, inlineEnum.owner().classname, enumModel.name);
@@ -205,7 +210,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
                 fieldType = inlineEnumFieldType(field, enumClassName);
             }
             @SuppressWarnings("unchecked")
-            var anyOfTypes = (List<CodegenProperty>) field.vendorExtensions.get(ANY_OF_TYPES_EXTENSION);
+            var anyOfTypes = (List<CodegenProperty>) field.vendorExtensions.get(Unions.ANY_OF_TYPES_EXTENSION);
             if (anyOfTypes != null) {
                 // members of an anyOf declare the property with different types: its value is one of them
                 var valueType = ClassName.get(modelPackage, model.classname, capitalize(field.name) + "Value");
@@ -221,7 +226,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
                     fieldType = valueType;
                 }
             }
-            var allowedValues = allowedValues(model, field);
+            var allowedValues = hierarchy.allowedValues(model, field);
             if (allowedValues != null) {
                 valueChecks.add(allowedValuesCheck(model, field, allowedValues));
             }
@@ -483,26 +488,27 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
 
     private void writeEnumMapperModules(ModelsMap ctx) {
         var model = ctx.getModels().getFirst().getModel();
+        var mapperModules = new EnumMapperModules(modelPackage, params.codegenMode.isClient(), generated());
         var modules = new LinkedHashMap<String, JavaFile>();
         if (model.isEnum) {
             var enumClassName = ClassName.get(modelPackage, model.classname);
             var moduleName = enumMapperModuleName(enumClassName);
-            modules.put(moduleName, buildEnumMapperModuleFile(moduleName, List.of(new EnumMapping(enumClassName, model))));
+            modules.put(moduleName, mapperModules.build(moduleName, List.of(new EnumMapping(enumClassName, enumValueType(model)))));
         }
         var nestedEnums = new ArrayList<EnumMapping>();
         for (var field : model.allVars) {
-            var inlineEnum = inlineEnum(model, field);
+            var inlineEnum = hierarchy.inlineEnum(model, field);
             // the enum a subtype shares with its sealed parent has its mappers in the module of the parent
             if (inlineEnum == null || inlineEnum.owner() != model) {
                 continue;
             }
             var enumModel = enumModel(inlineEnum);
             var enumClassName = ClassName.get(modelPackage, model.getClassname(), enumModel.name);
-            nestedEnums.add(new EnumMapping(enumClassName, enumModel));
+            nestedEnums.add(new EnumMapping(enumClassName, enumValueType(enumModel)));
         }
         if (!nestedEnums.isEmpty()) {
             var moduleName = nestedEnumMapperModuleName(model.classname);
-            modules.put(moduleName, buildEnumMapperModuleFile(moduleName, nestedEnums));
+            modules.put(moduleName, mapperModules.build(moduleName, nestedEnums));
         }
         for (var module : modules.entrySet()) {
             try {
@@ -534,7 +540,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         var enumSource = inlineEnum.source();
         enumModel.name = enumSource.enumName;
         enumModel.allowableValues = new HashMap<>(enumSource.allowableValues);
-        enumModel.allowableValues.put("enumVars", inlineEnumVars(inlineEnum));
+        enumModel.allowableValues.put("enumVars", hierarchy.inlineEnumVars(inlineEnum));
         enumModel.dataType = enumSource.dataType;
         enumModel.description = enumSource.description;
         enumModel.vendorExtensions = enumSource.vendorExtensions;
@@ -584,17 +590,6 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         return null;
     }
 
-    private JavaFile buildEnumMapperModuleFile(String moduleName, List<EnumMapping> enums) {
-        var module = TypeSpec.interfaceBuilder(moduleName)
-            .addAnnotation(generated())
-            .addAnnotation(Classes.module)
-            .addModifiers(Modifier.PUBLIC);
-        for (var enumMapping : enums) {
-            addEnumMapperFactories(module, enumMapping.className(), enumMapping.model());
-        }
-        return JavaFile.builder(modelPackage, module.build()).build();
-    }
-
     private String enumMapperModuleName(ClassName enumClassName) {
         return String.join("", enumClassName.simpleNames()) + "MapperModule";
     }
@@ -618,108 +613,6 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         return candidate;
     }
 
-    private void addEnumMapperFactories(TypeSpec.Builder module, ClassName enumClassName, CodegenModel model) {
-        var enumValueType = enumValueType(model);
-        var enumSimpleName = enumClassName.simpleName();
-
-        var jsonWriter = MethodSpec.methodBuilder(StringUtils.uncapitalize(enumSimpleName) + "JsonWriter")
-            .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .addAnnotation(Classes.defaultComponent)
-            .returns(ParameterizedTypeName.get(Classes.jsonWriter, enumClassName));
-        if (isInlineEnumJsonValueType(enumValueType)) {
-            jsonWriter.addStatement("return new $T<>($T.values(), $T::getValue, $L)", Classes.enumJsonWriter, enumClassName, enumClassName, enumJsonWriter(enumValueType));
-        } else {
-            jsonWriter
-                .addParameter(ParameterizedTypeName.get(Classes.jsonWriter, enumValueType), "delegate")
-                .addStatement("return new $T<>($T.values(), $T::getValue, delegate)", Classes.enumJsonWriter, enumClassName, enumClassName);
-        }
-        module.addMethod(jsonWriter.build());
-
-        var jsonReader = MethodSpec.methodBuilder(StringUtils.uncapitalize(enumSimpleName) + "JsonReader")
-            .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .addAnnotation(Classes.defaultComponent)
-            .returns(ParameterizedTypeName.get(Classes.jsonReader, enumClassName));
-        if (isInlineEnumJsonValueType(enumValueType)) {
-            jsonReader.addStatement("return new $T<>($T.values(), $T::getValue, $L)", Classes.enumJsonReader, enumClassName, enumClassName, enumJsonReader(enumValueType));
-        } else {
-            jsonReader
-                .addParameter(ParameterizedTypeName.get(Classes.jsonReader, enumValueType), "delegate")
-                .addStatement("return new $T<>($T.values(), $T::getValue, delegate)", Classes.enumJsonReader, enumClassName, enumClassName);
-        }
-        module.addMethod(jsonReader.build());
-
-        if (params.codegenMode.isClient()) {
-            module.addMethod(MethodSpec.methodBuilder(StringUtils.uncapitalize(enumSimpleName) + "StringParameterConverter")
-                .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addAnnotation(Classes.defaultComponent)
-                .returns(ParameterizedTypeName.get(Classes.stringParameterConverter, enumClassName))
-                .addStatement("return new $T<>($T.values(), v -> String.valueOf(v.getValue()))", Classes.enumStringParameterConverter, enumClassName)
-                .build());
-        } else {
-            module.addMethod(MethodSpec.methodBuilder(StringUtils.uncapitalize(enumSimpleName) + "StringParameterReader")
-                .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addAnnotation(Classes.defaultComponent)
-                .returns(ParameterizedTypeName.get(Classes.stringParameterReader, enumClassName))
-                .addStatement("return new $T<>($T.values(), v -> String.valueOf(v.getValue()))", Classes.enumStringParameterReader, enumClassName)
-                .build());
-        }
-
-    }
-
-    private boolean isInlineEnumJsonValueType(TypeName enumValueType) {
-        return enumValueType.equals(ClassName.get(String.class))
-               || enumValueType.equals(TypeName.INT.box())
-               || enumValueType.equals(TypeName.LONG.box());
-    }
-
-    private CodeBlock enumJsonWriter(TypeName enumValueType) {
-        if (enumValueType.equals(ClassName.get(String.class))) {
-            return CodeBlock.of("(gen, object) -> {\n"
-                                + "  if (object == null) {\n"
-                                + "    gen.writeNull();\n"
-                                + "  } else {\n"
-                                + "    gen.writeString(object);\n"
-                                + "  }\n"
-                                + "}");
-        }
-        if (enumValueType.equals(TypeName.INT.box()) || enumValueType.equals(TypeName.LONG.box())) {
-            return CodeBlock.of("(gen, object) -> {\n"
-                                + "  if (object == null) {\n"
-                                + "    gen.writeNull();\n"
-                                + "  } else {\n"
-                                + "    gen.writeNumber(object);\n"
-                                + "  }\n"
-                                + "}");
-        }
-        throw new IllegalStateException(unsupportedEnumJsonValueTypeError(enumValueType));
-    }
-
-    private CodeBlock enumJsonReader(TypeName enumValueType) {
-        var streamReadException = ClassName.get("tools.jackson.core.exc", "StreamReadException");
-        if (enumValueType.equals(ClassName.get(String.class))) {
-            return CodeBlock.of("parser -> switch (parser.currentToken()) {\n"
-                                + "  case VALUE_NULL -> null;\n"
-                                + "  case VALUE_STRING -> parser.getString();\n"
-                                + "  default -> throw new $T(parser, $S + parser.currentToken());\n"
-                                + "}", streamReadException, "Expecting VALUE_STRING token, got ");
-        }
-        if (enumValueType.equals(TypeName.INT.box())) {
-            return CodeBlock.of("parser -> switch (parser.currentToken()) {\n"
-                                + "  case VALUE_NULL -> null;\n"
-                                + "  case VALUE_NUMBER_INT -> parser.getIntValue();\n"
-                                + "  default -> throw new $T(parser, $S + parser.currentToken());\n"
-                                + "}", streamReadException, "Expecting VALUE_NUMBER_INT token, got ");
-        }
-        if (enumValueType.equals(TypeName.LONG.box())) {
-            return CodeBlock.of("parser -> switch (parser.currentToken()) {\n"
-                                + "  case VALUE_NULL -> null;\n"
-                                + "  case VALUE_NUMBER_INT -> parser.getLongValue();\n"
-                                + "  default -> throw new $T(parser, $S + parser.currentToken());\n"
-                                + "}", streamReadException, "Expecting VALUE_NUMBER_INT token, got ");
-        }
-        throw new IllegalStateException(unsupportedEnumJsonValueTypeError(enumValueType));
-    }
-
     private static String multipleDiscriminatorFieldsError(CodegenModel model, Set<String> discriminatorFields) {
         return """
             Invalid OpenAPI discriminator mapping for model `%s`.
@@ -731,7 +624,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
     }
 
     private TypeSpec buildOneOfWithoutDiscriminator(CodegenModel model) {
-        var b = buildUnion(ClassName.get(modelPackage, model.classname), unionKeyword(model), "OpenAPI schema `%s`".formatted(model.name), model.description, oneOfWithoutDiscriminatorMembers(model))
+        var b = buildUnion(ClassName.get(modelPackage, model.classname), Unions.unionKeyword(model), "OpenAPI schema `%s`".formatted(model.name), model.description, unions.oneOfWithoutDiscriminatorMembers(model))
             .addModifiers(Modifier.PUBLIC);
         buildAdditionalModelTypeAnnotations().forEach(b::addAnnotation);
         return b.build();
@@ -759,7 +652,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
             }
             // a string, a number, an array, a map or an enum can't implement the interface, so it is wrapped
             var valueType = asType(member.property()).box().withoutAnnotations();
-            var subtype = selfType.nestedClass(oneOfValueName(valueType));
+            var subtype = selfType.nestedClass(Unions.oneOfValueName(valueType));
             if (subtypes.putIfAbsent(subtype, valueType) == null) {
                 hasValues = true;
                 b.addType(TypeSpec.recordBuilder(subtype.simpleName())
@@ -781,7 +674,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         for (var subtype : subtypes.entrySet()) {
             subtypeNames.put(subtype.getKey().simpleName(), subtype.getValue());
         }
-        var ambiguity = unionReaderAmbiguity(subtypeNames);
+        var ambiguity = unions.unionReaderAmbiguity(subtypeNames);
         if (ambiguity == null) {
             b.addJavadoc("$L without a discriminator: JSON is written by the actual subtype and read by the kind of the JSON value.", keyword);
             b.addType(buildUnionReader(selfType, subtypes));
@@ -791,14 +684,14 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         var subtypeReaders = new ArrayList<String>();
         for (var subtype : subtypes.entrySet()) {
             var wrapped = !subtype.getKey().equals(subtype.getValue());
-            subtypeReaders.add(oneOfSubtypeReader(String.join(".", subtype.getKey().simpleNames()), wrapped ? subtype.getValue().toString() : null));
+            subtypeReaders.add(Unions.oneOfSubtypeReader(String.join(".", subtype.getKey().simpleNames()), wrapped ? subtype.getValue().toString() : null));
         }
         b.addJavadoc("\n<p>\nAn own reader can be built from the readers of the subtypes:\n<ul>\n");
         for (var subtypeReader : subtypeReaders) {
             b.addJavadoc("<li>{@code $L}</li>\n", subtypeReader);
         }
         b.addJavadoc("</ul>\n");
-        warnUnionWithoutReader(source, keyword, String.join(".", selfType.simpleNames()), subtypeReaders, ambiguity);
+        unions.warnUnionWithoutReader(source, keyword, String.join(".", selfType.simpleNames()), subtypeReaders, ambiguity);
         return b;
     }
 
@@ -855,7 +748,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         read.beginControlFlow("if (__token == $T.VALUE_NULL)", jsonToken)
             .addStatement("return null")
             .endControlFlow();
-        var hasInteger = subtypes.values().stream().anyMatch(t -> jsonValueKind(t) == JsonValueKind.INTEGER);
+        var hasInteger = subtypes.values().stream().anyMatch(t -> unions.jsonValueKind(t) == JsonValueKind.INTEGER);
         var expected = new ArrayList<String>();
         for (var subtype : subtypes.entrySet()) {
             var readerName = StringUtils.uncapitalize(subtype.getKey().simpleName()) + "Reader";
@@ -863,7 +756,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
             b.addField(readerType, readerName, Modifier.PRIVATE, Modifier.FINAL);
             constructor.addParameter(readerType, readerName)
                 .addStatement("this.$N = $N", readerName, readerName);
-            var tokens = jsonTokens(Objects.requireNonNull(jsonValueKind(subtype.getValue())), hasInteger);
+            var tokens = Unions.jsonTokens(Objects.requireNonNull(unions.jsonValueKind(subtype.getValue())), hasInteger);
             expected.addAll(tokens);
             var condition = tokens.stream().map(t -> CodeBlock.of("__token == $T.$L", jsonToken, t)).collect(CodeBlock.joining(" || "));
             var wrapped = !subtype.getKey().equals(subtype.getValue());
@@ -877,16 +770,6 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         }
         read.addStatement("throw new $T(__parser, $S + __token)", streamReadException, "Expecting one of " + expected + " tokens for " + selfType.simpleName() + ", got ");
         return b.addMethod(constructor.build()).addMethod(read.build()).build();
-    }
-
-    private static String unsupportedEnumJsonValueTypeError(TypeName enumValueType) {
-        return """
-            Unsupported OpenAPI enum JSON value type: `%s`.
-
-            Inline enum JSON reader/writer generation supports `String`, `Integer`, and `Long`.
-
-            Fix: use a string/integer enum schema, or provide custom JSON mapper for this enum value type.
-            """.formatted(enumValueType);
     }
 
     private TypeName enumValueType(CodegenModel model) {

@@ -1,14 +1,19 @@
-package io.koraframework.openapi.generator;
+package io.koraframework.openapi.generator.common;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.type.TypeFactory;
+import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.openapitools.codegen.CliOption;
+import org.openapitools.codegen.utils.CamelizeOption;
 
 import java.util.*;
 import java.util.regex.Pattern;
+
+import static org.openapitools.codegen.utils.StringUtils.camelize;
 
 public class CodegenParams {
     public static final String CODEGEN_MODE = "mode";
@@ -35,6 +40,8 @@ public class CodegenParams {
     public static final String USE_SECURITY_DECLARATION_ORDER = "useSecurityDeclarationOrder";
     public static final String CLIENT_RESPONSE_MODE = "clientResponseMode";
 
+    public record TagClient(@Nullable String httpClientTag, @Nullable String telemetryTag) {}
+
     /**
      * Warnings already reported during this generation, so the same one is not repeated by every generator
      */
@@ -49,7 +56,7 @@ public class CodegenParams {
     public @Nullable String clientConfig = null;
     public @Nullable String clientConfigPrefix = null;
     public String securityConfigPrefix = null;
-    public Map<String, KoraCodegen.TagClient> clientTags = new HashMap<>();
+    public Map<String, TagClient> clientTags = new HashMap<>();
     public GeneratorExtensions extensions = new GeneratorExtensions(null, new HashMap<>(), new HashMap<>());
     public boolean requestInDelegateParams = false;
     public boolean filterWithModels = false;
@@ -63,7 +70,7 @@ public class CodegenParams {
     public boolean useSecurityDeclarationOrder = false;
     public ClientResponseMode clientResponseMode = ClientResponseMode.SEALED;
 
-    static List<CliOption> cliOptions() {
+    public static List<CliOption> cliOptions() {
         var cliOptions = new ArrayList<CliOption>();
         cliOptions.add(CliOption.newString(CODEGEN_MODE, "Generation mode (one of java, reactive or kotlin)"));
         cliOptions.add(CliOption.newString(SECURITY_CONFIG_PREFIX, "Config prefix for security config parsers"));
@@ -88,7 +95,7 @@ public class CodegenParams {
         return cliOptions;
     }
 
-    static CodegenParams parse(Map<String, Object> additionalProperties) {
+    public static CodegenParams parse(Map<String, Object> additionalProperties) {
         var params = new CodegenParams();
         if (additionalProperties.containsKey(CODEGEN_MODE)) {
             params.codegenMode = CodegenMode.ofMode(additionalProperties.get(CODEGEN_MODE).toString());
@@ -96,7 +103,7 @@ public class CodegenParams {
         if (additionalProperties.containsKey(CLIENT_TAGS)) {
             var clientTagsJson = additionalProperties.get(CLIENT_TAGS).toString();
             try {
-                params.clientTags = new ObjectMapper().readerFor(TypeFactory.defaultInstance().constructMapType(Map.class, String.class, KoraCodegen.TagClient.class)).readValue(clientTagsJson);
+                params.clientTags = new ObjectMapper().readerFor(TypeFactory.defaultInstance().constructMapType(Map.class, String.class, TagClient.class)).readValue(clientTagsJson);
             } catch (JsonProcessingException e) {
                 throw new IllegalArgumentException(invalidJsonOptionError(CLIENT_TAGS, clientTagsJson, "object keyed by OpenAPI tag name"), e);
             }
@@ -165,6 +172,35 @@ public class CodegenParams {
             params.clientResponseMode = ClientResponseMode.of(additionalProperties.get(CLIENT_RESPONSE_MODE).toString());
         }
         return params;
+    }
+
+    public void validateClientConfig(@Nullable String inputSpec) {
+        if (!codegenMode.isClient() || clientConfig != null && !clientConfig.isBlank() || clientConfigPrefix != null && !clientConfigPrefix.isBlank()) {
+            return;
+        }
+
+        var fileName = Optional.ofNullable(inputSpec)
+            .map(FilenameUtils::getBaseName)
+            .filter(s -> !s.isBlank())
+            .orElse("openapi");
+        var suggestedName = camelize(fileName, CamelizeOption.LOWERCASE_FIRST_CHAR);
+        throw new IllegalArgumentException(
+            """
+                Missing OpenAPI generator `clientConfig`.
+
+                Generation mode `%s` creates an HTTP client and requires a config path for generated client settings.
+
+                Fix: set `clientConfig`, for example: `httpClient.%s`.
+                Alternatively set `clientConfigPrefix` when generating multiple tagged clients.
+                """.formatted(codegenMode.getMode(), suggestedName)
+        );
+    }
+
+    public @Nullable String clientConfigPath(String clientName) {
+        if (clientConfigPrefix != null && !clientConfigPrefix.isBlank()) {
+            return clientConfigPrefix + "." + StringUtils.uncapitalize(clientName);
+        }
+        return clientConfig;
     }
 
     private static GeneratorExtensions parseExtensions(String json) {

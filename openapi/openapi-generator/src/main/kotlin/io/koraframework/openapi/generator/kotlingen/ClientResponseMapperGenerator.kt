@@ -2,11 +2,12 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.CodegenParams.ClientResponseMode.SUCCESSFUL
+import io.koraframework.openapi.generator.common.MediaTypes
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.CodegenResponse
 import org.openapitools.codegen.model.OperationsMap
-import io.koraframework.openapi.generator.KoraCodegen
 
 class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
     override fun generate(ctx: OperationsMap): FileSpec {
@@ -104,7 +105,7 @@ class ClientResponseMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
                     .useSiteTarget(AnnotationSpec.UseSiteTarget.PARAM)
                     .addMember("%T::class", responseType)
                     .build())
-            } else if (KoraCodegen.isContentJson(response.content) && requiresJsonMapper(response)) {
+            } else if (MediaTypes.isContentJson(response.content) && requiresJsonMapper(response)) {
                 mapperParam.addAnnotation(jsonAnnotation(AnnotationSpec.UseSiteTarget.PARAM))
             }
             constructor.addParameter(mapperParam.build())

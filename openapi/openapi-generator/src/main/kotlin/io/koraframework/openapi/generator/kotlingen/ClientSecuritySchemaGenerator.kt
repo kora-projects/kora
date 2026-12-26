@@ -2,7 +2,8 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import io.koraframework.openapi.generator.SecurityData
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.SecurityData
 import org.openapitools.codegen.CodegenSecurity
 import org.slf4j.LoggerFactory
 

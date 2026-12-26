@@ -1,6 +1,7 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.openapitools.codegen.CodegenOperation;
@@ -8,7 +9,7 @@ import org.openapitools.codegen.model.OperationsMap;
 
 import javax.lang.model.element.Modifier;
 
-import static io.koraframework.openapi.generator.SecurityData.hasNonAnonymousRequirements;
+import static io.koraframework.openapi.generator.common.SecurityData.hasNonAnonymousRequirements;
 
 public class ServerApiGenerator extends AbstractJavaGenerator<OperationsMap> {
     @Override

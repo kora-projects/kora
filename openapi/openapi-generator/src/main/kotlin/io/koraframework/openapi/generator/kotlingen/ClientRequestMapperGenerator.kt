@@ -2,10 +2,13 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.FormParts
+import io.koraframework.openapi.generator.common.MediaTypes
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.CodegenParameter
 import org.openapitools.codegen.model.OperationsMap
-import io.koraframework.openapi.generator.KoraCodegen.isContentJson
+import io.koraframework.openapi.generator.common.MediaTypes.isContentJson
 
 
 class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
@@ -20,7 +23,7 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
         val b = TypeSpec.interfaceBuilder(className)
             .addAnnotation(generated())
         for (operation in ctx.operations.operation) {
-            if (customBodyContentType(operation.bodyParam) != null) {
+            if (MediaTypes.customBodyContentType(operation.bodyParam) != null) {
                 b.addType(buildBodyParamMapper(className, operation))
             }
             if (operation.hasFormParams) {
@@ -33,7 +36,7 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
 
     private fun buildBodyParamMapper(rootName: ClassName, operation: CodegenOperation): TypeSpec {
         val bodyParam = operation.bodyParam
-        val contentType = requireNotNull(customBodyContentType(bodyParam))
+        val contentType = requireNotNull(MediaTypes.customBodyContentType(bodyParam))
         val className = rootName.nestedClass(capitalize(operation.operationId) + "BodyParamRequestMapper")
         var valueType = asType(bodyParam).asKt()
         if (!bodyParam.required) {
@@ -109,8 +112,8 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 val mapperName = p.paramName + "Converter"
                 val param = ParameterSpec.builder(mapperName, mapperType)
                 // a JSON part uses the @Json writer, any other declared media type has a tag of its own in ApiFormPartsModule
-                val tag = formPartTag(p)
-                if (isJsonFormPart(p)) {
+                val tag = FormParts.formPartTag(p)
+                if (FormParts.isJsonFormPart(p)) {
                     param.addAnnotation(Classes.json.asKt())
                 } else if (tag != null) {
                     param.addAnnotation(formPartTagAnnotation(tag))
@@ -152,7 +155,7 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
                     }
                 } else if (isConvertibleArray(formParam)) {
                     val item = if (needsConverter(formParam)) CodeBlock.of("%N.convert(item)", formParam.paramName + "Converter") else CodeBlock.of("item")
-                    val delimiter = urlEncodedArrayDelimiter(formParam)
+                    val delimiter = FormParts.urlEncodedArrayDelimiter(formParam)
                     if (delimiter == null) {
                         // multiple values are sent as repeated same-named fields, one per element
                         apply.beginControlFlow("for (item in it)")
@@ -222,7 +225,7 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
         if (asType(p).asKt().copy(nullable = false) == String::class.asClassName()) "" else ".toString()"
 
     private fun requiresMapper(p: CodegenParameter): Boolean {
-        if (isContentJson(p) || isJsonTypedFormPart(p)) {
+        if (isContentJson(p) || FormParts.isJsonTypedFormPart(p)) {
             return true
         }
         if (p.isEnum || !p.allowableValues.isNullOrEmpty()) {
@@ -240,11 +243,11 @@ class ClientRequestMapperGenerator : AbstractKotlinGenerator<OperationsMap>() {
         (asType(p).asKt() as ParameterizedTypeName).typeArguments.single()
 
     private fun needsConverter(p: CodegenParameter): Boolean =
-        if (isConvertibleArray(p)) isJsonTypedFormPart(p) || elementType(p) != String::class.asClassName() else requiresMapper(p)
+        if (isConvertibleArray(p)) FormParts.isJsonTypedFormPart(p) || elementType(p) != String::class.asClassName() else requiresMapper(p)
 
     // a multipart part carries its media type, a part without one is plain text
     private fun dataPart(p: CodegenParameter, value: CodeBlock): CodeBlock {
-        val contentType = formPartContentType(p)
+        val contentType = FormParts.formPartContentType(p)
             ?: return CodeBlock.of("%T.data(%S, %L)", Classes.formMultipart.asKt(), p.baseName, value)
         return CodeBlock.of("%T.file(%S, null, %S, %L.toByteArray())", Classes.formMultipart.asKt(), p.baseName, contentType, value)
     }

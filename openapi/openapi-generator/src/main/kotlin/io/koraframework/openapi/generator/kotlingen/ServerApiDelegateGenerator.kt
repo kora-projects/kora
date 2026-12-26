@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
+import io.koraframework.openapi.generator.common.Classes
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.model.OperationsMap
-import io.koraframework.openapi.generator.DelegateMethodBodyMode
+import io.koraframework.openapi.generator.common.DelegateMethodBodyMode
 
 
 class ServerApiDelegateGenerator : AbstractKotlinGenerator<OperationsMap>() {

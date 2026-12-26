@@ -1278,6 +1278,20 @@ public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
     }
 
     @Test
+    void byteArrayFormPartOfJsonSuffixTypeHasDefaultWriter() throws Exception {
+        var spec = openapiSourcesDir.resolve("bytes.yaml");
+        Files.writeString(spec, Files.readString(Path.of(getClass().getResource("/example/petstoreV3_form_parts.yaml").toURI()))
+            .replace("contentType: application/base64", "contentType: application/problem+json"));
+        var files = generate("petstoreV3_form_parts_bytes", "java-client", spec.toUri().toURL().toExternalForm(), new SwaggerParams.Options());
+        var formParts = Files.readString(files.stream()
+            .map(File::toPath)
+            .filter(path -> path.getFileName().toString().equals("ApiFormPartsModule.java"))
+            .findFirst()
+            .orElseThrow()).replaceAll("\\s+", " ");
+        assertTrue(formParts.contains("default HttpClientParameterWriter<byte[]> byteArrayApplicationProblemJsonFormPartWriter("), formParts);
+    }
+
+    @Test
     void formRequestMappersBuildIntoAGraph() throws Exception {
         var name = "petstoreV3_form_parts_graph";
         var files = generate(

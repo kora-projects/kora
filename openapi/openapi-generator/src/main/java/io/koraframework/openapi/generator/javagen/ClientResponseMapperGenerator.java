@@ -1,6 +1,7 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenResponse;
 import org.openapitools.codegen.model.OperationsMap;
@@ -11,8 +12,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import static io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL;
-import static io.koraframework.openapi.generator.KoraCodegen.isContentJson;
+import static io.koraframework.openapi.generator.common.CodegenParams.ClientResponseMode.SUCCESSFUL;
+import static io.koraframework.openapi.generator.common.MediaTypes.isContentJson;
 
 public class ClientResponseMapperGenerator extends AbstractJavaGenerator<OperationsMap> {
     @Override
@@ -26,7 +27,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
                 b.addType(responseMapper(ctx, className, operation, response));
             }
             var ranges = operation.responses.stream()
-                .filter(io.koraframework.openapi.generator.AbstractGenerator::isRangeCode)
+                .filter(io.koraframework.openapi.generator.common.AbstractGenerator::isRangeCode)
                 .sorted(Comparator.comparingInt(r -> rangeCodeLowerBound(r.code)))
                 .toList();
             if (!ranges.isEmpty() && !usesStreamingOperationMapper(operation)) {
@@ -213,7 +214,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         }
         apply.beginControlFlow("default ->");
         var ranges = operation.responses.stream()
-            .filter(io.koraframework.openapi.generator.AbstractGenerator::isRangeCode)
+            .filter(io.koraframework.openapi.generator.common.AbstractGenerator::isRangeCode)
             .sorted(Comparator.comparingInt(r -> rangeCodeLowerBound(r.code)))
             .toList();
         for (var range : ranges) {
@@ -223,7 +224,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         }
         var defaultResponse = operation.responses.stream().filter(response -> response.isDefault).findFirst();
         if (defaultResponse.isPresent()) {
-            if (operation.responses.stream().noneMatch(io.koraframework.openapi.generator.AbstractGenerator::isSuccessCode)) {
+            if (operation.responses.stream().noneMatch(io.koraframework.openapi.generator.common.AbstractGenerator::isSuccessCode)) {
                 // without a declared 2xx, the `default` response is the successful one too
                 apply.beginControlFlow("if (_code >= 200 && _code < 300)")
                     .addStatement("return this.$N.apply(response)", responseMapperFieldName(operation, defaultResponse.get()))
