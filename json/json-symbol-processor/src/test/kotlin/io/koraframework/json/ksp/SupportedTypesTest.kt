@@ -321,6 +321,20 @@ class SupportedTypesTest : AbstractJsonSymbolProcessorTest() {
     }
 
     @Test
+    fun testGenericCollectionAlias() {
+        compile("""
+            typealias Items<T> = List<T>
+            @Json
+            data class TestRecord(val strict: Items<String>, val optional: Items<String?>)
+            """.trimIndent())
+        val reader = reader("TestRecord", ListJsonReader(stringReader), ListJsonReader(stringReader))
+        reader.assertRead("""{"strict":[],"optional":[null]}""", new("TestRecord", emptyList<String>(), listOf(null)))
+        Assertions.assertThatThrownBy { reader.read("""{"strict":[null],"optional":[]}""") }
+            .isInstanceOf(StreamReadException::class.java)
+            .hasMessageContaining("TestRecord.strict")
+    }
+
+    @Test
     fun testEmptyNonNullSet() {
         compile("""
             @Json

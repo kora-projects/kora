@@ -3,7 +3,9 @@ package io.koraframework.json.ksp.reader
 import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.KSTypeParameter
+import com.squareup.kotlinpoet.tags.TypeAliasTag
 import com.google.devtools.ksp.symbol.Nullability
 import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.*
@@ -400,6 +402,19 @@ class JsonReaderGenerator(val resolver: Resolver) {
             type.isMap() -> ElementsKind.MAP to type.arguments.getOrNull(1)
             type.isCollection() -> ElementsKind.COLLECTION to type.arguments.getOrNull(0)
             else -> return null
+        }
+        if (field.parameter.type.resolve().declaration is KSTypeAlias) {
+            var expanded = field.type
+            while (true) {
+                expanded = expanded.tag<TypeAliasTag>()?.abbreviatedType ?: break
+            }
+            var argument = (expanded as? ParameterizedTypeName)?.typeArguments
+                ?.getOrNull(if (kind == ElementsKind.MAP) 1 else 0) ?: return null
+            while (true) {
+                if (argument.isNullable) return null
+                argument = argument.tag<TypeAliasTag>()?.abbreviatedType ?: break
+            }
+            return if (argument is TypeVariableName || argument == STAR) null else kind
         }
         val elementType = element?.type?.resolve() ?: return null
         // type parameters may be nullable, platform (Java) element types keep accepting null as in Java
