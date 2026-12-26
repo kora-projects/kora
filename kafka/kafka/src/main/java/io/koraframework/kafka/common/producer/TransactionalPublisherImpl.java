@@ -80,9 +80,10 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
             p.producer().initTransactions();
             return p;
         } catch (Throwable e) {
-            this.size.decrementAndGet();
             if (p != null) {
                 this.releaseInBackground(p);
+            } else {
+                this.size.decrementAndGet();
             }
             if (e instanceof RuntimeException re) throw re;
             if (e instanceof Error re) throw re;
@@ -93,6 +94,7 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
     /**
      * {@link Producer#close()} waits for the requests in flight, up to {@code request.timeout.ms} when the broker does not respond.
      * The caller has already waited {@code max.block.ms} for its transaction, so it does not wait for this as well.
+     * The producer keeps its place in the pool until it is closed, so {@code maxPoolSize} limits the producers that are alive.
      */
     private void releaseInBackground(P p) {
         Thread.ofVirtual().name("kafka-publisher-release").start(() -> {
@@ -100,6 +102,8 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
                 p.release();
             } catch (Exception e) {
                 logger.warn("Kafka transactional publisher failed to release a producer that did not start", e);
+            } finally {
+                this.size.decrementAndGet();
             }
         });
     }

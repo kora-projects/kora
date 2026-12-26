@@ -10,6 +10,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.junit.jupiter.api.Test;
@@ -213,6 +214,18 @@ class TransactionalPublisherImplTest {
         }
     }
 
+    private static <P extends GeneratedPublisher> TransactionalPublisher.Transaction<P> beginWhenSlotIsFree(TransactionalPublisherImpl<P> publisher) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return publisher.begin();
+            } catch (TimeoutException e) {
+                if (attempt == 50) {
+                    throw e;
+                }
+            }
+        }
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void testPoolRecoversAfterInitTransactionsFailure() throws Exception {
@@ -234,7 +247,7 @@ class TransactionalPublisherImplTest {
         assertThatThrownBy(p::begin).isInstanceOf(KafkaException.class);
 
         brokerDown.set(false);
-        try (var tx = p.begin()) {
+        try (var tx = beginWhenSlotIsFree(p)) {
             assertThat(tx.producer()).isNotNull();
         }
         assertThat(failedProducers).hasSize(2);
@@ -263,7 +276,9 @@ class TransactionalPublisherImplTest {
         var p = new TransactionalPublisherImpl<>(transactionalConfig, () -> new CustomKafkaProducer(producers.remove()));
         try {
             assertThatThrownBy(p::begin).isInstanceOf(KafkaException.class).hasMessage("broker unavailable");
-            try (var tx = p.begin()) {
+            assertThatThrownBy(p::begin).isInstanceOf(TimeoutException.class).hasMessageStartingWith("Pooled producer was not available");
+            brokerResponds.countDown();
+            try (var tx = beginWhenSlotIsFree(p)) {
                 assertThat(tx.producer()).isSameAs(healthy);
             }
         } finally {
