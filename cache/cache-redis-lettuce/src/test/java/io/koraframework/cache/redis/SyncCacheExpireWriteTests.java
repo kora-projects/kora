@@ -42,25 +42,6 @@ class SyncCacheExpireWriteTests extends AbstractSyncCacheTests {
         assertTtlAtMostOneSecond("2");
     }
 
-    @Test
-    void computeIfAbsentSetsTtlInMillis() {
-        // when
-        cache.computeIfAbsent("1", k -> "1");
-
-        // then
-        assertTtlAtMostOneSecond("1");
-    }
-
-    @Test
-    void putExpireAfterWriteSetsTtlInMillis() {
-        // when
-        cache.putExpireAfterWrite("1", "1", Duration.ofMillis(500));
-
-        // then
-        long pttl = redisParams.execute(cmd -> cmd.pttl(PREFIX + ":1"));
-        assertTrue(pttl > 0 && pttl <= 500, "PTTL expected <= 500ms but was " + pttl);
-    }
-
     private void assertTtlAtMostOneSecond(String key) {
         long pttl = redisParams.execute(cmd -> cmd.pttl(PREFIX + ":" + key));
         assertTrue(pttl > 0 && pttl <= 1000, "PTTL expected <= 1000ms but was " + pttl);

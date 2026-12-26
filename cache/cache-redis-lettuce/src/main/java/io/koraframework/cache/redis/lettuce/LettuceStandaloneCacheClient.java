@@ -44,14 +44,9 @@ public class LettuceStandaloneCacheClient implements RedisCacheClient, Lifecycle
         System.arraycopy(prefix, 0, prefixWithAsterix, 0, prefix.length);
         System.arraycopy(ASTERIX, 0, prefixWithAsterix, prefix.length, ASTERIX.length);
 
-        var args = ScanArgs.Builder.matches(prefixWithAsterix).limit(1000);
-        var cursor = commands.scan(args).toCompletableFuture().join();
-        var keys = new ArrayList<>(cursor.getKeys());
-        while (!cursor.isFinished()) {
-            cursor = commands.scan(cursor, args).toCompletableFuture().join();
-            keys.addAll(cursor.getKeys());
-        }
-        return keys;
+        return commands.scan(ScanArgs.Builder.matches(prefixWithAsterix))
+            .thenApply(KeyScanCursor::getKeys)
+            .toCompletableFuture().join();
     }
 
     @Nullable
