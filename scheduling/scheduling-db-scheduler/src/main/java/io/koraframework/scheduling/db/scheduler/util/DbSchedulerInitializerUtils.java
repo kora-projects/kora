@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 public final class DbSchedulerInitializerUtils {
@@ -30,18 +32,13 @@ public final class DbSchedulerInitializerUtils {
                 .replace(DEFAULT_TABLE_NAME + "_", objectNamePrefix(tableName))
                 .replace(DEFAULT_TABLE_NAME, tableName);
             logger.info("DbScheduler initializing table '{}' for {}", tableName, database);
-            try {
-                execute(connection, sql);
-            } catch (SQLException e) {
-                if (!connection.getAutoCommit()) {
-                    connection.rollback();
-                }
-                // another instance may have created the table concurrently
-                if (tableExists(connection, tableName)) {
-                    logger.debug("DbScheduler table '{}' was concurrently initialized by another instance", tableName);
-                    return;
-                }
-                throw e;
+            var statements = statements(sql);
+            if (!createTable(connection, tableName, statements.getFirst())) {
+                logger.debug("DbScheduler table '{}' was created by another instance", tableName);
+                return;
+            }
+            for (var statement : statements.subList(1, statements.size())) {
+                execute(connection, statement);
             }
         }
     }
@@ -98,15 +95,34 @@ public final class DbSchedulerInitializerUtils {
         }
     }
 
+    private static List<String> statements(String sql) {
+        return Arrays.stream(sql.split(";"))
+            .map(String::strip)
+            .filter(statement -> !statement.isEmpty())
+            .toList();
+    }
+
+    /**
+     * @return {@code false} when another instance has created the table since it was checked
+     */
+    private static boolean createTable(Connection connection, String tableName, String sql) throws SQLException {
+        try {
+            execute(connection, sql);
+            return true;
+        } catch (SQLException e) {
+            if (!connection.getAutoCommit()) {
+                connection.rollback();
+            }
+            if (tableExists(connection, tableName)) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
     private static void execute(Connection connection, String sql) throws SQLException {
-        for (var statementSql : sql.split(";")) {
-            var statement = statementSql.strip();
-            if (statement.isEmpty()) {
-                continue;
-            }
-            try (var statementHandle = connection.createStatement()) {
-                statementHandle.execute(statement);
-            }
+        try (var statement = connection.createStatement()) {
+            statement.execute(sql);
         }
     }
 }
