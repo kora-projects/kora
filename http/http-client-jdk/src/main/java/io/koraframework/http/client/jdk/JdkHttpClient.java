@@ -85,7 +85,7 @@ public class JdkHttpClient implements HttpClient {
                 if (e.getCause() instanceof HttpClientException h) {
                     throw h;
                 }
-                if (bodyPublisher instanceof SubscriptionTrackingBodyPublisher p && p.subscribed.get()) {
+                if (bodyPublisher instanceof RequestBodyPublisher r && r.subscription != null) {
                     throw e;
                 }
                 try {
@@ -102,8 +102,8 @@ public class JdkHttpClient implements HttpClient {
                     throw new HttpClientUnknownException(ex);
                 }
             } finally {
-                if (bodyPublisher instanceof SubscriptionTrackingBodyPublisher p) {
-                    p.stop();
+                if (bodyPublisher instanceof RequestBodyPublisher r) {
+                    r.stop();
                 }
             }
         } catch (IOException e) {
@@ -128,60 +128,18 @@ public class JdkHttpClient implements HttpClient {
                 return HttpRequest.BodyPublishers.noBody();
             }
             if (full.hasArray()) {
-                return new SubscriptionTrackingBodyPublisher(HttpRequest.BodyPublishers.ofByteArray(full.array(), full.arrayOffset(), full.remaining()), true);
+                return HttpRequest.BodyPublishers.ofByteArray(full.array(), full.arrayOffset(), full.remaining());
             } else {
-                return new SubscriptionTrackingBodyPublisher(new JdkByteBufferBodyPublisher(full), true);
+                return new JdkByteBufferBodyPublisher(full);
             }
         }
 
-        return new SubscriptionTrackingBodyPublisher(new RequestBodyPublisher(body), !body.isOneShot());
+        return new RequestBodyPublisher(body);
     }
 
     /**
-     * Remembers whether the JDK client started sending the body, so a request whose body may already be sent is not retried,
-     * and fails a repeated subscription (e.g. a 307/308 redirect) for a body that can be written only once ({@link HttpBodyOutput#isOneShot()}).
+     * Fails a repeated subscription (e.g. a 307/308 redirect) for a body that can be written only once ({@link HttpBodyOutput#isOneShot()}).
      */
-    private static final class SubscriptionTrackingBodyPublisher implements HttpRequest.BodyPublisher {
-        private final HttpRequest.BodyPublisher delegate;
-        private final boolean replayable;
-        private final AtomicBoolean subscribed = new AtomicBoolean(false);
-
-        private SubscriptionTrackingBodyPublisher(HttpRequest.BodyPublisher delegate, boolean replayable) {
-            this.delegate = delegate;
-            this.replayable = replayable;
-        }
-
-        @Override
-        public long contentLength() {
-            return delegate.contentLength();
-        }
-
-        @Override
-        public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-            if (!subscribed.compareAndSet(false, true) && !replayable) {
-                subscriber.onSubscribe(new Flow.Subscription() {
-                    @Override
-                    public void request(long n) {}
-
-                    @Override
-                    public void cancel() {}
-                });
-                subscriber.onError(new HttpClientEncoderException(new IllegalStateException("Streaming request body can't be sent twice")));
-                return;
-            }
-            delegate.subscribe(subscriber);
-        }
-
-        /**
-         * Ends a body writer that is still waiting for demand: the JDK client does not always cancel the subscription of a failed request.
-         */
-        private void stop() {
-            if (delegate instanceof RequestBodyPublisher streaming && streaming.subscription != null) {
-                streaming.subscription.cancel();
-            }
-        }
-    }
-
     private static class RequestBodyPublisher implements HttpRequest.BodyPublisher {
         private final HttpBodyOutput httpBodyOutput;
         @Nullable
@@ -198,9 +156,26 @@ public class JdkHttpClient implements HttpClient {
 
         @Override
         public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
+            var repeated = this.subscription != null;
             var subscription = new StreamSubscription(httpBodyOutput, subscriber);
             this.subscription = subscription;
+            if (repeated && httpBodyOutput.isOneShot()) {
+                subscription.cancel();
+                subscriber.onSubscribe(subscription);
+                subscriber.onError(new HttpClientEncoderException(new IllegalStateException("Streaming request body can't be sent twice")));
+                return;
+            }
             subscriber.onSubscribe(subscription);
+        }
+
+        /**
+         * Ends a body writer that is still waiting for demand: the JDK client does not always cancel the subscription of a failed request.
+         */
+        private void stop() {
+            var subscription = this.subscription;
+            if (subscription != null) {
+                subscription.cancel();
+            }
         }
     }
 

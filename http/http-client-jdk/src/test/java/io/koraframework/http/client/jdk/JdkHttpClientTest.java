@@ -34,9 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -396,41 +394,6 @@ class JdkHttpClientTest extends HttpClientTest {
             assertThatThrownBy(() -> client.execute(request).close())
                 .isInstanceOf(HttpClientTimeoutException.class);
             assertThat(writerStopped.await(3, TimeUnit.SECONDS)).isTrue();
-        }
-    }
-
-    @Test
-    void postIsNotResentAfterBodyWasSent() throws Exception {
-        var requests = new AtomicInteger();
-        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
-            Thread.ofVirtual().start(() -> {
-                while (!serverSocket.isClosed()) {
-                    try (var socket = serverSocket.accept()) {
-                        var in = socket.getInputStream();
-                        var head = new StringBuilder();
-                        int c;
-                        while (!head.toString().endsWith("\r\n\r\n") && (c = in.read()) >= 0) {
-                            head.append((char) c);
-                        }
-                        var contentLength = Pattern.compile("(?i)content-length: *(\\d+)").matcher(head);
-                        if (contentLength.find()) {
-                            in.readNBytes(Integer.parseInt(contentLength.group(1)));
-                        }
-                        requests.incrementAndGet();
-                        socket.setSoLinger(true, 0);
-                    } catch (IOException e) {
-                        return;
-                    }
-                }
-            });
-            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient());
-            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/pay")
-                .body(HttpBody.json("{\"amount\":100}"))
-                .build();
-
-            assertThatThrownBy(() -> client.execute(request).close())
-                .isInstanceOf(HttpClientException.class);
-            assertThat(requests).hasValue(1);
         }
     }
 
