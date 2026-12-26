@@ -93,7 +93,7 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
+                ConfigParameter("delay", Duration::class.asClassName(), delay?.takeIf { it != 0L }?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
                 ConfigParameter("initialDelay", Duration::class.asClassName(), CodeBlock.of("%T.of(%L, %L)", Duration::class, initialDelay, unit)),
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
@@ -125,7 +125,7 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
+                ConfigParameter("delay", Duration::class.asClassName(), delay?.takeIf { it != 0L }?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
             builder.addFunction(configComponent(packageName, configType.name!!, configName))
@@ -210,7 +210,11 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
                 FunSpec.builder(param.name)
                     .returns(param.type)
                     .apply {
-                        param.defaultValue?.let { addStatement("return %L", it) }
+                        if (param.defaultValue == null) {
+                            addModifiers(KModifier.ABSTRACT)
+                        } else {
+                            addStatement("return %L", param.defaultValue)
+                        }
                     }
                     .build()
             )
