@@ -138,6 +138,39 @@ class ValidationTypeUseTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
+    fun validatorOfGenericClassChecksFieldsOfTypeParameter() {
+        compile0(
+            listOf(KoraAppProcessorProvider(), ValidSymbolProcessorProvider()),
+            item,
+            """
+            @Valid
+            data class Page<T : Any>(@field:Valid val first: T, @field:Valid @field:Size(max = 2) val items: List<T>)
+            """.trimIndent(),
+            """
+            @KoraApp
+            interface TestApp : ValidatorModule {
+                @Root
+                fun root(validator: Validator<Page<Item>>) = ""
+            }
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        loadClass("TestAppGraph").toGraph().use { graph ->
+            @Suppress("UNCHECKED_CAST")
+            val validator = graph.findByType(loadClass("\$Page_Validator")) as Validator<Any>
+            val validItem = new("Item", "ok")
+            val invalidItem = new("Item", "too long")
+
+            assertThat(validator.validate(new("Page", validItem, listOf(validItem)))).isEmpty()
+            assertThat(paths(validator.validate(new("Page", invalidItem, listOf(validItem, invalidItem)))))
+                .containsExactly("first.name", "items.[1].name")
+            assertThat(paths(validator.validate(new("Page", validItem, listOf(validItem, validItem, validItem)))))
+                .containsExactly("items")
+        }
+    }
+
+    @Test
     fun validateAspectChecksAnnotatedTypeArguments() {
         compile0(
             listOf(KoraAppProcessorProvider(), ValidSymbolProcessorProvider(), AopSymbolProcessorProvider()),
