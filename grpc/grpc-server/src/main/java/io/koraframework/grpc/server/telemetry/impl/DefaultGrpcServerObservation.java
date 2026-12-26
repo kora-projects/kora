@@ -79,7 +79,9 @@ public class DefaultGrpcServerObservation implements GrpcServerObservation {
     }
 
     @Override
-    public void observeCancel() {}
+    public void observeCancel() {
+        this.logRequest();
+    }
 
     @Override
     public void observeComplete() {}
@@ -101,7 +103,11 @@ public class DefaultGrpcServerObservation implements GrpcServerObservation {
     public void observeReady() {}
 
     @Override
-    public void observeStart() {}
+    public void observeStart() {
+        if (!this.logger.logRequestBody()) {
+            this.logRequest();
+        }
+    }
 
     protected void logRequest() {
         if (this.requestLogged.compareAndSet(false, true)) {

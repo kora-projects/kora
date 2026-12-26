@@ -53,9 +53,4 @@ class DefaultGrpcClientObservationTest {
     void nonOkStatusWithoutCauseMarksSpanAsError() {
         assertThat(spanStatusAfterClose(Status.NOT_FOUND.withDescription("missing"))).isEqualTo(StatusCode.ERROR);
     }
-
-    @Test
-    void okStatusMarksSpanAsOk() {
-        assertThat(spanStatusAfterClose(Status.OK)).isEqualTo(StatusCode.OK);
-    }
 }

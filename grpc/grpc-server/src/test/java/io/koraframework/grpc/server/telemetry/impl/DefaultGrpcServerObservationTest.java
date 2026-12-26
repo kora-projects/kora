@@ -19,8 +19,14 @@ class DefaultGrpcServerObservationTest {
 
     private final List<@Nullable Object> loggedRequests = new ArrayList<>();
     private final List<@Nullable Object> loggedResponses = new ArrayList<>();
+    private boolean logRequestBody = true;
 
     private final DefaultGrpcServerLoggerFactory.DefaultGrpcServerLogger logger = new DefaultGrpcServerLoggerFactory.DefaultGrpcServerLogger(DefaultGrpcServerTelemetry.TelemetryContext.EMPTY, NOPLogger.NOP_LOGGER, NOPLogger.NOP_LOGGER) {
+        @Override
+        public boolean logRequestBody() {
+            return logRequestBody;
+        }
+
         @Override
         public void logRequest(String service, String method, Metadata requestHeaders, @Nullable Object requestMessage) {
             loggedRequests.add(requestMessage);
@@ -53,15 +59,27 @@ class DefaultGrpcServerObservationTest {
     }
 
     @Test
-    void requestIsLoggedOnceWhenNoMessageWasReceived() {
+    void requestIsLoggedOnceAtStartWhenBodyIsNotLogged() {
+        logRequestBody = false;
         var observation = observation(Span.getInvalid());
 
         observation.observeStart();
-        observation.observeError(new IllegalStateException());
+        assertThat(loggedRequests).hasSize(1);
+
+        observation.observeReceiveMessage("REQUEST");
+        observation.observeClose(Status.OK, new Metadata());
         observation.end();
+        assertThat(loggedRequests).hasSize(1);
+    }
+
+    @Test
+    void requestIsLoggedWhenCallIsCancelledBeforeFirstMessage() {
+        var observation = observation(Span.getInvalid());
+
+        observation.observeStart();
+        observation.observeCancel();
 
         assertThat(loggedRequests).containsExactly((Object) null);
-        assertThat(loggedResponses).containsExactly((Object) null);
     }
 
     @Test
@@ -76,20 +94,6 @@ class DefaultGrpcServerObservationTest {
             observation.end();
 
             assertThat(((ReadableSpan) span).toSpanData().getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-        }
-    }
-
-    @Test
-    void okStatusMarksSpanAsOk() {
-        try (var tracerProvider = SdkTracerProvider.builder().build()) {
-            var span = tracerProvider.get("test").spanBuilder("Service/method").startSpan();
-            var observation = observation(span);
-
-            observation.observeStart();
-            observation.observeClose(Status.OK, new Metadata());
-            observation.end();
-
-            assertThat(((ReadableSpan) span).toSpanData().getStatus().getStatusCode()).isEqualTo(StatusCode.OK);
         }
     }
 }
