@@ -3,6 +3,7 @@ package io.koraframework.json.annotation.processor.writer;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
@@ -13,6 +14,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.util.Elements;
 
 /**
  * Generates a delegating {@code JsonWriter} for a non-enum type that declares a
@@ -21,6 +23,11 @@ import javax.lang.model.type.TypeKind;
  * method {@code (T) -> V}.
  */
 public class DelegatingWriterGenerator {
+    private final Elements elements;
+
+    public DelegatingWriterGenerator(Elements elements) {
+        this.elements = elements;
+    }
 
     public record DelegatingWrite(TypeName valueType, String accessor, boolean isStatic) {}
 
@@ -47,7 +54,7 @@ public class DelegatingWriterGenerator {
             .addStatement("this.valueWriter.write(_gen, $L)", extracted)
             .build();
 
-        return TypeSpec.classBuilder(JsonUtils.jsonWriterName(typeElement))
+        var typeBuilder = TypeSpec.classBuilder(JsonUtils.jsonWriterName(typeElement))
             .addAnnotation(AnnotationUtils.generated(DelegatingWriterGenerator.class))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonWriter, typeName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -58,8 +65,11 @@ public class DelegatingWriterGenerator {
                 .addParameter(valueWriterType, "valueWriter")
                 .addStatement("this.valueWriter = valueWriter")
                 .build())
-            .addMethod(write)
-            .build();
+            .addMethod(write);
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
+        return typeBuilder.build();
     }
 
     @Nullable

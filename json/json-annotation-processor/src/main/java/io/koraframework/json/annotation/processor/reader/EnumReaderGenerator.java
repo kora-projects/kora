@@ -3,6 +3,7 @@ package io.koraframework.json.annotation.processor.reader;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 
@@ -10,8 +11,14 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 
 public class EnumReaderGenerator {
+    private final Elements elements;
+
+    public EnumReaderGenerator(Elements elements) {
+        this.elements = elements;
+    }
 
     public TypeSpec generateForEnum(TypeElement typeElement) {
         var typeName = ClassName.get(typeElement);
@@ -22,6 +29,9 @@ public class EnumReaderGenerator {
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonReader, typeName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(typeElement);
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var delegateType = ParameterizedTypeName.get(JsonTypes.enumJsonReader, typeName, enumValue.type.box());
 
         typeBuilder.addField(delegateType, "delegate", Modifier.PRIVATE, Modifier.FINAL);
