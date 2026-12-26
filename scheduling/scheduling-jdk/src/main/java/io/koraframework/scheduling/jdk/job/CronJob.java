@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Objects;
@@ -38,8 +39,7 @@ public final class CronJob extends KoraJdkJob {
 
     private final CronExpression cron;
     private final Clock clock;
-    // Planned fire time of the last execution that started, the timer may fire slightly before it
-    private volatile @Nullable ZonedDateTime lastFireTime;
+    private Instant fireTime = Instant.MIN;
 
     public CronJob(SchedulingTelemetry telemetry, SchedulingJdkExecutor service, Runnable command, CronExpression cron) {
         this(telemetry, service, command, cron, Clock.systemDefaultZone(), true);
@@ -79,23 +79,24 @@ public final class CronJob extends KoraJdkJob {
         return true;
     }
 
+    /**
+     * The delay is measured by the monotonic clock while the fire time is a wall-clock time, so an execution
+     * comes before its fire time when the wall clock has been set back or runs slower.
+     */
+    @Override
+    boolean isDue() {
+        return !this.clock.instant().isBefore(this.fireTime);
+    }
+
     @Override
     protected @Nullable ScheduledFuture<?> schedule(SchedulingJdkExecutor service, Runnable command) {
         var now = ZonedDateTime.now(this.clock);
         var next = this.cron.next(now);
-        var lastFireTime = this.lastFireTime;
-        if (next != null && lastFireTime != null && next.isEqual(lastFireTime)) {
-            // The timer fired before the planned slot, the slot has already run
-            next = this.cron.next(next);
-        }
         if (next == null) {
             return null;
         }
-        var fireTime = next;
+        this.fireTime = next.toInstant();
         var delay = Duration.between(now, next).toNanos();
-        return service.scheduleOnce(() -> {
-            this.lastFireTime = fireTime;
-            command.run();
-        }, delay, TimeUnit.NANOSECONDS);
+        return service.scheduleOnce(command, delay, TimeUnit.NANOSECONDS);
     }
 }

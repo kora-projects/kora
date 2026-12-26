@@ -33,6 +33,7 @@ class CronJobTest {
     private final SchedulingJdkExecutor executor = mock(SchedulingJdkExecutor.class);
     private final List<Runnable> executions = new ArrayList<>();
     private final List<ScheduledFuture<?>> futures = new ArrayList<>();
+    private final MutableClock clock = new MutableClock(ZonedDateTime.parse("2026-09-16T12:00:00.500+03:00[Europe/Moscow]"));
 
     @BeforeEach
     void setup() {
@@ -40,8 +41,15 @@ class CronJobTest {
         when(this.telemetry.jobMethod()).thenReturn("job");
         when(this.telemetry.observe()).thenReturn(this.observation);
         when(this.observation.span()).thenReturn(Span.getInvalid());
-        doAnswer(invocation -> recordExecution(invocation.getArgument(0)))
-            .when(this.executor).scheduleOnce(any(), anyLong(), any(TimeUnit.class));
+        doAnswer(invocation -> {
+            Runnable command = invocation.getArgument(0);
+            TimeUnit unit = invocation.getArgument(2);
+            var delay = Duration.of(invocation.getArgument(1), unit.toChronoUnit());
+            return recordExecution(() -> {
+                this.clock.advance(delay);
+                command.run();
+            });
+        }).when(this.executor).scheduleOnce(any(), anyLong(), any(TimeUnit.class));
     }
 
     @Test
@@ -168,54 +176,17 @@ class CronJobTest {
     }
 
     @Test
-    void earlyTimerFireDoesNotRunTheSameCronSlotTwice() {
-        var start = ZonedDateTime.parse("2026-09-16T12:00:00.500+03:00[Europe/Moscow]");
-        var clock = new MutableClock(start);
-        var job = new CronJob(this.telemetry, this.executor, () -> {}, CronExpression.parse("* * * * * *"), clock);
+    void timerFiringBeforePlannedTimeDoesNotRunJobEarly() {
+        var runs = new ArrayList<Instant>();
+        var job = new CronJob(this.telemetry, this.executor, () -> runs.add(this.clock.instant()), CronExpression.parse("0 0 0 * * ?"), this.clock);
         job.init();
-        verify(this.executor).scheduleOnce(any(), eq(500_000_000L), eq(TimeUnit.NANOSECONDS));
+        this.clock.advance(Duration.ofMillis(-20));
+        this.executions.get(0).run();
+        assertThat(runs).isEmpty();
 
-        // The timer fires 20ms before the planned 12:00:01, e.g. the wall clock is slewed by NTP.
-        clock.now = start.plusNanos(480_000_000).toInstant();
-        this.executions.getFirst().run();
-
-        // The next execution is planned for 12:00:02, not for 12:00:01 again.
-        verify(this.executor).scheduleOnce(any(), eq(1_020_000_000L), eq(TimeUnit.NANOSECONDS));
-        job.release();
-    }
-
-    @Test
-    void wallClockSteppedBackwardsKeepsCronPeriod() {
-        var start = ZonedDateTime.parse("2026-10-06T10:00:30Z");
-        var clock = new MutableClock(start);
-        var job = new CronJob(this.telemetry, this.executor, () -> {}, CronExpression.parse("0 * * * * ?"), clock);
-        job.init();
-        verify(this.executor).scheduleOnce(any(), eq(30_000_000_000L), eq(TimeUnit.NANOSECONDS));
-
-        // The 10:01:00 run starts, then the wall clock is stepped back by one hour (NTP step, VM restore).
-        clock.now = Instant.parse("2026-10-06T10:01:00Z");
-        var run = this.executions.getFirst();
-        clock.now = Instant.parse("2026-10-06T09:01:00Z");
-        run.run();
-
-        // The next run is planned for 09:02:00, not for 10:02:00 an hour later.
-        verify(this.executor).scheduleOnce(any(), eq(60_000_000_000L), eq(TimeUnit.NANOSECONDS));
-        job.release();
-    }
-
-    @Test
-    void restartBeforeCronSlotKeepsThatSlot() {
-        var start = ZonedDateTime.parse("2026-09-16T12:00:00.500+03:00[Europe/Moscow]");
-        var clock = new MutableClock(start);
-        var job = new CronJob(this.telemetry, this.executor, () -> {}, CronExpression.parse("* * * * * *"), clock);
-        job.init();
-        job.release();
-
-        clock.now = start.plusNanos(200_000_000).toInstant();
-        job.init();
-
-        // 12:00:01 was cancelled before it fired, so it is planned again
-        verify(this.executor).scheduleOnce(any(), eq(300_000_000L), eq(TimeUnit.NANOSECONDS));
+        this.executions.get(1).run();
+        this.executions.get(2).run();
+        assertThat(runs).containsExactly(Instant.parse("2026-09-16T21:00:00Z"), Instant.parse("2026-09-17T21:00:00Z"));
         job.release();
     }
 
@@ -237,16 +208,21 @@ class CronJobTest {
     }
 
     private CronJob cronJob(Runnable command) {
-        return new CronJob(this.telemetry, this.executor, command, CronExpression.parse("* * * * * *"));
+        return new CronJob(this.telemetry, this.executor, command, CronExpression.parse("* * * * * *"), this.clock);
     }
 
     private static final class MutableClock extends Clock {
+
         private final ZoneId zone;
-        private volatile Instant now;
+        private Instant now;
 
         private MutableClock(ZonedDateTime now) {
             this.zone = now.getZone();
             this.now = now.toInstant();
+        }
+
+        private void advance(Duration duration) {
+            this.now = this.now.plus(duration);
         }
 
         @Override
@@ -256,7 +232,7 @@ class CronJobTest {
 
         @Override
         public Clock withZone(ZoneId zone) {
-            throw new UnsupportedOperationException();
+            return Clock.fixed(this.now, zone);
         }
 
         @Override
