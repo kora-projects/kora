@@ -391,12 +391,12 @@ class MaskingRulesTest : AbstractLogAspectTest() {
     }
 
     @Test
-    fun ruleByNameDoesNotWeakenRuleByPath() {
+    fun rulesByNameAndByPathWithDifferentStrategiesMaskCompletely() {
         compileRules(
             withJson,
             """
             @Json
-            data class Account(@Mask(MaskingKeepLast::class) val number: String, val parent: Account?)
+            data class Account(@Mask val number: String, val parent: Account?)
             """.trimIndent(),
             """
             @Json
@@ -405,7 +405,7 @@ class MaskingRulesTest : AbstractLogAspectTest() {
             """.trimIndent(),
             """
             @Json
-            data class Card(@Mask val number: String) : Payment
+            data class Card(@Mask(MaskingKeepLast::class) val number: String) : Payment
             """.trimIndent(),
             """
             @Mask
@@ -414,8 +414,8 @@ class MaskingRulesTest : AbstractLogAspectTest() {
             """.trimIndent()
         )
 
-        assertThat(strategy("Order", "account", "number")).isEqualTo(MaskingKeepLast::class.java)
-        assertThat(strategy("Order", "account", "parent", "number")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "account", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "account", "parent", "number")).isEqualTo(MaskingFull::class.java)
         assertThat(strategy("Order", "payment", "number")).isEqualTo(MaskingFull::class.java)
     }
 
@@ -462,8 +462,8 @@ class MaskingRulesTest : AbstractLogAspectTest() {
     @Test
     fun sealedTypesInsideSealedTypesWithoutMask() {
         val sources = ArrayList<String>()
-        for (type in 0 until 5) {
-            val next = if (type < 4) "Type${type + 1}" else "String"
+        for (type in 0 until 6) {
+            val next = if (type < 5) "Type${type + 1}" else "String"
             sources += "@Json\nsealed interface Type$type"
             for (i in 0 until 20) {
                 sources += "@Json\ndata class Type${type}Sub$i(val next: $next) : Type$type"
@@ -472,7 +472,7 @@ class MaskingRulesTest : AbstractLogAspectTest() {
         sources += "@Mask\n@Json\ndata class Order(val root: Type0)"
         compileRules(rulesOnly, *sources.toTypedArray())
 
-        assertThat(strategy("Order", "root", "next", "next", "next", "next", "next")).isNull()
+        assertThat(strategy("Order", "root", "next", "next", "next", "next", "next", "next")).isNull()
     }
 
     @Test

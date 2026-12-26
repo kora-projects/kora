@@ -39,8 +39,7 @@ import java.util.Set;
  * a parent type, or is written under another name.
  * <p>
  * A field gets a rule for its path. A field of a type that repeats at any depth or is wrapped into a type with a custom
- * writer gets a rule for its name, and so does every field once the rules have
- * grown to {@value MAX_SIZE}.
+ * writer gets a rule for its name, and so does every field once the rules have grown to {@value MAX_SIZE}.
  */
 final class UnmatchedMaskCollector {
 

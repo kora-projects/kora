@@ -317,25 +317,25 @@ class MaskingRulesTest extends AbstractLogAspectTest {
     }
 
     @Test
-    void ruleByNameDoesNotWeakenRuleByPath() throws Exception {
+    void rulesByNameAndByPathWithDifferentStrategiesMaskCompletely() throws Exception {
         this.compileRules("""
             @Json
-            public record Account(@Mask(MaskingKeepLast.class) String number, Account parent) {}
+            public record Account(@Mask String number, Account parent) {}
             """, """
             @Json
             @JsonDiscriminatorField("@type")
             public sealed interface Payment permits Card {}
             """, """
             @Json
-            public record Card(@Mask String number) implements Payment {}
+            public record Card(@Mask(MaskingKeepLast.class) String number) implements Payment {}
             """, """
             @Mask
             @Json
             public record Order(Account account, Payment payment) {}
             """);
 
-        assertThat(this.strategy("Order", "account", "number")).isEqualTo(MaskingKeepLast.class);
-        assertThat(this.strategy("Order", "account", "parent", "number")).isEqualTo(MaskingKeepLast.class);
+        assertThat(this.strategy("Order", "account", "number")).isEqualTo(MaskingFull.class);
+        assertThat(this.strategy("Order", "account", "parent", "number")).isEqualTo(MaskingFull.class);
         assertThat(this.strategy("Order", "payment", "number")).isEqualTo(MaskingFull.class);
     }
 
@@ -373,9 +373,9 @@ class MaskingRulesTest extends AbstractLogAspectTest {
     @Test
     void sealedTypesInsideSealedTypesWithoutMask() throws Exception {
         var sources = new ArrayList<String>();
-        for (int type = 0; type < 5; type++) {
+        for (int type = 0; type < 6; type++) {
             var name = "Type" + type;
-            var next = type < 4 ? "Type" + (type + 1) : "String";
+            var next = type < 5 ? "Type" + (type + 1) : "String";
             sources.add("""
                 @Json
                 public sealed interface %s permits %s {}
@@ -394,7 +394,7 @@ class MaskingRulesTest extends AbstractLogAspectTest {
             """);
         super.compile(List.of(new LoggingAnnotationProcessor()), sources.toArray(String[]::new)).assertSuccess();
 
-        assertThat(this.strategy("Order", "root", "next", "next", "next", "next", "next")).isNull();
+        assertThat(this.strategy("Order", "root", "next", "next", "next", "next", "next", "next")).isNull();
     }
 
     @Test
