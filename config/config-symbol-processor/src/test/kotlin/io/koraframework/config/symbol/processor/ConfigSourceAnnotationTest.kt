@@ -81,21 +81,28 @@ class ConfigSourceAnnotationTest : AbstractConfigTest() {
               }
             }
             """.trimIndent(), """
-            class BarService {
+            object BarService {
               @ConfigSource("bar")
               interface Config {
                 fun b(): String
               }
             }
+            """.trimIndent(), """
+            @ConfigSource("top")
+            interface FooServiceConfig {
+              fun c(): String
+            }
             """.trimIndent()
         )
         compileResult.assertSuccess()
 
-        val fooModule = loadClass("FooServiceConfigModule")
+        val fooModule = loadClass("\$FooService_Config_Module")
         assertThat(fooModule.getMethod("fooServiceConfig", Config::class.java, ConfigValueMapper::class.java).returnType)
             .isEqualTo(loadClass("FooService\$Config"))
-        val barModule = loadClass("BarServiceConfigModule")
-        assertThat(barModule.getMethod("barServiceConfig", Config::class.java, ConfigValueMapper::class.java).returnType)
-            .isEqualTo(loadClass("BarService\$Config"))
+        val barModule = loadClass("\$BarService_Config_Module")
+        assertThat(barModule.methods.map { it.returnType }).containsExactly(loadClass("BarService\$Config"))
+        val topLevelModule = loadClass("FooServiceConfigModule")
+        assertThat(topLevelModule.getMethod("fooServiceConfig", Config::class.java, ConfigValueMapper::class.java).returnType)
+            .isEqualTo(loadClass("FooServiceConfig"))
     }
 }

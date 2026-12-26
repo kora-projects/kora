@@ -85,14 +85,22 @@ public class ConfigSourceAnnotationTest extends AbstractConfigTest {
                 String b();
               }
             }
+            """, """
+            @io.koraframework.config.common.annotation.ConfigSource("top")
+            public interface FooServiceConfig {
+              String c();
+            }
             """);
         this.compileResult.assertSuccess();
 
-        var fooModule = this.compileResult.loadClass("FooServiceConfigModule");
+        var fooModule = this.compileResult.loadClass("$FooService_Config_Module");
         assertThat(fooModule.getMethod("fooServiceConfig", Config.class, ConfigValueMapper.class).getReturnType())
             .isEqualTo(this.compileResult.loadClass("FooService$Config"));
-        var barModule = this.compileResult.loadClass("BarServiceConfigModule");
+        var barModule = this.compileResult.loadClass("$BarService_Config_Module");
         assertThat(barModule.getMethod("barServiceConfig", Config.class, ConfigValueMapper.class).getReturnType())
             .isEqualTo(this.compileResult.loadClass("BarService$Config"));
+        var topLevelModule = this.compileResult.loadClass("FooServiceConfigModule");
+        assertThat(topLevelModule.getMethod("fooServiceConfig", Config.class, ConfigValueMapper.class).getReturnType())
+            .isEqualTo(this.compileResult.loadClass("FooServiceConfig"));
     }
 }
