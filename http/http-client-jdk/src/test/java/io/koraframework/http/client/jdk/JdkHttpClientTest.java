@@ -370,17 +370,17 @@ class JdkHttpClientTest extends HttpClientTest {
 
     @Test
     void streamingBodyWriterStopsWhenRequestTimesOut() throws Exception {
+        var writerStopped = new CountDownLatch(1);
         try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             Thread.ofVirtual().start(() -> {
                 try (var socket = serverSocket.accept()) {
                     readHead(socket.getInputStream());
                     writeResponse(socket.getOutputStream(), "413 Content Too Large", "", "");
-                    Thread.sleep(10_000);
+                    writerStopped.await(5, TimeUnit.SECONDS);
                 } catch (IOException | InterruptedException ignored) {
                 }
             });
             var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient(), Duration.ofMillis(500));
-            var writerStopped = new CountDownLatch(1);
             var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/")
                 .body(HttpBodyOutput.octetStream(os -> {
                     try {
@@ -430,7 +430,6 @@ class JdkHttpClientTest extends HttpClientTest {
 
             assertThatThrownBy(() -> client.execute(request).close())
                 .isInstanceOf(HttpClientException.class);
-            Thread.sleep(300);
             assertThat(requests).hasValue(1);
         }
     }
@@ -451,7 +450,7 @@ class JdkHttpClientTest extends HttpClientTest {
                 interrupted.set(Thread.currentThread().isInterrupted());
             });
             try (var socket = serverSocket.accept()) {
-                Thread.sleep(200);
+                readHead(socket.getInputStream());
                 thread.interrupt();
                 thread.join(5000);
             }
