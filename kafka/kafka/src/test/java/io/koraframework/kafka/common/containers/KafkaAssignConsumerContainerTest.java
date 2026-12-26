@@ -5,19 +5,24 @@ import ch.qos.logback.classic.Logger;
 import io.koraframework.kafka.common.consumer.KafkaListenerConfig;
 import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetry;
 import org.apache.kafka.clients.admin.NewPartitions;
+import org.apache.kafka.clients.admin.RecordsToDelete;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.IntegerDeserializer;
 import org.apache.kafka.common.serialization.IntegerSerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 import io.koraframework.common.Either;
 import io.koraframework.kafka.common.consumer.$KafkaListenerConfig_ConfigValueMapper;
 import io.koraframework.kafka.common.consumer.containers.KafkaAssignConsumerContainer;
 import io.koraframework.kafka.common.consumer.containers.handlers.impl.RecordHandler;
+import io.koraframework.kafka.common.consumer.telemetry.impl.NoopKafkaConsumerPollObservation;
 import io.koraframework.kafka.common.consumer.telemetry.impl.NoopKafkaConsumerTelemetry;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.kafka.common.consumer.telemetry.*;
@@ -25,6 +30,7 @@ import io.koraframework.test.kafka.KafkaParams;
 import io.koraframework.test.kafka.KafkaTestContainer;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -170,6 +176,113 @@ class KafkaAssignConsumerContainerTest {
         } finally {
             container.release();
         }
+    }
+
+    static List<Either<Duration, KafkaListenerConfig.Offset>> offsetsBeforeBacklog() {
+        return List.of(Either.right(KafkaListenerConfig.Offset.earliest), Either.left(Duration.ofMinutes(5)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("offsetsBeforeBacklog")
+    void backlogIsReadWhenRetentionRemovesItsStartBeforeRestart(Either<Duration, KafkaListenerConfig.Offset> offset) throws InterruptedException {
+        var testTopic = params.createTopic("retention-topic", 1);
+        for (int i = 0; i < 4; i++) {
+            params.send("retention-topic", 0, "k", "v" + i);
+        }
+        var config = config(params.bootstrapServers(), testTopic, offset, Duration.ofSeconds(30));
+        var handled = new LinkedBlockingQueue<String>();
+        var failed = new AtomicBoolean();
+        var handler = new RecordHandler<String, String>(false, () -> (consumer, observation, record) -> {
+            handled.add(record.value());
+            if (failed.compareAndSet(false, true)) {
+                deleteRecordsBefore(testTopic, 2);
+                throw new IllegalStateException("transient error");
+            }
+        });
+        var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), NoopKafkaConsumerTelemetry.INSTANCE, handler);
+        try {
+            container.init();
+            for (var expected : List.of("v0", "v2", "v3")) {
+                assertThat(handled.poll(20, TimeUnit.SECONDS)).isEqualTo(expected);
+            }
+        } finally {
+            container.release();
+        }
+    }
+
+    @Test
+    void listenerWithoutDriverOffsetResetRecoversWhenItsStartIsRemoved() throws InterruptedException {
+        var testTopic = params.createTopic("none-topic", 1);
+        var config = config(params.bootstrapServers(), testTopic, Either.right(KafkaListenerConfig.Offset.latest), Duration.ofSeconds(30));
+        config.driverProperties().put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "none");
+        var handled = new LinkedBlockingQueue<String>();
+        var failed = new AtomicBoolean();
+        var handler = new RecordHandler<String, String>(false, () -> (consumer, observation, record) -> {
+            if (failed.compareAndSet(false, true)) {
+                deleteRecordsBefore(testTopic, record.offset() + 1);
+                throw new IllegalStateException("transient error");
+            }
+            handled.add(record.value());
+        });
+        var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), NoopKafkaConsumerTelemetry.INSTANCE, handler);
+        try {
+            container.init();
+            String record = null;
+            for (int i = 0; i < 100 && record == null; i++) {
+                params.send("none-topic", 0, "k", "v" + i);
+                record = handled.poll(200, TimeUnit.MILLISECONDS);
+            }
+            assertThat(record).isNotNull();
+        } finally {
+            container.release();
+        }
+    }
+
+    @Test
+    void handledBatchIsNotRepeatedWhenLagRefreshFails() throws InterruptedException {
+        var testTopic = params.createTopic("lag-topic", 2);
+        params.send("lag-topic", 0, "k", "p0");
+        params.send("lag-topic", 1, "k", "p1");
+        var config = config(params.bootstrapServers(), testTopic, Either.right(KafkaListenerConfig.Offset.earliest), Duration.ofSeconds(30));
+        var lagFailed = new CountDownLatch(1);
+        var telemetry = Mockito.mock(KafkaConsumerTelemetry.class);
+        Mockito.when(telemetry.observePoll()).thenReturn(NoopKafkaConsumerPollObservation.INSTANCE);
+        Mockito.doAnswer(i -> {
+            if (lagFailed.getCount() > 0) {
+                lagFailed.countDown();
+                throw new IllegalStateException("lag refresh failed");
+            }
+            return null;
+        }).when(telemetry).reportLag(Mockito.any(), Mockito.anyLong());
+        var handled = new LinkedBlockingQueue<String>();
+        var handler = new RecordHandler<String, String>(false, () -> (consumer, observation, record) -> handled.add(record.value()));
+        var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), telemetry, handler);
+        try {
+            container.init();
+            assertThat(lagFailed.await(20, TimeUnit.SECONDS)).isTrue();
+            params.send("lag-topic", 0, "k", "last-p0");
+            params.send("lag-topic", 1, "k", "last-p1");
+
+            var all = new ArrayList<String>();
+            while (!all.containsAll(List.of("last-p0", "last-p1"))) {
+                var record = handled.poll(20, TimeUnit.SECONDS);
+                assertThat(record).isNotNull();
+                all.add(record);
+            }
+            assertThat(all).containsExactlyInAnyOrder("p0", "p1", "last-p0", "last-p1");
+        } finally {
+            container.release();
+        }
+    }
+
+    private void deleteRecordsBefore(String topic, long offset) {
+        params.withAdmin(admin -> {
+            try {
+                admin.deleteRecords(Map.of(new TopicPartition(topic, 0), RecordsToDelete.beforeOffset(offset))).all().get();
+            } catch (InterruptedException | ExecutionException e) {
+                throw new RuntimeException(e);
+            }
+        });
     }
 
     @Test
