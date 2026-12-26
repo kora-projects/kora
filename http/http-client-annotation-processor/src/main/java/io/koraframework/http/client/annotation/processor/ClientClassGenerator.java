@@ -684,6 +684,7 @@ public class ClientClassGenerator {
         classInterceptors = new ArrayList<>(classInterceptors);
         Collections.reverse(classInterceptors);
 
+        var mapperParameters = new HashMap<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec>();
         for (var methodData : methods) {
             var method = methodData.element();
             var methodInterceptors = AnnotationUtils.findAnnotations(methodData.element, interceptWithClassName, interceptWithContainerClassName)
@@ -706,8 +707,7 @@ public class ClientClassGenerator {
                     if (tags != null) {
                         constructorParameter.addAnnotation(tags);
                     }
-                    builder.addParameter(constructorParameter.build());
-                    builder.addStatement("this.$L = $L", paramName, paramName);
+                    addMapperParameter(builder, mapperParameters, constructorParameter.build());
                 }
             }
             var returnType = methodData.type().getReturnType();
@@ -755,8 +755,7 @@ public class ClientClassGenerator {
                             responseMapperParameter.addAnnotation(responseMapperTags);
                         }
                         tb.addField(responseMapperType, responseMapperName, Modifier.PRIVATE, Modifier.FINAL);
-                        builder.addParameter(responseMapperParameter.build());
-                        builder.addStatement("this.$L = $L", responseMapperName, responseMapperName);
+                        addMapperParameter(builder, mapperParameters, responseMapperParameter.build());
                     }
                 }
             } else {
@@ -784,8 +783,7 @@ public class ClientClassGenerator {
                             responseMapperParameter.addAnnotation(responseMapperTags);
                         }
                         tb.addField(responseMapperType, responseMapperName, Modifier.PRIVATE, Modifier.FINAL);
-                        builder.addParameter(responseMapperParameter.build());
-                        builder.addStatement("this.$L = $L", responseMapperName, responseMapperName);
+                        addMapperParameter(builder, mapperParameters, responseMapperParameter.build());
                     }
                 }
             }
@@ -832,6 +830,16 @@ public class ClientClassGenerator {
         }
 
         return builder.build();
+    }
+
+    private static void addMapperParameter(MethodSpec.Builder constructor,
+                                           Map<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec> parameters,
+                                           ParameterSpec mapper) {
+        var existing = parameters.putIfAbsent(Map.entry(mapper.type(), mapper.annotations()), mapper);
+        if (existing == null) {
+            constructor.addParameter(mapper);
+        }
+        constructor.addStatement("this.$N = $N", mapper, existing == null ? mapper : existing);
     }
 
     /**

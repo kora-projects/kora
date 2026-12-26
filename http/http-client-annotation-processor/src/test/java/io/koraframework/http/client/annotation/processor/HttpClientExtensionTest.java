@@ -162,8 +162,8 @@ public class HttpClientExtensionTest extends AbstractAnnotationProcessorTest {
 
     @Test
     public void testHttpClientExtensionProvidesDependencyHoldersOfClientAboveJvmConstructorParameterLimit() throws Exception {
-        // 60 operations * (4 query parameter writers + 1 response mapper) = 300 dependencies, above the JVM limit of 255 constructor parameters
-        var methods = java.util.stream.IntStream.range(0, 60)
+        // 65 operations contribute 260 query writers and one shared response mapper
+        var methods = java.util.stream.IntStream.range(0, 65)
             .mapToObj(i -> "  @io.koraframework.http.common.annotation.HttpRoute(method = \"POST\", path = \"/test%d\")\n  String request%d(@io.koraframework.http.common.annotation.Query(\"a\") java.util.UUID a, @io.koraframework.http.common.annotation.Query(\"b\") java.util.UUID b, @io.koraframework.http.common.annotation.Query(\"c\") java.util.UUID c, @io.koraframework.http.common.annotation.Query(\"d\") java.util.UUID d);\n".formatted(i, i))
             .collect(java.util.stream.Collectors.joining());
         compile(List.of(new KoraAppProcessor(), new HttpClientAnnotationProcessor()), """

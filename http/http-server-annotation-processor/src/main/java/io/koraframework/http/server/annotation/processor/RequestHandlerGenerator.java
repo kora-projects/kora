@@ -18,8 +18,10 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
@@ -824,6 +826,7 @@ public class RequestHandlerGenerator {
 
 
     private void addParameterMappers(MethodSpec.Builder methodBuilder, RequestMappingData requestMappingData, List<Parameter> bodyParameterType) {
+        var mapperParameters = new HashMap<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec>();
         for (var parameter : bodyParameterType) {
             if (parameter.parameterType != MAPPED_HTTP_REQUEST) {
                 continue;
@@ -845,7 +848,13 @@ public class RequestHandlerGenerator {
             if (tags != null) {
                 b.addAnnotation(tags);
             }
-            methodBuilder.addParameter(b.build());
+            var mapperParameter = b.build();
+            var existing = mapperParameters.putIfAbsent(Map.entry(mapperType, mapperParameter.annotations()), mapperParameter);
+            if (existing == null) {
+                methodBuilder.addParameter(mapperParameter);
+            } else {
+                methodBuilder.addStatement("var $N = $N", mapperParameter, existing);
+            }
         }
     }
 

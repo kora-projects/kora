@@ -575,6 +575,26 @@ public class ControllerParamsTest extends AbstractHttpControllerTest {
     }
 
     @Test
+    void testMappedRequestSharesMapperWithinRoute() {
+        var module = compile("""
+            @HttpController
+            public class Controller {
+                @HttpRoute(method = GET, path = "/request")
+                void request(String first, String second) {
+                    if (!"mapped".equals(first) || !"mapped".equals(second)) {
+                        throw new IllegalStateException("Both arguments must be mapped");
+                    }
+                }
+            }
+            """);
+        compileResult.assertSuccess();
+
+        HttpServerRequestMapper<String> mapper = request -> "mapped";
+        var handler = module.getHandler("get_request", mapper);
+        assertThat(handler, "GET", "/request", "").hasStatus(200);
+    }
+
+    @Test
     void testMappedRequestWithMapping() {
         var m = compile("""
                 @HttpController
