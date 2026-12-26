@@ -5,9 +5,11 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 import io.koraframework.application.graph.Lifecycle;
 import io.koraframework.http.client.common.request.HttpClientRequest;
+import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
 import io.koraframework.logging.common.MDC;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,8 +23,12 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 
 import static java.time.Duration.ofMillis;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockserver.model.HttpRequest.request;
+import static org.mockserver.model.HttpResponse.response;
 
 @TestMethodOrder(MethodOrderer.Random.class)
 @ExtendWith(HttpClientTestBase.MdcInterceptor.class)
@@ -76,6 +82,21 @@ public abstract class HttpClientTestBase {
         )));
 
     protected abstract HttpClient createClient(HttpClientConfig config);
+
+    @Test
+    protected void testMappedInputStreamSupportsEarlyCloseAndFullRead() throws IOException {
+        var bytes = "streamed response".repeat(8192).getBytes(StandardCharsets.UTF_8);
+        server.when(request("/stream")).respond(response().withBody(bytes));
+        var request = HttpClientRequest.get("/stream").build();
+        var mapper = new HttpClientResponseMapperModule() {}.httpClientResponseInputStreamMapper();
+
+        try (var stream = mapper.apply(client.execute(request))) {
+            assertThat(stream.read()).isEqualTo((int) bytes[0]);
+        }
+        try (var stream = mapper.apply(client.execute(request))) {
+            assertThat(stream.readAllBytes()).isEqualTo(bytes);
+        }
+    }
 
     @BeforeEach
     void setUp() throws Exception {

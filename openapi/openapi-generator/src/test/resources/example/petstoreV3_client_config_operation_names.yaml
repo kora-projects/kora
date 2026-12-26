@@ -1,0 +1,27 @@
+openapi: 3.0.3
+info: {title: Client config operation names, version: '1'}
+paths:
+  /url:
+    get:
+      operationId: url
+      tags: [issues]
+      responses:
+        '204': {description: OK}
+  /url-alias:
+    get:
+      operationId: callUrl
+      tags: [issues]
+      responses:
+        '204': {description: OK}
+  /telemetry:
+    get:
+      operationId: telemetry
+      tags: [issues]
+      responses:
+        '204': {description: OK}
+  /timeout:
+    get:
+      operationId: request_timeout
+      tags: [issues]
+      responses:
+        '204': {description: OK}
