@@ -73,44 +73,7 @@ public class ListObjectsArgs implements Cloneable {
 
 
     public StringBuilder toQueryString() {
-        var sb = new StringBuilder();
-        if (this.continuationToken != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("continuation-token=").append(UriEncodingUtils.uriEncode(this.continuationToken));
-        }
-        if (this.delimiter != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("delimiter=").append(UriEncodingUtils.uriEncode(this.delimiter));
-        }
-        if (this.fetchOwner != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("fetch-owner=").append(this.fetchOwner);
-        }
-        if (this.maxKeys != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("max-keys=").append(this.maxKeys);
-        }
-        if (this.prefix != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("prefix=").append(UriEncodingUtils.uriEncode(this.prefix));
-        }
-        if (this.startAfter != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("start-after=").append(UriEncodingUtils.uriEncode(this.startAfter));
-        }
-        return sb;
+        return new StringBuilder(UriEncodingUtils.getCanonicalizedQueryString(this.toQueryMap()));
     }
 
     public SortedMap<String, String> toQueryMap() {

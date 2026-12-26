@@ -15,19 +15,7 @@ class KnownSizeAwsChunkedHttpBodyTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 16, 17})
     void writesChecksumTrailersWithCrlfAndMatchingContentLength(int length) throws IOException {
-        var writer = new S3Client.ContentWriter() {
-            @Override
-            public long length() {
-                return length;
-            }
-
-            @Override
-            public void write(OutputStream stream) throws IOException {
-                stream.write(new byte[length]);
-            }
-        };
-        var body = new KnownSizeAwsChunkedHttpBody(new S3RequestSigner("test", "test"), "us-east-1", 16,
-            "application/octet-stream", "0".repeat(64), writer);
+        var body = body(length);
         var buffer = new ByteArrayOutputStream();
         body.write(buffer);
 
@@ -39,19 +27,7 @@ class KnownSizeAwsChunkedHttpBodyTest {
 
     @Test
     void repeatedWriteProducesTheSameBody() throws IOException {
-        var writer = new S3Client.ContentWriter() {
-            @Override
-            public long length() {
-                return 17;
-            }
-
-            @Override
-            public void write(OutputStream stream) throws IOException {
-                stream.write(new byte[17]);
-            }
-        };
-        var body = new KnownSizeAwsChunkedHttpBody(new S3RequestSigner("test", "test"), "us-east-1", 16,
-            "application/octet-stream", "0".repeat(64), writer);
+        var body = body(17);
         var first = new ByteArrayOutputStream();
         body.write(first);
         var second = new ByteArrayOutputStream();
@@ -59,5 +35,21 @@ class KnownSizeAwsChunkedHttpBodyTest {
 
         assertThat(second.toByteArray()).isEqualTo(first.toByteArray());
         assertThat((long) second.size()).isEqualTo(body.contentLength());
+    }
+
+    private static KnownSizeAwsChunkedHttpBody body(int length) {
+        var writer = new S3Client.ContentWriter() {
+            @Override
+            public long length() {
+                return length;
+            }
+
+            @Override
+            public void write(OutputStream stream) throws IOException {
+                stream.write(new byte[length]);
+            }
+        };
+        return new KnownSizeAwsChunkedHttpBody(new S3RequestSigner("test", "test"), "us-east-1", 16,
+            "application/octet-stream", "0".repeat(64), writer);
     }
 }
