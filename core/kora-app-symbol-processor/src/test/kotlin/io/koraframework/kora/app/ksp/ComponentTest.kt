@@ -68,18 +68,31 @@ class ComponentTest : AbstractKoraAppProcessorTest() {
             }
             """.trimIndent(),
             """
+            @Module
+            interface PublicModule {
+                fun label(): String = "test"
+            }
+            """.trimIndent(),
+            """
             internal class Secret
             """.trimIndent(),
             """
-            internal class Box<T>(val value: T)
+            class Box<T>(val value: T)
             """.trimIndent(),
             """
             @Component
             @Root
-            internal class TestClass(val box: Box<Secret>)
+            internal class TestClass(val box: Box<Secret>, val label: String)
             """.trimIndent()
         )
-        Assertions.assertThat(draw.nodes).hasSize(2)
+        Assertions.assertThat(draw.nodes).hasSize(3)
         draw.init()
+        val moduleGetters = loadClass("\$ExampleApplicationImpl").declaredMethods
+        Assertions.assertThat(moduleGetters.filter { it.returnType.simpleName == "PublicModule" }.map { it.name })
+            .anyMatch { it.matches(Regex("getModule[0-9]+")) }
+        val componentGetters = loadClass("ExampleApplicationGraph").declaredClasses
+            .flatMap { it.declaredMethods.asList() }
+        Assertions.assertThat(componentGetters.map { it.name })
+            .anyMatch { it.matches(Regex("getComponent[0-9]+")) }
     }
 }
