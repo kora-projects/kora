@@ -7,7 +7,10 @@ import io.koraframework.database.common.telemetry.`$DatabaseTelemetryConfig_Data
 import io.koraframework.database.common.telemetry.`$DatabaseTelemetryConfig_DatabaseTracingConfig_ConfigValueMapper`
 import io.koraframework.database.jdbc.`$JdbcDatabaseConfig_ConfigValueMapper`.JdbcDatabaseConfig_Impl
 import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper
+import io.koraframework.database.symbol.processor.RepositorySymbolProcessorProvider
 import io.koraframework.database.symbol.processor.entity.TestEntity
+import io.koraframework.kora.app.ksp.KoraAppProcessorProvider
+import io.koraframework.ksp.common.GraphUtil.toGraph
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers
@@ -474,5 +477,53 @@ class JdbcParametersTest : AbstractJdbcRepositoryTest() {
         verify(executor.preparedStatement).setNull(2, java.sql.Types.VARCHAR)
         verify(executor.preparedStatement).setString(3, "m")
         verify(executor.preparedStatement).setString(4, "i")
+    }
+
+    @Test
+    fun testMappingWithTagUsesTaggedMapper() {
+        compile0(
+            listOf(KoraAppProcessorProvider(), RepositorySymbolProcessorProvider()), """
+            @KoraApp
+            interface Application {
+                @Root
+                fun root(repository: TestRepository): Any = repository
+
+                fun executor(): JdbcExecutor = io.koraframework.database.symbol.processor.jdbc.MockJdbcExecutor()
+
+                fun mapper(): TestMapper = TestMapper("untagged")
+
+                @Tag(TestMapper::class)
+                fun taggedMapper(): TestMapper = TestMapper("tagged")
+            }
+            """.trimIndent(), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                fun test(@Mapping(TestMapper::class) @Tag(TestMapper::class) value: String)
+
+                @Query("INSERT INTO test(id, value) VALUES (:entity.id, :entity.value)")
+                fun testEntity(entity: SomeEntity)
+            }
+            """.trimIndent(), """
+            data class SomeEntity(val id: Long, @Mapping(TestMapper::class) @Tag(TestMapper::class) val value: String)
+            """.trimIndent(), """
+            open class TestMapper(private val name: String) : JdbcParameterColumnMapper<String?> {
+                override fun set(stmt: PreparedStatement, index: Int, value: String?) {
+                    stmt.setString(index, name + ":" + value)
+                }
+            }
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+        val graph = loadClass("ApplicationGraph").toGraph()
+        val executor = graph.findByType(MockJdbcExecutor::class.java)!!
+        val repository = graph.findByType(loadClass("TestRepository"))!!
+        val testObject = TestObject(repository.javaClass.kotlin, repository)
+
+        testObject.invoke<Any>("test", "a")
+        verify(executor.preparedStatement).setString(1, "tagged:a")
+
+        testObject.invoke<Any>("testEntity", new("SomeEntity", 42L, "b"))
+        verify(executor.preparedStatement).setString(2, "tagged:b")
     }
 }
