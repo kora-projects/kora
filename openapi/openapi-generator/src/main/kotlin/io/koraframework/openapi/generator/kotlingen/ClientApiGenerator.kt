@@ -40,10 +40,11 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
                     .addMember("value = %T::class", com.palantir.javapoet.ClassName.bestGuess(clientMapping.type()).asKt())
                     .build()
             )
-        } else if (usesSuccessfulResponseMapper(ctx, operation)) {
+        } else if (usesStreamingOperationMapper(operation) || usesSuccessfulResponseMapper(ctx, operation)) {
+            val suffix = if (params.clientResponseMode == SUCCESSFUL) "SuccessfulResponseMapper" else "StreamingResponseMapper"
             b.addAnnotation(
                 AnnotationSpec.builder(Classes.mapping.asKt())
-                    .addMember("value = %T::class", ClassName(apiPackage, ctx.get("classname").toString() + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + "SuccessfulResponseMapper"))
+                    .addMember("value = %T::class", ClassName(apiPackage, ctx.get("classname").toString() + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + suffix))
                     .build()
             )
         } else {
@@ -157,6 +158,8 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun clientReturnType(ctx: OperationsMap, operation: CodegenOperation): TypeName {
+        streamingClientReturnType(operation, com.palantir.javapoet.ClassName.get(apiPackage, ctx["classname"].toString() + "Responses")
+            .nestedClass(capitalize(operation.operationId) + "ApiResponse"))?.let { return it.asKt() }
         val responseClassName = fullResponseType(ctx, operation)
         if (params.clientResponseMode != SUCCESSFUL) {
             return responseClassName
@@ -180,7 +183,8 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
     }
 
     private fun usesSuccessfulResponseMapper(ctx: OperationsMap, operation: CodegenOperation): Boolean {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) || clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
+        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) ||
+            rawResponseEntityType(operation) == null && clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
     }
 
     private fun hasErrorResponses(operation: CodegenOperation): Boolean {

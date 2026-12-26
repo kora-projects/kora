@@ -62,6 +62,7 @@ public abstract class AbstractGenerator<C, R> {
         public static final ClassName cookie = ClassName.get("io.koraframework.http.common.annotation", "Cookie");
 
         public static final ClassName tag = ClassName.get("io.koraframework.common.annotation", "Tag");
+        public static final ClassName either = ClassName.get("io.koraframework.common", "Either");
         public static final ClassName component = ClassName.get("io.koraframework.common.annotation", "Component");
         public static final ClassName defaultComponent = ClassName.get("io.koraframework.common.annotation", "DefaultComponent");
         public static final ClassName module = ClassName.get("io.koraframework.common.annotation", "Module");
@@ -970,7 +971,10 @@ public abstract class AbstractGenerator<C, R> {
                 return ArrayTypeName.of(TypeName.BYTE);
             }
             if (isBareObject(rs) && params.rawBodyMode != CodegenParams.RawBodyMode.OBJECT) {
-                return responseBodyType();
+                if (params.codegenMode.isServer() && params.rawBodyMode == CodegenParams.RawBodyMode.BODY) {
+                    return Classes.httpBodyOutput;
+                }
+                return hasStreamingBody(rs) ? ClassName.get(java.io.InputStream.class) : ArrayTypeName.of(TypeName.BYTE);
             }
             if (isMapResponse(rs) && !isBareObject(rs)) {
                 return asType(rs.returnProperty);
@@ -1124,19 +1128,7 @@ public abstract class AbstractGenerator<C, R> {
             : Classes.httpBodyInput;
     }
 
-    protected TypeName responseBodyType() {
-        if (params.rawBodyMode == CodegenParams.RawBodyMode.BYTES) {
-            return ArrayTypeName.of(TypeName.BYTE);
-        }
-        if (params.rawBodyMode == CodegenParams.RawBodyMode.OBJECT) {
-            return ClassName.get(Object.class);
-        }
-        return params.codegenMode.isClient()
-            ? Classes.httpBodyInput
-            : Classes.httpBodyOutput;
-    }
-
-    protected boolean isBareObject(IJsonSchemaValidationProperties schema) {
+    protected static boolean isBareObject(IJsonSchemaValidationProperties schema) {
         if (schema instanceof CodegenResponse response) {
             // a response does not carry additionalProperties, so a map with typed values is told apart by isFreeFormObject
             return "Object".equals(response.dataType) || response.isFreeFormObject;
@@ -1157,6 +1149,45 @@ public abstract class AbstractGenerator<C, R> {
 
     protected boolean requiresJsonMapper(IJsonSchemaValidationProperties schema) {
         return !isBareObject(schema) || params.rawBodyMode == CodegenParams.RawBodyMode.OBJECT;
+    }
+
+    protected boolean usesOperationObjectMapper(CodegenResponse response) {
+        return params.rawBodyMode == CodegenParams.RawBodyMode.OBJECT && isRawResponse(response)
+            && asType(response).equals(ClassName.get(Object.class));
+    }
+
+    @Nullable
+    protected ParameterizedTypeName rawResponseEntityType(CodegenOperation operation) {
+        if (operation.responses.stream().noneMatch(AbstractGenerator::hasStreamingBody)) {
+            return null;
+        }
+        return ParameterizedTypeName.get(Classes.httpResponseEntity, ClassName.get(java.io.InputStream.class));
+    }
+
+    static final String STREAMING_BODY = "x-kora-streaming-body";
+
+    protected static boolean hasStreamingBody(CodegenResponse response) {
+        return Boolean.TRUE.equals(response.vendorExtensions.get(STREAMING_BODY));
+    }
+
+    static boolean isRawResponse(CodegenResponse response) {
+        return response.dataType != null && !response.isFile && isBareObject(response);
+    }
+
+    @Nullable
+    protected TypeName streamingClientReturnType(CodegenOperation operation, ClassName errorType) {
+        var entityType = rawResponseEntityType(operation);
+        if (entityType == null || params.clientResponseMode == CodegenParams.ClientResponseMode.SUCCESSFUL) {
+            return entityType;
+        }
+        var hasErrors = operation.responses.stream().anyMatch(response -> !isSuccessCode(response));
+        return ParameterizedTypeName.get(Classes.either, entityType, hasErrors ? errorType : ClassName.get(Void.class));
+    }
+
+    protected boolean usesStreamingOperationMapper(CodegenOperation operation) {
+        return rawResponseEntityType(operation) != null
+            && (params.clientResponseMode == CodegenParams.ClientResponseMode.SEALED
+                || operation.responses.stream().anyMatch(response -> !isSuccessCode(response)));
     }
 
     /**

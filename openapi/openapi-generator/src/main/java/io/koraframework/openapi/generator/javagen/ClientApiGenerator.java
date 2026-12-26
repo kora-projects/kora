@@ -292,9 +292,10 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
             b.addAnnotation(AnnotationSpec.builder(Classes.mapping)
                 .addMember("value", "$T.class", ClassName.bestGuess(clientMapping.type()))
                 .build());
-        } else if (usesSuccessfulResponseMapper(ctx, operation)) {
+        } else if (usesStreamingOperationMapper(operation) || usesSuccessfulResponseMapper(ctx, operation)) {
+            var suffix = params.clientResponseMode == SUCCESSFUL ? "SuccessfulResponseMapper" : "StreamingResponseMapper";
             b.addAnnotation(AnnotationSpec.builder(Classes.mapping)
-                .addMember("value", "$T.class", ClassName.get(apiPackage, ctx.get("classname") + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + "SuccessfulResponseMapper"))
+                .addMember("value", "$T.class", ClassName.get(apiPackage, ctx.get("classname") + "ClientResponseMappers", StringUtils.capitalize(operation.operationId) + suffix))
                 .build());
         } else {
             var op = StringUtils.capitalize(operation.operationId);
@@ -394,6 +395,10 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
     }
 
     private TypeName clientReturnType(OperationsMap ctx, CodegenOperation operation) {
+        var streamingType = streamingClientReturnType(operation, fullResponseType(ctx, operation));
+        if (streamingType != null) {
+            return streamingType;
+        }
         var responseClassName = fullResponseType(ctx, operation);
         if (params.clientResponseMode != SUCCESSFUL) {
             return responseClassName;
@@ -417,7 +422,8 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
     }
 
     private boolean usesSuccessfulResponseMapper(OperationsMap ctx, CodegenOperation operation) {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) || !clientReturnType(ctx, operation).equals(fullResponseType(ctx, operation)));
+        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation)
+            || rawResponseEntityType(operation) == null && !clientReturnType(ctx, operation).equals(fullResponseType(ctx, operation)));
     }
 
     private boolean hasErrorResponses(CodegenOperation operation) {

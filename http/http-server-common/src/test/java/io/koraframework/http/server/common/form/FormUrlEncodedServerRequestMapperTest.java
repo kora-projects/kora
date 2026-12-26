@@ -1,9 +1,17 @@
 package io.koraframework.http.server.common.form;
 
 import io.koraframework.http.server.common.request.mapper.FormUrlEncodedServerRequestMapper;
+import io.koraframework.http.server.common.response.HttpServerResponseException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class FormUrlEncodedServerRequestMapperTest {
     @Test
@@ -52,5 +60,50 @@ class FormUrlEncodedServerRequestMapperTest {
         assertThat(FormUrlEncodedServerRequestMapper.readDelimited("other=1", "csv", ",")).isNull();
         assertThat(FormUrlEncodedServerRequestMapper.readDelimited("csv=&other=1", "csv", ",")).isEmpty();
         assertThat(FormUrlEncodedServerRequestMapper.readDelimited("csv", "csv", ",")).isEmpty();
+    }
+
+    @Test
+    void testValueWithEqualsSign() {
+        var string = "val1=abc==&val2=x=1";
+
+        var map = FormUrlEncodedServerRequestMapper.read(string);
+
+        assertThat(map)
+            .hasSize(2)
+            .hasEntrySatisfying("val1", v -> assertThat(v.values()).containsExactly("abc=="))
+            .hasEntrySatisfying("val2", v -> assertThat(v.values()).containsExactly("x=1"));
+    }
+
+    @Test
+    void testEmptyValue() {
+        var string = "val1=&val2=test";
+
+        var map = FormUrlEncodedServerRequestMapper.read(string);
+
+        assertThat(map)
+            .hasSize(2)
+            .hasEntrySatisfying("val1", v -> assertThat(v.values()).containsExactly(""))
+            .hasEntrySatisfying("val2", v -> assertThat(v.values()).containsExactly("test"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testContentTypeWithCharset() throws Exception {
+        var body = new ByteArrayInputStream("val1=test".getBytes(StandardCharsets.UTF_8));
+        var request = new MultipartReaderUtilsTest.SimpleHttpServerRequest("POST", "/", body, new Map.Entry[]{
+            Map.entry("content-type", "application/x-www-form-urlencoded; charset=UTF-8")
+        }, Map.of());
+
+        var form = new FormUrlEncodedServerRequestMapper().apply(request);
+
+        assertThat(form.get("val1").values()).containsExactly("test");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a=%zz&b=1", "a=%2", "%zz=1"})
+    void malformedPercentEscapeIsBadRequest(String body) {
+        assertThatThrownBy(() -> FormUrlEncodedServerRequestMapper.read(body))
+            .isInstanceOfSatisfying(HttpServerResponseException.class, e -> assertThat(e.code()).isEqualTo(400))
+            .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 }

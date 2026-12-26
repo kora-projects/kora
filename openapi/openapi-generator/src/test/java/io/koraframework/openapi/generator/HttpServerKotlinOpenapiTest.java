@@ -1307,4 +1307,45 @@ public class HttpServerKotlinOpenapiTest extends BaseKotlinOpenapiTest {
             .withGeneratedSourcesDir(kotlinSourcesDir)
             .compile());
     }
+
+    @Test
+    void rawRequestBodyControllersBuildIntoAGraph() throws Exception {
+        var name = "petstoreV3_raw_body_server_graph";
+        var files = generate(
+            name,
+            "kotlin-server",
+            getClass().getResource("/example/petstoreV3_raw_body_server.yaml").toExternalForm(),
+            new SwaggerParams.Options().setDefaultDelegate(true)
+        );
+        var kc = new KotlinCompilation();
+        var sources = kc.getBaseDir().resolve("sources");
+        for (var file : files) {
+            var target = sources.resolve(openapiSourcesDir.relativize(file.toPath()));
+            Files.createDirectories(target.getParent());
+            Files.copy(file.toPath(), target, StandardCopyOption.REPLACE_EXISTING);
+            if (target.toString().endsWith(".kt")) {
+                kc.withSrc(target);
+            }
+        }
+        var apiPackage = "io.koraframework.openapi.generator." + name + ".kotlin_server.api";
+        var app = sources.resolve("TestApp.kt");
+        Files.writeString(app, """
+            package %s
+
+            @io.koraframework.common.annotation.KoraApp
+            interface TestApp : io.koraframework.http.server.common.HttpServerModule, io.koraframework.json.common.JsonModule {
+                @io.koraframework.common.annotation.Root
+                fun root(handlers: io.koraframework.application.graph.All<io.koraframework.http.server.common.request.HttpServerRequestHandler>) = ""
+
+                @io.koraframework.common.annotation.Tag(String::class)
+                fun interceptor() = io.koraframework.http.server.common.interceptor.HttpServerInterceptor { request, chain -> chain.process(request) }
+            }
+            """.formatted(apiPackage));
+        kc.withSrc(app);
+
+        assertDoesNotThrow(() -> kc
+            .withProcessors(List.of(new JsonSymbolProcessorProvider(), new HttpControllerProcessorProvider(), new ValidSymbolProcessorProvider(), new AopSymbolProcessorProvider(), new KoraAppProcessorProvider()))
+            .withGeneratedSourcesDir(kotlinSourcesDir)
+            .compile());
+    }
 }

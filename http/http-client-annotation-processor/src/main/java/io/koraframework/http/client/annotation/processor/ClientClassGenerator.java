@@ -7,10 +7,12 @@ import io.koraframework.annotation.processor.common.*;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import java.io.Closeable;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +31,10 @@ public class ClientClassGenerator {
     private final Elements elements;
     private final Types types;
 
+    // JVM limit is 255 parameter slots, 'this' included
+    private static final int MAX_CONSTRUCTOR_PARAMETERS = 254;
+    private static final int DEPENDENCIES_PER_HOLDER = 250;
+
     private final Pattern PATH_PARAM_PATTERN = Pattern.compile("\\{.+?}");
 
     public ClientClassGenerator(ProcessingEnvironment processingEnv) {
@@ -43,7 +49,8 @@ public class ClientClassGenerator {
         var builder = CommonUtils.extendsKeepAop(elements, element, typeName)
             .addAnnotation(AnnotationUtils.generated(ClientClassGenerator.class));
 
-        builder.addMethod(this.buildConstructor(builder, element, methods));
+        var constructor = this.buildConstructor(builder, element, methods);
+        builder.addMethod(this.groupDependencies(builder, element, constructor));
         builder.addField(String.class, "rootUrl", Modifier.PRIVATE, Modifier.FINAL);
 
         if (AnnotationUtils.findAnnotation(element, CommonClassNames.root) != null) {
@@ -69,7 +76,7 @@ public class ClientClassGenerator {
 
     private MethodSpec buildMethod(TypeSpec.Builder builder, MethodData methodData) {
         var method = methodData.element();
-        var b = CommonUtils.overridingKeepAop(method)
+        var b = CommonUtils.overridingKeepAop(method, methodData.type())
             .addException(httpClientException);
         var methodClientName = method.getSimpleName() + "Client";
         var httpRoute = AnnotationUtils.findAnnotation(method, HttpClientClassNames.httpRoute);
@@ -99,11 +106,11 @@ public class ClientClassGenerator {
                         b.addCode("  + $S\n", routePart.string());
                     } else {
                         uriWithPlaceholdersStringB.append("placeholder");
-                        if (requiresConverter(routePart.parameter.parameter().asType())) {
+                        if (requiresConverter(methodData.parameterType(routePart.parameter.parameter()))) {
                             var converterName = getConverterName(methodData, routePart.parameter.parameter());
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
-                            b.addCode("  + $T.encode($L.convert($N), $T.UTF_8, true)\n", httpClientEncoderUtils, converterName, routePart.parameter.parameter().getSimpleName(), StandardCharsets.class);
+                            b.addCode("  + $T.encode(this.$L.convert($N), $T.UTF_8, true)\n", httpClientEncoderUtils, converterName, routePart.parameter.parameter().getSimpleName(), StandardCharsets.class);
                         } else {
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
@@ -147,7 +154,7 @@ public class ClientClassGenerator {
                             b.beginControlFlow("if ($L != null)", p);
                         }
                         var targetLiteral = p.getSimpleName().toString();
-                        var type = p.asType();
+                        var type = methodData.parameterType(p);
                         var isCollection = CommonUtils.isCollection(type);
                         if (isCollection) {
                             type = ((DeclaredType) type).getTypeArguments().getFirst();
@@ -192,22 +199,30 @@ public class ClientClassGenerator {
                                     b.beginControlFlow("if (_vv == null)");
                                     b.addStatement("_query.add($L.getKey())", paramName);
                                     b.nextControlFlow("else");
-                                    b.addStatement("_query.add($L.getKey(), $L.convert(_vv))", paramName, getConverterName(methodData, p));
+                                    b.addStatement("_query.add($L.getKey(), this.$L.convert(_vv))", paramName, getConverterName(methodData, p));
                                     b.endControlFlow();
                                 }
                                 b.endControlFlow();
                             } else {
-                                b.addStatement("_query.add($L.getKey(), $L.convert($L.getValue()))", paramName, getConverterName(methodData, p), targetLiteral);
+                                b.addStatement("_query.add($L.getKey(), this.$L.convert($L.getValue()))", paramName, getConverterName(methodData, p), targetLiteral);
                             }
                             b.endControlFlow().endControlFlow().endControlFlow();
                         } else {
+                            if (isCollection) {
+                                b.beginControlFlow("if ($L == null)", targetLiteral);
+                                b.addStatement("_query.unsafeAdd($S)", URLEncoder.encode(queryParameterName, StandardCharsets.UTF_8));
+                                b.nextControlFlow("else");
+                            }
                             b.addCode("_query.unsafeAdd($S, $T.encode(", URLEncoder.encode(queryParameterName, StandardCharsets.UTF_8), URLEncoder.class);
                             if (requiresConverter(type)) {
-                                b.addCode("$L.convert($L)", getConverterName(methodData, p), targetLiteral);
+                                b.addCode("this.$L.convert($L)", getConverterName(methodData, p), targetLiteral);
                             } else {
                                 b.addCode("$T.toString($L)", Objects.class, targetLiteral);
                             }
                             b.addCode(", $T.UTF_8));\n", StandardCharsets.class);
+                            if (isCollection) {
+                                b.endControlFlow();
+                            }
                         }
 
                         if (isCollection) {
@@ -234,7 +249,7 @@ public class ClientClassGenerator {
                     }
 
                     var targetLiteral = parameter.getSimpleName().toString();
-                    var type = parameter.asType();
+                    var type = methodData.parameterType(parameter);
                     var isList = CommonUtils.isCollection(type);
                     if (isList) {
                         type = ((DeclaredType) type).getTypeArguments().get(0);
@@ -254,7 +269,7 @@ public class ClientClassGenerator {
                         b.beginControlFlow("for (var $L_header : $L.entrySet())", targetLiteral, targetLiteral);
                         b.beginControlFlow("if($L_header.getKey() != null && !$L_header.getKey().isBlank() && $L_header.getValue() != null)", targetLiteral, targetLiteral, targetLiteral);
                         if (requiresConverter(type)) {
-                            b.addStatement("_headers.add($L_header.getKey(), $L.convert($L_header.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
+                            b.addStatement("_headers.add($L_header.getKey(), this.$L.convert($L_header.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addStatement("_headers.add($L_header.getKey(), $L_header.getValue())", targetLiteral, targetLiteral);
                         }
@@ -265,7 +280,7 @@ public class ClientClassGenerator {
                         b.endControlFlow();
                     } else {
                         if (requiresConverter(type)) {
-                            b.addCode("_headers.add($S, $L.convert($L));\n", headerName, getConverterName(methodData, parameter), targetLiteral);
+                            b.addCode("_headers.add($S, this.$L.convert($L));\n", headerName, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addCode("_headers.add($S, $T.toString($L));\n", headerName, Objects.class, targetLiteral);
                         }
@@ -286,7 +301,7 @@ public class ClientClassGenerator {
                     }
 
                     var targetLiteral = parameter.getSimpleName().toString();
-                    var type = parameter.asType();
+                    var type = methodData.parameterType(parameter);
                     var isList = CommonUtils.isCollection(type);
                     if (isList) {
                         type = ((DeclaredType) type).getTypeArguments().get(0);
@@ -306,7 +321,7 @@ public class ClientClassGenerator {
                         b.beginControlFlow("for (var $L_cookie : $L.entrySet())", targetLiteral, targetLiteral);
                         b.beginControlFlow("if($L_cookie.getKey() != null && !$L_cookie.getKey().isBlank() && $L_cookie.getValue() != null)", targetLiteral, targetLiteral, targetLiteral);
                         if (requiresConverter(type)) {
-                            b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + $L.convert($L_cookie.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
+                            b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + this.$L.convert($L_cookie.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + $L_cookie.getValue())", targetLiteral, targetLiteral);
                         }
@@ -315,7 +330,7 @@ public class ClientClassGenerator {
                         b.addStatement("_headers.add(\"Cookie\", $L.toValue())", targetLiteral);
                     } else {
                         if (requiresConverter(type)) {
-                            b.addCode("_headers.add(\"Cookie\", \"$L=\" + $L.convert($L));\n", cookieName, getConverterName(methodData, parameter), targetLiteral);
+                            b.addCode("_headers.add(\"Cookie\", \"$L=\" + this.$L.convert($L));\n", cookieName, getConverterName(methodData, parameter), targetLiteral);
                         } else {
                             b.addCode("_headers.add(\"Cookie\", \"$L=\" + $T.toString($L));\n", cookieName, Objects.class, targetLiteral);
                         }
@@ -343,23 +358,64 @@ public class ClientClassGenerator {
                 ? CodeBlock.of("$T", implClassName(methodData.element))
                 : CodeBlock.of("this");
             b.addCode("_body = $L.$N.apply($L);$<\n", ref, requestMapperName, bodyParameter.parameter());
-            b.addCode("} catch (Exception _e) {$>\n");
-            b.addCode("throw new $T(_e);$<\n", httpClientEncoderException);
+            b.addCode("} catch (Exception __e) {$>\n");
+            b.addCode("throw new $T(__e);$<\n", httpClientEncoderException);
             b.addCode("}\n");
         }
 
         b.addCode("\n");
         b.addStatement("var _request = $T.of($S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
-        if (CommonUtils.isMono(method.getReturnType()) || CommonUtils.isCompletionStage(method.getReturnType())) {
+        var returnType = methodData.type().getReturnType();
+        if (CommonUtils.isMono(returnType) || CommonUtils.isCompletionStage(returnType)) {
             this.processingEnv.getMessager().printWarning("Method has async signature, this might not work correctly", method);
         }
-        b.beginControlFlow("try (var _response = _client.execute(_request))");
-        b.addCode(mapBlockingResponse(builder, methodData, method.getReturnType()));
-        b.nextControlFlow("catch (RuntimeException e)")
-            .addStatement("throw e");
-        b.nextControlFlow("catch (Exception e)")
-            .addStatement("throw new $T(e)", httpClientUnknownException);
+        if (isStreamingResponse(returnType)) {
+            b.beginControlFlow("try");
+            b.addCode(mapStreamingResponse(builder, methodData, returnType));
+        } else {
+            b.beginControlFlow("try (var _response = _client.execute(_request))");
+            b.addCode(mapBlockingResponse(builder, methodData, returnType));
+        }
+        b.nextControlFlow("catch (RuntimeException __e)")
+            .addStatement("throw __e");
+        b.nextControlFlow("catch (Exception __e)")
+            .addStatement("throw new $T(__e)", httpClientUnknownException);
         b.endControlFlow();// try response
+        return b.build();
+    }
+
+    private CodeBlock mapStreamingResponse(TypeSpec.Builder builder, MethodData methodData, TypeMirror returnType) {
+        var b = CodeBlock.builder();
+        var type = TypeName.get(returnType);
+        var either = ClassName.get("io.koraframework.common", "Either");
+        var entity = ClassName.get("io.koraframework.http.common", "HttpResponseEntity");
+        b.addStatement("var _streamResponse = _client.execute(_request)");
+        b.addStatement("$T _result", type);
+        b.addStatement("boolean _hasBody");
+        b.beginControlFlow("try");
+        b.add("$T _mapper = _response -> {\n", ParameterizedTypeName.get(httpClientResponseMapper, type));
+        b.indent().add(mapBlockingResponse(builder, methodData, returnType)).unindent();
+        b.addStatement("}");
+        b.addStatement("_result = _mapper.apply(_streamResponse)");
+        b.addStatement("Object _value = _result");
+        b.beginControlFlow("while (_value instanceof $T<?, ?> || _value instanceof $T<?>)", either, entity);
+        b.addStatement("_value = _value instanceof $T<?, ?> _either ? _either.left() : (($T<?>) _value).body()", either, entity);
+        b.endControlFlow();
+        b.addStatement("_hasBody = _value != null");
+        b.nextControlFlow("catch (Throwable _failure)");
+        b.beginControlFlow("try");
+        b.addStatement("_streamResponse.close()");
+        b.nextControlFlow("catch (Throwable _closeFailure)");
+        b.beginControlFlow("if (_failure != _closeFailure)");
+        b.addStatement("_failure.addSuppressed(_closeFailure)");
+        b.endControlFlow();
+        b.endControlFlow();
+        b.addStatement("throw _failure");
+        b.endControlFlow();
+        b.beginControlFlow("if (!_hasBody)");
+        b.addStatement("_streamResponse.close()");
+        b.endControlFlow();
+        b.addStatement("return _result");
         return b.build();
     }
 
@@ -469,8 +525,10 @@ public class ClientClassGenerator {
             } else {
                 b.addStatement("$L.$N.apply(_response)", ref, responseMapperName);
             }
-            b.nextControlFlow("catch ($T _e)", Exception.class);
-            b.addStatement("throw new $T(_e)", httpClientDecoderException);
+            b.nextControlFlow("catch ($T __e)", httpClientException);
+            b.addStatement("throw __e");
+            b.nextControlFlow("catch ($T __e)", Exception.class);
+            b.addStatement("throw new $T(__e)", httpClientDecoderException);
             b.endControlFlow();
         } else if (methodData.codeMappers().isEmpty()) {
             b.addStatement("var _code = _response.code()");
@@ -488,8 +546,10 @@ public class ClientClassGenerator {
                     : CodeBlock.of("this");
                 b.beginControlFlow("try");
                 b.addStatement("return $L.$N.apply(_response)", ref, responseMapperName);
-                b.nextControlFlow("catch ($T _e)", Exception.class);
-                b.addStatement("throw new $T(_e)", httpClientDecoderException);
+                b.nextControlFlow("catch ($T __e)", httpClientException);
+                b.addStatement("throw __e");
+                b.nextControlFlow("catch ($T __e)", Exception.class);
+                b.addStatement("throw new $T(__e)", httpClientDecoderException);
                 b.endControlFlow();
             }
             if (!isEitherResponse(resultType)) {
@@ -513,7 +573,7 @@ public class ClientClassGenerator {
                     var ref = findMapperField(builder, responseMapperName).modifiers().contains(Modifier.STATIC)
                         ? CodeBlock.of("$T", implClassName(methodData.element))
                         : CodeBlock.of("this");
-                    if (isMapperAssignable(methodData.element.getReturnType(), codeMapper.type, codeMapper.mapper)) {
+                    if (isMapperAssignable(methodData.type().getReturnType(), codeMapper.type, codeMapper.mapper)) {
                         addResponseMapperCase(b, "case " + codeMapper.code(), CodeBlock.of("$L.$L.apply(_response)", ref, responseMapperName), isVoid);
                     } else {
                         b.add("  case $L -> throw $L.$L.apply(_response);\n", codeMapper.code(), ref, responseMapperName);
@@ -529,7 +589,7 @@ public class ClientClassGenerator {
                 var ref = findMapperField(builder, responseMapperName).modifiers().contains(Modifier.STATIC)
                     ? CodeBlock.of("$T", implClassName(methodData.element))
                     : CodeBlock.of("this");
-                if (isMapperAssignable(methodData.element.getReturnType(), defaultMapper.type, defaultMapper.mapper)) {
+                if (isMapperAssignable(methodData.type().getReturnType(), defaultMapper.type, defaultMapper.mapper)) {
                     addResponseMapperCase(b, "default", CodeBlock.of("$L.$L.apply(_response)", ref, responseMapperName), isVoid);
                 } else {
                     b.add("  default -> throw $L.$L.apply(_response);\n", ref, responseMapperName);
@@ -548,8 +608,10 @@ public class ClientClassGenerator {
         } else {
             b.add("      yield $L;\n", applyExpr);
         }
-        b.add("    } catch ($T _e) {\n", Exception.class);
-        b.add("      throw new $T(_e);\n", httpClientDecoderException);
+        b.add("    } catch ($T __e) {\n", httpClientException);
+        b.add("      throw __e;\n");
+        b.add("    } catch ($T __e) {\n", Exception.class);
+        b.add("      throw new $T(__e);\n", httpClientDecoderException);
         b.add("    }\n");
         b.add("  }\n");
     }
@@ -622,6 +684,7 @@ public class ClientClassGenerator {
         classInterceptors = new ArrayList<>(classInterceptors);
         Collections.reverse(classInterceptors);
 
+        var mapperParameters = new HashMap<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec>();
         for (var methodData : methods) {
             var method = methodData.element();
             var methodInterceptors = AnnotationUtils.findAnnotations(methodData.element, interceptWithClassName, interceptWithContainerClassName)
@@ -634,7 +697,7 @@ public class ClientClassGenerator {
                 if (parameter instanceof Parameter.BodyParameter bodyParameter) {
                     var requestMapperType = bodyParameter.mapper() != null && bodyParameter.mapper().mapperClass() != null
                         ? TypeName.get(bodyParameter.mapper().mapperClass())
-                        : ParameterizedTypeName.get(httpClientRequestMapper, TypeName.get(bodyParameter.parameter().asType()).box());
+                        : ParameterizedTypeName.get(httpClientRequestMapper, TypeName.get(methodData.parameterType(bodyParameter.parameter())).box());
                     var paramName = method.getSimpleName() + "RequestMapper";
                     tb.addField(requestMapperType, paramName, Modifier.PRIVATE, Modifier.FINAL);
                     var tags = bodyParameter.mapper() != null
@@ -644,32 +707,32 @@ public class ClientClassGenerator {
                     if (tags != null) {
                         constructorParameter.addAnnotation(tags);
                     }
-                    builder.addParameter(constructorParameter.build());
-                    builder.addStatement("this.$L = $L", paramName, paramName);
+                    addMapperParameter(builder, mapperParameters, constructorParameter.build());
                 }
             }
+            var returnType = methodData.type().getReturnType();
             if (methodData.codeMappers().isEmpty()) {
                 var responseMapperName = method.getSimpleName() + "ResponseMapper";
                 if (methodData.responseMapper() != null && methodData.responseMapper().mapperClass() != null && CommonUtils.hasDefaultConstructorAndFinal(this.types, methodData.responseMapper().mapperClass())) {
                     var responseMapperTypeElement = (TypeElement) ((DeclaredType) methodData.responseMapper.mapperClass()).asElement();
                     var mapperClassName = ClassName.get(responseMapperTypeElement);
                     var b = !responseMapperTypeElement.getTypeParameters().isEmpty()
-                        ? FieldSpec.builder(ParameterizedTypeName.get(mapperClassName, TypeName.get(method.getReturnType())), responseMapperName)
+                        ? FieldSpec.builder(ParameterizedTypeName.get(mapperClassName, TypeName.get(returnType).box()), responseMapperName)
                         .initializer(CodeBlock.of("new $T<>()", mapperClassName))
                         : FieldSpec.builder(mapperClassName, responseMapperName)
                         .initializer(CodeBlock.of("new $T()", mapperClassName));
                     var responseMapperField = b.addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL).build();
                     tb.addField(responseMapperField);
                 } else {
-                    var isVoid = method.getReturnType().getKind() == TypeKind.VOID;
-                    var isFutureOfVoid = (CommonUtils.isCompletionStage(method.getReturnType()) || CommonUtils.isMono(method.getReturnType()))
-                                         && method.getReturnType() instanceof DeclaredType dt
+                    var isVoid = returnType.getKind() == TypeKind.VOID;
+                    var isFutureOfVoid = (CommonUtils.isCompletionStage(returnType) || CommonUtils.isMono(returnType))
+                                         && returnType instanceof DeclaredType dt
                                          && dt.getTypeArguments().get(0).toString().equals("java.lang.Void");
                     if (!isVoid && !isFutureOfVoid) {
                         final TypeName responseMapperType;
                         if (methodData.responseMapper() != null && methodData.responseMapper().mapperClass() != null) {
                             responseMapperType = TypeName.get(methodData.responseMapper().mapperClass());
-                        } else if (CommonUtils.isMono(methodData.element.getReturnType()) || CommonUtils.isCompletionStage(methodData.element.getReturnType())) {
+                        } else if (CommonUtils.isMono(returnType) || CommonUtils.isCompletionStage(returnType)) {
                             responseMapperType = ParameterizedTypeName.get(
                                 httpClientResponseMapper,
                                 ParameterizedTypeName.get(
@@ -680,7 +743,7 @@ public class ClientClassGenerator {
                         } else {
                             responseMapperType = ParameterizedTypeName.get(
                                 httpClientResponseMapper,
-                                methodData.returnType()
+                                methodData.returnType().box()
                             );
                         }
 
@@ -692,8 +755,7 @@ public class ClientClassGenerator {
                             responseMapperParameter.addAnnotation(responseMapperTags);
                         }
                         tb.addField(responseMapperType, responseMapperName, Modifier.PRIVATE, Modifier.FINAL);
-                        builder.addParameter(responseMapperParameter.build());
-                        builder.addStatement("this.$L = $L", responseMapperName, responseMapperName);
+                        addMapperParameter(builder, mapperParameters, responseMapperParameter.build());
                     }
                 }
             } else {
@@ -705,12 +767,11 @@ public class ClientClassGenerator {
                         var b = mapperTypeElement.getTypeParameters().isEmpty()
                             ? FieldSpec.builder(mapperTypeName, responseMapperName)
                             .initializer(CodeBlock.of("new $T()", mapperTypeName))
-                            : FieldSpec.builder(ParameterizedTypeName.get(mapperTypeName, TypeName.get(method.getReturnType())), responseMapperName)
+                            : FieldSpec.builder(ParameterizedTypeName.get(mapperTypeName, TypeName.get(returnType).box()), responseMapperName)
                             .initializer(CodeBlock.of("new $T<>()", mapperTypeName));
                         var responseMapperField = b.addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL).build();
                         tb.addField(responseMapperField);
                     } else {
-                        var returnType = method.getReturnType();
                         var responseMapperType = CommonUtils.isMono(returnType) || CommonUtils.isCompletionStage(returnType)
                             ? codeMapper.futureResponseMapperType(((DeclaredType) returnType).getTypeArguments().get(0))
                             : codeMapper.responseMapperType(returnType);
@@ -722,21 +783,21 @@ public class ClientClassGenerator {
                             responseMapperParameter.addAnnotation(responseMapperTags);
                         }
                         tb.addField(responseMapperType, responseMapperName, Modifier.PRIVATE, Modifier.FINAL);
-                        builder.addParameter(responseMapperParameter.build());
-                        builder.addStatement("this.$L = $L", responseMapperName, responseMapperName);
+                        addMapperParameter(builder, mapperParameters, responseMapperParameter.build());
                     }
                 }
             }
             var name = method.getSimpleName();
+            var operationConfigName = name + "OperationConfig";
             var httpRoute = AnnotationUtils.findAnnotation(method, HttpClientClassNames.httpRoute);
             var httpPath = AnnotationUtils.parseAnnotationValueWithoutDefault(httpRoute, "path");
-            builder.addCode("var $L = config.apply(httpClient, $S, $T.class, $S, config.$L(), telemetryFactory, $S);\n", name, configPath, element, name, name, httpPath);
-            builder.addCode("this.$LUriTemplate = $L.url();\n", name, name);
+            builder.addCode("var $L = config.apply(httpClient, $S, $T.class, $S, config.$L(), telemetryFactory, $S);\n", operationConfigName, configPath, element, name, name, httpPath);
+            builder.addCode("this.$LUriTemplate = $L.url();\n", name, operationConfigName);
             var hasUriParameters = methodData.parameters().stream().anyMatch(p -> p instanceof Parameter.QueryParameter || p instanceof Parameter.PathParameter);
             if (!hasUriParameters) {
-                builder.addCode("this.$LUri = $T.create($L.url());\n", name, URI.class, name);
+                builder.addCode("this.$LUri = $T.create($L.url());\n", name, URI.class, operationConfigName);
             }
-            builder.addCode("this.$LClient = $L.client()", name, name);
+            builder.addCode("this.$LClient = $L.client()", name, operationConfigName);
             if (!methodInterceptors.isEmpty() || !classInterceptors.isEmpty()) {
                 builder.addCode("\n");
                 for (var methodInterceptor : methodInterceptors) {
@@ -765,10 +826,56 @@ public class ClientClassGenerator {
                 }
             }
             builder.addCode(";\n");
-            builder.addCode("this.$LRequestTimeout = $L.requestTimeout();\n", name, name);
+            builder.addCode("this.$LRequestTimeout = $L.requestTimeout();\n", name, operationConfigName);
         }
 
         return builder.build();
+    }
+
+    private static void addMapperParameter(MethodSpec.Builder constructor,
+                                           Map<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec> parameters,
+                                           ParameterSpec mapper) {
+        var existing = parameters.putIfAbsent(Map.entry(mapper.type(), mapper.annotations()), mapper);
+        if (existing == null) {
+            constructor.addParameter(mapper);
+        }
+        constructor.addStatement("this.$N = $N", mapper, existing == null ? mapper : existing);
+    }
+
+    /**
+     * A JVM method can't take more than 255 parameter slots ('this' included), so a client with hundreds of operations
+     * would generate a constructor javac rejects with "too many parameters". Above the limit, every dependency except
+     * httpClient/config/telemetryFactory is moved into nested holder classes that the http client extension provides.
+     */
+    private MethodSpec groupDependencies(TypeSpec.Builder tb, TypeElement element, MethodSpec constructor) {
+        var parameters = constructor.parameters();
+        if (parameters.size() <= MAX_CONSTRUCTOR_PARAMETERS) {
+            return constructor;
+        }
+        var packageName = elements.getPackageOf(element).getQualifiedName().toString();
+        var fixed = parameters.subList(0, 3);
+        var dependencies = parameters.subList(3, parameters.size());
+        var b = MethodSpec.constructorBuilder()
+            .addModifiers(Modifier.PUBLIC)
+            .addParameters(fixed);
+        for (int i = 0; i * DEPENDENCIES_PER_HOLDER < dependencies.size(); i++) {
+            var group = dependencies.subList(i * DEPENDENCIES_PER_HOLDER, Math.min((i + 1) * DEPENDENCIES_PER_HOLDER, dependencies.size()));
+            var holderName = HttpClientUtils.DEPENDENCIES_HOLDER_PREFIX + i;
+            var holderParameter = "dependencies" + i;
+            var holder = TypeSpec.classBuilder(holderName)
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL);
+            var holderConstructor = MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PUBLIC)
+                .addParameters(group);
+            for (var p : group) {
+                holder.addField(p.type(), p.name(), Modifier.FINAL);
+                holderConstructor.addStatement("this.$1N = $1N", p.name());
+                b.addStatement("var $1N = $2N.$1N", p.name(), holderParameter);
+            }
+            tb.addType(holder.addMethod(holderConstructor.build()).build());
+            b.addParameter(ClassName.get(packageName, HttpClientUtils.clientName(element), holderName), holderParameter);
+        }
+        return b.addCode(constructor.code()).build();
     }
 
     private boolean isMapperAssignable(TypeMirror resultType, @Nullable TypeMirror mappingType, @Nullable DeclaredType mappingMapper) {
@@ -785,6 +892,15 @@ public class ClientClassGenerator {
             typeArg = ((DeclaredType) typeArg).getTypeArguments().get(0);
         }
         return typeArg.getKind() == TypeKind.TYPEVAR || types.isAssignable(resultType, typeArg);
+    }
+
+    private boolean isStreamingResponse(TypeMirror resultType) {
+        if (resultType instanceof DeclaredType type
+            && (type.asElement().toString().equals("io.koraframework.http.common.HttpResponseEntity")
+                || type.asElement().toString().equals("io.koraframework.common.Either"))) {
+            return !type.getTypeArguments().isEmpty() && isStreamingResponse(type.getTypeArguments().getFirst());
+        }
+        return types.isAssignable(resultType, elements.getTypeElement(Closeable.class.getCanonicalName()).asType());
     }
 
     private boolean isEitherResponse(TypeMirror resultType) {
@@ -816,7 +932,7 @@ public class ClientClassGenerator {
                         var publisherParam = TypeName.get(this.type());
                         return ParameterizedTypeName.get(ClassName.get(mapperElement), publisherParam);
                     } else {
-                        var publisherParam = TypeName.get(returnType);
+                        var publisherParam = TypeName.get(returnType).box();
                         return ParameterizedTypeName.get(ClassName.get(mapperElement), publisherParam);
                     }
                 }
@@ -857,10 +973,15 @@ public class ClientClassGenerator {
 
     record MethodData(
         ExecutableElement element,
+        ExecutableType type,
         TypeName returnType,
         CommonUtils.@Nullable MappingData responseMapper,
         List<ResponseCodeMapperData> codeMappers,
         List<Parameter> parameters) {
+
+        TypeMirror parameterType(VariableElement parameter) {
+            return this.type.getParameterTypes().get(this.element.getParameters().indexOf(parameter));
+        }
     }
 
     private List<MethodData> parseMethods(TypeElement element) {
@@ -876,20 +997,58 @@ public class ClientClassGenerator {
             if (method.getEnclosingElement().toString().equals("java.lang.Object")) {
                 continue;
             }
+            if (result.stream().anyMatch(n -> n.element().equals(method))) {
+                continue;
+            }
+            var methodName = method.getSimpleName().toString();
+            if (RESERVED_METHOD_NAMES.contains(methodName)) {
+                throw new ProcessingErrorException(reservedMethodNameError(element, methodName), method);
+            }
+            if (result.stream().anyMatch(n -> n.element().getSimpleName().contentEquals(methodName))) {
+                throw new ProcessingErrorException(overloadedMethodError(element, methodName), method);
+            }
+            var methodType = (ExecutableType) types.asMemberOf((DeclaredType) element.asType(), method);
             var parameters = new ArrayList<Parameter>();
             for (int i = 0; i < method.getParameters().size(); i++) {
                 var parameter = Parameter.parse(method, i);
                 parameters.add(parameter);
             }
-            var returnType = TypeName.get(method.getReturnType());
+            var returnType = TypeName.get(methodType.getReturnType());
             var responseCodeMappers = this.parseMapperData(method);
 
             var responseMapper = CommonUtils.parseMapping(method).getMapping(httpClientResponseMapper);
-            if (result.stream().noneMatch(n -> n.element().equals(method))) {
-                result.add(new MethodData(method, returnType, responseMapper, responseCodeMappers, parameters));
-            }
+            result.add(new MethodData(method, methodType, returnType, responseMapper, responseCodeMappers, parameters));
         }
         return result;
+    }
+
+    // accessors that the generated config interface inherits from DeclarativeHttpClientConfig
+    private static final Set<String> RESERVED_METHOD_NAMES = Set.of("url", "telemetry", "requestTimeout");
+
+    private static String reservedMethodNameError(TypeElement client, String methodName) {
+        return """
+            HTTP client method name is reserved:
+              %s.%s
+
+            Problem:
+              Per-method config is generated as an accessor named after the method, and '%s' is already a client-level config property.
+
+            Fix:
+              Rename the method; the route path does not depend on the method name.
+            """.formatted(client.getSimpleName(), methodName, methodName);
+    }
+
+    private static String overloadedMethodError(TypeElement client, String methodName) {
+        return """
+            HTTP client methods can't be overloaded:
+              %s.%s
+
+            Problem:
+              Method '%s' is declared more than once, but generated fields and per-method config are keyed by the method name.
+
+            Fix:
+              Give each HTTP client method a unique name.
+            """.formatted(client.getSimpleName(), methodName, methodName);
     }
 
     private List<ResponseCodeMapperData> parseMapperData(ExecutableElement element) {
@@ -921,16 +1080,13 @@ public class ClientClassGenerator {
         for (var method : methods) {
             for (var parameter : method.parameters) {
                 if (parameter instanceof Parameter.PathParameter pathParameter) {
-                    var type = pathParameter.parameter().asType();
+                    var type = method.parameterType(pathParameter.parameter());
                     if (requiresConverter(type)) {
-                        result.put(
-                            getConverterName(method, pathParameter.parameter()),
-                            getConverterTypeName(type)
-                        );
+                        result.put(getConverterName(method, pathParameter.parameter()), getConverterTypeName(type));
                     }
                 }
                 if (parameter instanceof Parameter.QueryParameter queryParameter) {
-                    var type = queryParameter.parameter().asType();
+                    var type = method.parameterType(queryParameter.parameter());
                     if (CommonUtils.isMap(type)) {
                         type = ((DeclaredType) type).getTypeArguments().get(1);
                     }
@@ -939,40 +1095,31 @@ public class ClientClassGenerator {
                     }
 
                     if (requiresConverter(type)) {
-                        result.put(
-                            getConverterName(method, queryParameter.parameter()),
-                            getConverterTypeName(type)
-                        );
+                        result.put(getConverterName(method, queryParameter.parameter()), getConverterTypeName(type));
                     }
                 }
                 if (parameter instanceof Parameter.HeaderParameter headerParameter) {
-                    var type = headerParameter.parameter().asType();
+                    var type = method.parameterType(headerParameter.parameter());
                     if (CommonUtils.isCollection(type)) {
                         type = ((DeclaredType) type).getTypeArguments().get(0);
                     } else if (CommonUtils.isMap(type)) {
                         type = ((DeclaredType) type).getTypeArguments().get(1);
                     }
 
-                    if (requiresConverter(type) && !ClassName.get(headerParameter.parameter().asType()).equals(httpHeaders)) {
-                        result.put(
-                            getConverterName(method, headerParameter.parameter()),
-                            getConverterTypeName(type)
-                        );
+                    if (requiresConverter(type) && !ClassName.get(method.parameterType(headerParameter.parameter())).equals(httpHeaders)) {
+                        result.put(getConverterName(method, headerParameter.parameter()), getConverterTypeName(type));
                     }
                 }
                 if (parameter instanceof Parameter.CookieParameter cookieParameter) {
-                    var type = cookieParameter.parameter().asType();
+                    var type = method.parameterType(cookieParameter.parameter());
                     if (CommonUtils.isCollection(type)) {
                         type = ((DeclaredType) type).getTypeArguments().get(0);
                     } else if (CommonUtils.isMap(type)) {
                         type = ((DeclaredType) type).getTypeArguments().get(1);
                     }
 
-                    if (requiresConverter(type) && !ClassName.get(cookieParameter.parameter().asType()).equals(httpCookie)) {
-                        result.put(
-                            getConverterName(method, cookieParameter.parameter()),
-                            getConverterTypeName(type)
-                        );
+                    if (requiresConverter(type) && !ClassName.get(method.parameterType(cookieParameter.parameter())).equals(httpCookie)) {
+                        result.put(getConverterName(method, cookieParameter.parameter()), getConverterTypeName(type));
                     }
                 }
             }
@@ -993,7 +1140,7 @@ public class ClientClassGenerator {
     }
 
     private String getConverterName(MethodData method, VariableElement parameter) {
-        return method.element.getSimpleName().toString() + CommonUtils.capitalize(parameter.getSimpleName().toString()) + "Converter";
+        return method.element.getSimpleName().toString() + "_" + method.element.getParameters().indexOf(parameter) + "Converter";
     }
 
     private ParameterizedTypeName getConverterTypeName(TypeMirror type) {

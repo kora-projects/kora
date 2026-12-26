@@ -11,7 +11,7 @@ class ServerApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         val b = TypeSpec.classBuilder(ctx["classname"] as String + "Controller")
             .addAnnotation(generated())
             .addAnnotation(Classes.component.asKt())
-        if (params.prefixPath != null) {
+        if (!params.prefixPath.isNullOrEmpty()) {
             b.addAnnotation(AnnotationSpec.builder(Classes.httpController.asKt()).addMember("%S", params.prefixPath!!).build())
         } else {
             b.addAnnotation(AnnotationSpec.builder(Classes.httpController.asKt()).build())
