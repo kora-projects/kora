@@ -1,5 +1,6 @@
 package io.koraframework.scheduling.symbol.processor
 
+import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.isPrivate
 import com.google.devtools.ksp.isProtected
 import com.google.devtools.ksp.processing.Resolver
@@ -16,6 +17,7 @@ import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.KspCommonUtils.generated
+import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
 import kotlin.collections.iterator
@@ -56,7 +58,7 @@ class SchedulingSymbolProcessor(val env: SymbolProcessorEnvironment) : BaseSymbo
                         if (func.isSuspend()) {
                             throw ProcessingErrorException(suspendSchedulingFunctionError(annotationName, func), func)
                         }
-                        if (func.isPrivate() || func.isProtected() || !hasValidParameters(schedulerType, func)) {
+                        if (func.isPrivate() || func.isProtected() || !hasCallableParameters(resolver, func, schedulerType)) {
                             throw ProcessingErrorException(invalidSchedulingFunctionSignatureError(annotationName, schedulerType, func), func)
                         }
                         func.parentDeclaration!! as KSClassDeclaration to func
@@ -88,14 +90,15 @@ class SchedulingSymbolProcessor(val env: SymbolProcessorEnvironment) : BaseSymbo
         FileSpec.get(packageName, module).writeTo(env.codeGenerator, false, listOf(type.containingFile!!))
     }
 
-    private fun hasValidParameters(schedulerType: SchedulerType, function: KSFunctionDeclaration): Boolean {
-        val parameters = function.parameters
-        if (parameters.all { it.hasDefault }) {
-            return true
+    private fun hasCallableParameters(resolver: Resolver, function: KSFunctionDeclaration, schedulerType: SchedulerType): Boolean {
+        val requiredParameters = function.parameters.filterNot { it.hasDefault || it.isVararg }
+        if (schedulerType != SchedulerType.QUARTZ || function.parameters.all { it.hasDefault }) {
+            return requiredParameters.isEmpty()
         }
-        return schedulerType == SchedulerType.QUARTZ
-            && parameters.first().type.resolve().declaration.qualifiedName?.asString() == "org.quartz.JobExecutionContext"
-            && parameters.drop(1).all { it.hasDefault }
+        val contextParameter = function.parameters.first()
+        val contextType = resolver.getClassDeclarationByName("org.quartz.JobExecutionContext")!!.asStarProjectedType()
+        return (requiredParameters - contextParameter).isEmpty()
+            && contextParameter.type.resolveToUnderlying().isAssignableFrom(contextType)
     }
 
     private fun parseSchedulerType(function: KSFunctionDeclaration): SchedulingTrigger {

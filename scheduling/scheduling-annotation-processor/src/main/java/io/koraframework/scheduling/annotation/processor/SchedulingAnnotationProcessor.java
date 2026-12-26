@@ -4,7 +4,6 @@ import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.ParameterSpec;
-import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 import io.koraframework.annotation.processor.common.*;
 
@@ -14,6 +13,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.ArrayType;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +50,6 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
         DbSchedulingGenerator.scheduleWithCron,
         DbSchedulingGenerator.scheduleWithFixedDelay,
         DbSchedulingGenerator.scheduleOnce);
-
-    private static final ClassName jobExecutionContextClassName = ClassName.get("org.quartz", "JobExecutionContext");
 
     private static final ClassName schedulingModuleClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingModule");
 
@@ -140,10 +138,7 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
     }
 
     private void validateMethod(TypeElement type, ExecutableElement method, SchedulerType schedulerType) {
-        var parameters = method.getParameters();
-        var validParameters = parameters.isEmpty()
-            || schedulerType == SchedulerType.QUARTZ && parameters.size() == 1 && TypeName.get(parameters.getFirst().asType()).withoutAnnotations().equals(jobExecutionContextClassName);
-        if (method.getModifiers().contains(Modifier.PRIVATE) || !validParameters) {
+        if (method.getModifiers().contains(Modifier.PRIVATE) || !this.hasCallableParameters(method, schedulerType)) {
             var allowedParameters = schedulerType == SchedulerType.QUARTZ
                 ? "no arguments or a single org.quartz.JobExecutionContext argument"
                 : "no arguments";
@@ -155,6 +150,18 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
                 Fix: make the method non-private and change its arguments accordingly.
                 """.formatted(type.getQualifiedName(), method, allowedParameters).trim(), method);
         }
+    }
+
+    private boolean hasCallableParameters(ExecutableElement method, SchedulerType schedulerType) {
+        var parameters = method.getParameters();
+        var requiredParameters = method.isVarArgs() ? parameters.size() - 1 : parameters.size();
+        if (parameters.isEmpty() || schedulerType != SchedulerType.QUARTZ) {
+            return requiredParameters == 0;
+        }
+        var firstType = parameters.getFirst().asType();
+        var contextType = requiredParameters == 0 ? ((ArrayType) firstType).getComponentType() : firstType;
+        return requiredParameters <= 1
+            && this.types.isAssignable(this.elements.getTypeElement("org.quartz.JobExecutionContext").asType(), this.types.erasure(contextType));
     }
 
     private SchedulingTrigger parseSchedulerType(Element method) {

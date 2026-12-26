@@ -72,15 +72,20 @@ internal class SchedulingSymbolProcessorTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
-    fun testScheduledFunctionWithDefaultArgumentsOrJobExecutionContext() {
+    fun testScheduledFunctionWithCallableParametersIsAccepted() {
         val cr = compile0(
             listOf<SymbolProcessorProvider>(SchedulingSymbolProcessorProvider()), """
+            typealias Context = org.quartz.JobExecutionContext
+
             class TestClass {
                 @io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithFixedDelay(delay = 1000)
-                fun jdk(limit: Int = 100) {}
+                fun jdk(limit: Int = 100, vararg args: String) {}
 
                 @io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger(TestClass::class)
-                fun quartz(context: org.quartz.JobExecutionContext) {}
+                fun quartz(context: Context?, vararg args: String) {}
+
+                @io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger(TestClass::class)
+                fun quartzSupertype(context: Any) {}
             }
             """.trimIndent()
         )

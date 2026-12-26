@@ -371,11 +371,14 @@ class SchedulingAnnotationProcessorTest extends AbstractAnnotationProcessorTest 
     }
 
     @Test
-    public void testScheduledQuartzMethodWithJobExecutionContext() {
+    public void testScheduledMethodWithCallableParametersIsAccepted() {
         var cr = compile(List.of(new SchedulingAnnotationProcessor()), """
             public class TestClass {
+                @io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithFixedDelay(delay = 1000)
+                public void jdk(String... args) {}
+
                 @io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger(TestClass.class)
-                public void job(org.quartz.JobExecutionContext context) {}
+                public void quartz(Object context, String... args) {}
             }
             """);
         cr.assertSuccess();
