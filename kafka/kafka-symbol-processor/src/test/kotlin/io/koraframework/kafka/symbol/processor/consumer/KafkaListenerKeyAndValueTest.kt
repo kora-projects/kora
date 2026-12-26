@@ -7,6 +7,7 @@ import io.koraframework.application.graph.ValueOf
 import io.koraframework.common.annotation.Tag
 import io.koraframework.kafka.common.consumer.ConsumerAwareRebalanceListener
 import io.koraframework.kafka.common.consumer.KafkaListenerConfig
+import io.koraframework.kafka.common.consumer.containers.handlers.KafkaRecordHandler
 import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetryFactory
 
 class KafkaListenerKeyAndValueTest : AbstractKafkaListenerAnnotationProcessorTest() {
@@ -241,5 +242,42 @@ class KafkaListenerKeyAndValueTest : AbstractKafkaListenerAnnotationProcessorTes
 
             """.trimIndent()
         )
+    }
+
+    @Test
+    fun testProcessKeyValueAndHeadersTypeAliases() {
+        compile(
+            """
+            class KafkaListenerClass {
+                @KafkaListener("test.config.path")
+                fun process(key: OrderId, value: Payload, headers: RecordHeaders) {
+                }
+            }
+
+            typealias OrderId = String
+            typealias Payload = String
+            typealias RecordHeaders = Headers
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testProcessKeyValueConsumerAndExceptionsTypeAliases() {
+        compile(
+            """
+            class KafkaListenerClass {
+                @KafkaListener("test.config.path")
+                fun process(key: String?, value: Long?, consumer: RecordConsumer<Long>, keyError: KeyError?, error: AnyError?) {
+                }
+            }
+
+            typealias RecordConsumer<V> = Consumer<String, V>
+            typealias KeyError = RecordKeyDeserializationException
+            typealias AnyError = Exception
+            """.trimIndent()
+        )
+
+        val handler = loadClass("KafkaListenerClassModule").methods.first { it.name == "kafkaListenerClassProcessHandler" }
+        assertThat(handler.genericReturnType.typeName).isEqualTo("${KafkaRecordHandler::class.java.name}<java.lang.String, java.lang.Long>")
     }
 }

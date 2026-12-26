@@ -8,13 +8,13 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.kafka.symbol.processor.KafkaClassNames
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.recordHandler
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.recordKeyDeserializationException
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.recordValueDeserializationException
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.recordsHandler
 import io.koraframework.kafka.symbol.processor.KafkaUtils.consumerTag
 import io.koraframework.kafka.symbol.processor.KafkaUtils.handlerFunName
+import io.koraframework.kafka.symbol.processor.KafkaUtils.isHeaders
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.TagUtils.parseTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
@@ -51,7 +51,7 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
 
     fun generateRecord(b: FunSpec.Builder, function: KSFunctionDeclaration, parameters: List<ConsumerParameter>): HandlerFunction {
         val recordParameter = parameters.first { it is ConsumerParameter.Record } as ConsumerParameter.Record
-        val recordType = recordParameter.parameter.type.toTypeName() as ParameterizedTypeName
+        val recordType = recordParameter.type.toTypeName() as ParameterizedTypeName
         var keyType = recordType.typeArguments[0].copy(false)
         val valueType = recordType.typeArguments[1].copy(false)
         if (keyType == STAR || keyType == ANY) {
@@ -166,7 +166,7 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
         var headerParameter: ConsumerParameter.Unknown? = null
         for (parameter in parameters) {
             if (parameter is ConsumerParameter.Unknown) {
-                if (parameter.parameter.type.resolve().declaration.let { it as KSClassDeclaration }.toClassName().canonicalName == KafkaClassNames.headers.canonicalName) {
+                if (parameter.type.isHeaders()) {
                     headerParameter = parameter
                 } else if (valueParameter == null) {
                     valueParameter = parameter
@@ -181,11 +181,11 @@ class KafkaHandlerGenerator(private val kspLogger: KSPLogger) {
         if (valueParameter == null) {
             throw ProcessingErrorException(noPayloadParameterError(functionDeclaration), functionDeclaration)
         }
-        var keyType = keyParameter?.parameter?.type?.toTypeName()?.copy(false)
+        var keyType = keyParameter?.type?.toTypeName()?.copy(false)
         if (keyType != null && keyType !is ClassName && keyType !is ParameterizedTypeName) {
             throw ProcessingErrorException(invalidRecordTypeError(functionDeclaration, "key", keyType.toString()), functionDeclaration)
         }
-        val valueType = valueParameter.parameter.type.toTypeName().copy(false)
+        val valueType = valueParameter.type.toTypeName().copy(false)
         if (valueType !is ClassName && valueType !is ParameterizedTypeName) {
             throw ProcessingErrorException(invalidRecordTypeError(functionDeclaration, "value", valueType.toString()), functionDeclaration)
         }

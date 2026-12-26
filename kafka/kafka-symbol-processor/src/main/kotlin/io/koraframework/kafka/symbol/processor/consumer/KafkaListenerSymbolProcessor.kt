@@ -36,7 +36,7 @@ class KafkaListenerSymbolProcessor(private val environment: SymbolProcessorEnvir
         val kafkaConfigGenerator = KafkaConsumerConfigGenerator()
         val kafkaContainerGenerator = KafkaContainerGenerator()
         val generator = KafkaConsumerModuleGenerator(methodGenerator, kafkaConfigGenerator, kafkaContainerGenerator)
-        val file = generator.generateModule(controller)
+        val file = generator.generateModule(controller, resolver)
         file.writeTo(environment.codeGenerator, false)
     }
 }

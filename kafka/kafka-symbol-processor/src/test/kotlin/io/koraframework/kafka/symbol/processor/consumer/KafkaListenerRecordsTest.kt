@@ -101,4 +101,22 @@ class KafkaListenerRecordsTest : AbstractKafkaListenerAnnotationProcessorTest() 
             """.trimIndent()
         )
     }
+
+    @Test
+    fun testProcessRecordsTypeAlias() {
+        compile(
+            """
+            class KafkaListenerClass {
+                @KafkaListener("test.config.path")
+                fun process(events: Events<Long>) {
+                }
+            }
+
+            typealias Events<V> = ConsumerRecords<String, V>
+            """.trimIndent()
+        )
+
+        val handler = loadClass("KafkaListenerClassModule").methods.first { it.name == "kafkaListenerClassProcessHandler" }
+        Assertions.assertThat(handler.genericReturnType.typeName).isEqualTo("${KafkaRecordsHandler::class.java.name}<java.lang.String, java.lang.Long>")
+    }
 }
