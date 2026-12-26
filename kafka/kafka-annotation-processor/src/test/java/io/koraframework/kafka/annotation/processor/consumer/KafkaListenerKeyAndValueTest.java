@@ -12,6 +12,7 @@ import io.koraframework.kafka.common.exceptions.RecordKeyDeserializationExceptio
 import io.koraframework.kafka.common.exceptions.RecordValueDeserializationException;
 import org.mockito.Mockito;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 
@@ -389,7 +390,7 @@ public class KafkaListenerKeyAndValueTest extends AbstractKafkaListenerAnnotatio
             """)
             .handler(String.class, String.class);
 
-        handler.handle(record("test", "test-value"), RuntimeException.class);
+        handler.handle(record("test", "test-value"), IOException.class);
     }
 
     @Test

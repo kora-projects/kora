@@ -299,10 +299,8 @@ public class KafkaConsumerHandlerGenerator {
     private static void endControllerCall(CodeBlock.Builder b, ExecutableElement method) {
         b.add(");");
         if (!method.getThrownTypes().isEmpty()) {
-            b.add("$<\n} catch ($T | $T e) {$>\n", RuntimeException.class, Error.class);
-            b.add("throw e;");
             b.add("$<\n} catch ($T e) {$>\n", Throwable.class);
-            b.add("throw new $T(e);", RuntimeException.class);
+            b.add("throw $T.rethrow(e);", handlerWrapper);
             b.add("$<\n}");
         }
     }
