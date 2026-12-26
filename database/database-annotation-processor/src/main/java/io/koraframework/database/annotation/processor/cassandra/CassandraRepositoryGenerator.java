@@ -211,7 +211,7 @@ public class CassandraRepositoryGenerator implements RepositoryGenerator {
             return Optional.empty();
         }
         var mapperType = ParameterizedTypeName.get(CassandraTypes.RESULT_SET_MAPPER, TypeName.get(returnType).box());
-        if (resultSetMapper != null) {
+        if (resultSetMapper != null && (resultSetMapper.mapperClass() != null || rowMapper == null || rowMapper.mapperClass() == null)) {
             return Optional.of(new DbUtils.Mapper(resultSetMapper.mapperClass(), mapperType, resultSetMapper.mapperTag()));
         }
         if (rowMapper != null) {

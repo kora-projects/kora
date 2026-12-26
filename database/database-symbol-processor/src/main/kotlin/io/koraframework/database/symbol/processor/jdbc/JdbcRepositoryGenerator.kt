@@ -212,7 +212,7 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
         val resultSetMapper = mappings.getMapping(JdbcTypes.jdbcResultSetMapper)
         val rowMapper = mappings.getMapping(JdbcTypes.jdbcRowMapper)
         val mapperType = JdbcTypes.jdbcResultSetMapper.parameterizedBy(returnTypeName)
-        if (resultSetMapper != null) {
+        if (resultSetMapper != null && (resultSetMapper.mapper != null || rowMapper?.mapper == null)) {
             return Mapper(resultSetMapper, mapperType, mapperName)
         }
         if (rowMapper != null) {
