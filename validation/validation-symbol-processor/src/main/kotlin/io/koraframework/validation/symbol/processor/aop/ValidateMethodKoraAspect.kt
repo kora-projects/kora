@@ -8,6 +8,7 @@ import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.ParameterizedTypeName
+import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.aop.symbol.processor.KoraAspect
@@ -420,7 +421,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         validationOutput: CodeBlock?,
         validationInput: CodeBlock?
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val builder = CodeBlock.builder()
         if (method.isVoid()) {
             if (validationInput != null) {
@@ -459,7 +460,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         val mapMember = MemberName("kotlinx.coroutines.flow", "map")
         val emitAllMember = MemberName("kotlinx.coroutines.flow", "emitAll")
 
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val builder = if (validationInput != null)
             CodeBlock.builder()
                 .beginControlFlow("return %M", flowMember)
@@ -480,9 +481,5 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         }
 
         return builder.build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%N", p.name!!.asString()) }.joinToString(", ", "$call(", ")"))
     }
 }

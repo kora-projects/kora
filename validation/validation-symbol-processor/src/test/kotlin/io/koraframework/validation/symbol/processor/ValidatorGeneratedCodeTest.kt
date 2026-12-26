@@ -37,6 +37,35 @@ class ValidatorGeneratedCodeTest : AbstractValidationSymbolProcessorTest(), Vali
     }
 
     @Test
+    fun fieldConstraintWithFloatValues() {
+        compile0(
+            listOf(ValidSymbolProcessorProvider()),
+            """
+            @ValidatedBy(BetweenFactory::class)
+            @Target(AnnotationTarget.FIELD)
+            annotation class Between(val from: Float, val to: Float)
+
+            open class BetweenFactory<T : Any> : io.koraframework.validation.common.ValidatorFactory<T> {
+                override fun create(): Validator<T> = create(0f, 0f)
+                open fun create(from: Float, to: Float): Validator<T> = Validator { value, context ->
+                    if (value as Float in from..to) listOf() else listOf(context.violates("out of range"))
+                }
+            }
+            """.trimIndent(),
+            """
+            @Valid
+            data class TestRecord(@field:Between(1.5f, Float.POSITIVE_INFINITY) val rate: Float)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        @Suppress("UNCHECKED_CAST")
+        val validator = newObject("\$TestRecord_Validator", new("BetweenFactory")).objectInstance as Validator<Any>
+        assertThat(validator.validate(new("TestRecord", Float.MAX_VALUE))).isEmpty()
+        assertThat(validator.validate(new("TestRecord", 1.25f))).hasSize(1)
+    }
+
+    @Test
     fun argumentConstraintWithExtremeNumericValues() {
         compile0(
             listOf(KoraAppProcessorProvider(), ValidSymbolProcessorProvider(), AopSymbolProcessorProvider()),

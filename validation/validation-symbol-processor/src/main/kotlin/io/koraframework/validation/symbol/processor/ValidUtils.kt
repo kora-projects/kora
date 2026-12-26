@@ -152,6 +152,9 @@ object ValidUtils {
             .toList()
     }
 
+    /**
+     * @return Kotlin expression of an annotation argument: numbers without a literal of their own, like `Double.NaN` or `Long.MIN_VALUE`, are rendered as constants
+     */
     fun parameterCode(value: Any?): CodeBlock {
         return when (value) {
             is String -> CodeBlock.of("%S", value)
@@ -161,7 +164,7 @@ object ValidUtils {
             is Double if value.isInfinite() -> CodeBlock.of(if (value > 0) "%T.POSITIVE_INFINITY" else "%T.NEGATIVE_INFINITY", DOUBLE)
             is Float if value.isNaN() -> CodeBlock.of("%T.NaN", FLOAT)
             is Float if value.isInfinite() -> CodeBlock.of(if (value > 0) "%T.POSITIVE_INFINITY" else "%T.NEGATIVE_INFINITY", FLOAT)
-            // -9_223_372_036_854_775_808 is not a valid Kotlin literal: the unary minus is applied to an out of range number
+            is Float -> CodeBlock.of("%Lf", value)
             is Long if value == Long.MIN_VALUE -> CodeBlock.of("%T.MIN_VALUE", LONG)
             else -> CodeBlock.of("%L", value)
         }
