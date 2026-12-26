@@ -134,6 +134,26 @@ class KoraAppProcessor(
                 declaration
             )
         }
+        val discoveredModules = annotatedInterfaceModules.map { ctx.resolver.getClassDeclarationByName(it)!! }
+        for (module in discoveredModules) {
+            val genericSuperinterface = module.getAllSuperTypes()
+                .firstOrNull { (it.declaration as? KSClassDeclaration)?.typeParameters?.isNotEmpty() == true }
+            if (genericSuperinterface != null) {
+                throw ProcessingErrorException(
+                    """
+                    @Module interface cannot extend a generic interface when used as a standalone graph module:
+                      module: ${module.qualifiedName!!.asString()}
+                      generic interface: ${DependencySourceFormatter.type(genericSuperinterface)}
+
+                    Fix:
+                      - Remove the generic superinterface and declare the factory methods with concrete types.
+                      - Declare the type parameter on the factory method (for example, fun <T> holder(value: T): Holder<T>) if it should work for any matching type.
+                      - Inherit the specialized interface directly from @KoraApp without annotating it with @Module.
+                    """.trimIndent(),
+                    module
+                )
+            }
+        }
         val rootErasure = declaration.asStarProjectedType()
         val rootModule = ModuleDeclaration.MixedInModule(declaration)
         val filterObjectMethods: (KSFunctionDeclaration) -> Boolean = {
@@ -158,7 +178,7 @@ class KoraAppProcessor(
 
         val allInterfaces = declaration.getAllSuperTypes().toList()
         val submodules = findKoraSubmoduleModules(ctx.resolver, allInterfaces, declaration)
-        val allModules = (submodules + annotatedInterfaceModules.map { resolver!!.getClassDeclarationByName(it)!! })
+        val allModules = (submodules + discoveredModules)
             .flatMap { it.getAllSuperTypes().map { it.declaration as KSClassDeclaration } + it }
             .filter { it.qualifiedName?.asString() != "kotlin.Any" }
             .toSet()
@@ -296,24 +316,7 @@ class KoraAppProcessor(
             if (module is KSClassDeclaration) {
                 if (module.classKind == ClassKind.INTERFACE) {
                     if (module.validateAll()) {
-                        val genericSupertype = module.getAllSuperTypes()
-                            .firstOrNull { (it.declaration as? KSClassDeclaration)?.typeParameters?.isNotEmpty() == true }
-                        if (genericSupertype != null) {
-                            kspLogger.error(
-                                """
-                                @Module interface cannot extend a generic interface:
-                                  module: ${module.qualifiedName!!.asString()}
-                                  generic interface: ${DependencySourceFormatter.type(genericSupertype)}
-
-                                Fix:
-                                  - Declare the factory methods in the @Module interface with concrete types.
-                                  - Extend the generic interface from the @KoraApp interface instead.
-                                """.trimIndent(),
-                                module
-                            )
-                        } else {
-                            annotatedInterfaceModules.add(module.qualifiedName!!.asString())
-                        }
+                        annotatedInterfaceModules.add(module.qualifiedName!!.asString())
                     } else {
                         deferred.add(module)
                     }

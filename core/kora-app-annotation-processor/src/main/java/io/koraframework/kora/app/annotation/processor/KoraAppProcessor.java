@@ -119,19 +119,6 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
             var kind = annotated.element().getKind();
             if (kind == ElementKind.INTERFACE) {
                 var te = (TypeElement) annotated.element();
-                var genericSuperinterface = findGenericSuperinterface(te.getInterfaces());
-                if (genericSuperinterface != null) {
-                    messager.printMessage(Diagnostic.Kind.ERROR, """
-                        @Module interface cannot extend a generic interface:
-                          module: %s
-                          generic interface: %s
-
-                        Fix:
-                          - Declare the factory methods in the @Module interface with concrete types.
-                          - Extend the generic interface from the @KoraApp interface instead.
-                        """.formatted(te.getQualifiedName(), DependencySourceFormatter.type(genericSuperinterface)).stripTrailing(), te);
-                    continue;
-                }
                 for (var member : elements.getAllMembers(te)) {
                     if (member.getKind() == ElementKind.METHOD && member.getModifiers().contains(Modifier.DEFAULT)) {
                         var method = (ExecutableElement) member;
@@ -190,6 +177,21 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
                   - Change this type to an interface.
                   - Move @KoraApp to an interface that declares root components and modules.
                 """.stripTrailing(), classElement);
+        }
+        for (var module : this.annotatedInterfaceModules) {
+            var genericSuperinterface = findGenericSuperinterface(module.getInterfaces());
+            if (genericSuperinterface != null) {
+                throw new ProcessingErrorException("""
+                    @Module interface cannot extend a generic interface when used as a standalone graph module:
+                      module: %s
+                      generic interface: %s
+
+                    Fix:
+                      - Remove the generic superinterface and declare the factory methods with concrete types.
+                      - Declare the type parameter on the factory method (for example, <T> Holder<T> holder(T value)) if it should work for any matching type.
+                      - Inherit the specialized interface directly from @KoraApp without annotating it with @Module.
+                    """.formatted(module.getQualifiedName(), DependencySourceFormatter.type(genericSuperinterface)).stripTrailing(), module);
+            }
         }
         var type = (TypeElement) classElement;
         var interfaces = KoraAppUtils.collectInterfaces(this.types, type);
