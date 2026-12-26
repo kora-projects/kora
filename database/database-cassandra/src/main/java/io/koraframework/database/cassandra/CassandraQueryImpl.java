@@ -1,11 +1,9 @@
-package io.koraframework.database.cassandra.impl;
+package io.koraframework.database.cassandra;
 
 import com.datastax.oss.driver.api.core.ConsistencyLevel;
 import com.datastax.oss.driver.api.core.cql.BoundStatement;
 import com.datastax.oss.driver.api.core.cql.BoundStatementBuilder;
 import com.datastax.oss.driver.api.core.cql.PreparedStatement;
-import io.koraframework.database.cassandra.CassandraQuery;
-import io.koraframework.database.cassandra.CassandraQueryOptions;
 import io.koraframework.database.cassandra.mapper.parameter.CassandraParameterColumnMapper;
 import org.jspecify.annotations.Nullable;
 
@@ -13,7 +11,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.stream.StreamSupport;
 
-public final class CassandraQueryImpl implements CassandraQuery {
+final class CassandraQueryImpl implements CassandraQuery {
 
     private final String sourceCql;
     private final String cql;
@@ -35,7 +33,7 @@ public final class CassandraQueryImpl implements CassandraQuery {
         return new TemplateQueryBuilderImpl();
     }
 
-    public static OptsBuilder opts() {
+    static OptsBuilder opts() {
         return new OptsBuilderImpl();
     }
 

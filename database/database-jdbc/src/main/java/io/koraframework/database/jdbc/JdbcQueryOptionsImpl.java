@@ -1,11 +1,10 @@
-package io.koraframework.database.jdbc.impl;
+package io.koraframework.database.jdbc;
 
-import io.koraframework.database.jdbc.JdbcQueryOptions;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
-public record JdbcQueryOptionsImpl(
+record JdbcQueryOptionsImpl(
     @Nullable Integer fetchSize,
     @Nullable Integer maxRows,
     @Nullable Integer queryTimeoutSeconds,
@@ -16,7 +15,7 @@ public record JdbcQueryOptionsImpl(
     List<String> generatedKeyColumns
 ) implements JdbcQueryOptions {
 
-    public JdbcQueryOptionsImpl {
+    JdbcQueryOptionsImpl {
         generatedKeyColumns = List.copyOf(generatedKeyColumns);
     }
 }

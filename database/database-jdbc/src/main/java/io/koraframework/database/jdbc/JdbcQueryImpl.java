@@ -1,7 +1,5 @@
-package io.koraframework.database.jdbc.impl;
+package io.koraframework.database.jdbc;
 
-import io.koraframework.database.jdbc.JdbcQuery;
-import io.koraframework.database.jdbc.JdbcQueryOptions;
 import io.koraframework.database.jdbc.exception.UncheckedSqlException;
 import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper;
 import org.jspecify.annotations.Nullable;
@@ -11,7 +9,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.StreamSupport;
 
-public final class JdbcQueryImpl implements JdbcQuery {
+final class JdbcQueryImpl implements JdbcQuery {
 
     private final String sourceSql;
     private final String sql;
@@ -33,7 +31,7 @@ public final class JdbcQueryImpl implements JdbcQuery {
         return new TemplateQueryBuilderImpl();
     }
 
-    public static OptsBuilder opts() {
+    static OptsBuilder opts() {
         return new OptsBuilderImpl();
     }
 

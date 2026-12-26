@@ -1,12 +1,11 @@
-package io.koraframework.database.cassandra.impl;
+package io.koraframework.database.cassandra;
 
 import com.datastax.oss.driver.api.core.ConsistencyLevel;
-import io.koraframework.database.cassandra.CassandraQueryOptions;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 
-public record CassandraQueryOptionsImpl(
+record CassandraQueryOptionsImpl(
     @Nullable ConsistencyLevel consistencyLevel,
     @Nullable ConsistencyLevel serialConsistencyLevel,
     @Nullable Integer pageSize,

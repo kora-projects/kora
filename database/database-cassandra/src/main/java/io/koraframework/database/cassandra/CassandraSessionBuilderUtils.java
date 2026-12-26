@@ -1,4 +1,4 @@
-package io.koraframework.database.cassandra.util;
+package io.koraframework.database.cassandra;
 
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.CqlSessionBuilder;
@@ -6,7 +6,6 @@ import com.datastax.oss.driver.api.core.config.ProgrammaticDriverConfigLoaderBui
 import com.datastax.oss.driver.internal.core.config.typesafe.DefaultProgrammaticDriverConfigLoaderBuilder;
 import com.datastax.oss.driver.internal.metrics.micrometer.MicrometerMetricsFactory;
 import io.koraframework.common.Configurer;
-import io.koraframework.database.cassandra.CassandraConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.jspecify.annotations.Nullable;
 
@@ -14,7 +13,7 @@ import java.util.Arrays;
 
 import static com.datastax.oss.driver.api.core.config.DefaultDriverOption.*;
 
-public final class CassandraSessionBuilderUtils {
+final class CassandraSessionBuilderUtils {
 
     private CassandraSessionBuilderUtils() { }
 
