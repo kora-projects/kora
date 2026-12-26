@@ -14,8 +14,11 @@ The **symptom** is where a problem shows: a compile error in generated code, an 
 4. **Learn why the code is the way it is.** Before you remove or reverse something, find the commit that added it (`git blame`, `git log -S`), its PR and its tests. In #946 a special case in the Java graph generator was removed as a leftover to make an input compile. The maintainers kept it: that input was never meant to be valid, and #951 reports it with a clear error in both processors.
 5. **Look for the same cause elsewhere:** the processor for the other language, sibling generators, other callers of the same helper. Fix it at the point they share. Typealiases in KSP were fixed one processor at a time (#1228, #1232 and others); when a problem comes back in a new place, the question is which shared code lets it through.
 6. **Check the fix against the cause.** The reproduction and both predicted inputs pass, the module's tests pass, and with the fix reverted the reproduction fails again.
+7. **Prove that the fix breaks nothing.** List the inputs and states that go through the code you changed and work on master: other declarations a generator accepts, other callers, other configurations. Run them before and after the change; every difference is either the bug you are fixing or a regression. For a new thread, lock, wait or `catch`, also run an error, an interrupt, a timeout and a shutdown. #1049 passed its own tests, and a Kafka transaction was committed without the record that had failed to send.
 
-The work is done when you can state the cause, the evidence for it, why the fix belongs where you put it, and where else you looked. The PR description starts with these four and what the change means for users; runs, measurements and logs follow.
+When the same fix turns out to break something for the second time, stop patching it and change the approach, so that what works today keeps going through the old path. In #1031 two versions that replaced the existing masking rules each weakened some of them; the third leaves those rules alone and adds new ones that apply only where none of them matches.
+
+The work is done when you can state the cause, the evidence for it, why the fix belongs where you put it, and where else you looked. The PR description starts with these four and what the change means for users. That includes what they pay for it, with numbers where you can measure them: what gets slower, what stops compiling, what changes in logs and metrics. Runs, measurements and logs follow.
 
 ### Signs that a change treats the symptom
 
@@ -34,14 +37,15 @@ A user keeps every feature they had. When the proper fix is larger than the patc
 
 ### When the problem is complex
 
-Open an issue before you write the final fix when the proven cause leads to any of these:
+A problem is complex when the proven cause leads to any of these:
 
 - the fix changes public API, a configuration key, the contract of generated code, the application graph or component lifecycle;
 - the cause sits in shared code, and the fix changes behaviour in several modules;
-- there is more than one reasonable solution, and users would notice the difference;
-- the fix breaks existing users.
+- there is more than one reasonable solution, and users would notice the difference.
 
-The issue gives the reproduction, the cause with its evidence, the possible solutions with what each one costs users, and the one you recommend. Search the open issues first. You may attach a draft PR with the recommended solution, linked to the issue, so the maintainers can judge it on real code. The PR stays a draft until they choose.
+Choose the solution yourself, and let the PR description carry the decision: the possible solutions, what each one costs users, and why you chose this one. When only a part of the change needs such a decision, that part goes into a PR of its own, so it does not hold back the rest.
+
+Two cases start with an issue instead: a new module, and a problem where every solution breaks existing users. The issue gives the reproduction, the cause with its evidence, the possible solutions with what each one costs users, and the one you recommend. Search the existing issues first. You may attach a draft PR with the recommended solution; it stays a draft until the maintainers choose.
 
 ### When the cause is not proven
 
@@ -79,7 +83,7 @@ Each compile-time feature exists twice: a Java annotation processor (`*-annotati
 
 ## Shape of a change
 
-- One problem per PR. Before you start, check that no open PR already fixes it.
+- One problem per PR. Before you start, and again before you update a PR, check that neither master nor an open PR already fixes it. Search by the file and method of the cause: the title of the other PR may describe a different symptom.
 - The PR names the closest alternative and says in one or two sentences why it was not chosen.
 - Reuse what exists: shared helpers in the module, the test kits and fixtures, existing config types. Search before you add a helper.
 - When a processor or generator has to ignore part of its input, it logs a warning that names what is ignored and why.
@@ -91,7 +95,8 @@ Tests protect behaviour that users rely on and nothing else covers yet.
 
 - Before writing a test, find the tests that already exercise the code path. Add a case only for behaviour they leave uncovered, next to the tests of the same feature.
 - A test compiles user source with the processor, runs the generated code or calls the runtime API, and asserts the result. It fails without the fix.
-- Build it from what the module's tests already use: the test kits (`AbstractAnnotationProcessorTest`, `AbstractSymbolProcessorTest`), fixtures and test dependencies.
+- The behaviour of a third-party system is checked on that system: a real broker, database or socket, by hand if the test does not go into the PR. A fake repeats your own assumptions about it. In #1035 and #1040 the regressions showed only on a real Kafka broker.
+- Build a test from what the module's tests already use: the test kits (`AbstractAnnotationProcessorTest`, `AbstractSymbolProcessorTest`), fixtures and test dependencies.
 - The maintainers remove tests that repeat existing coverage, that pin implementation details (a modifier in generated code, the method list of a config interface, a compiler flag), that break on an unrelated change, or that need new test dependencies or hand-written fakes of a third-party client. When a behaviour test for a small fix would need such scaffolding, ship the fix and state in the PR how it was verified.
 
 ## Build and test
