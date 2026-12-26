@@ -53,7 +53,9 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
         val read = this.entityReader.readEntity("_result", entity)
         read.enrich(type, constructor)
         apply.addCode(read.block)
-        // todo throw exception on more than one row
+        apply.controlFlow("if (_it.hasNext())") {
+            apply.addStatement("throw IllegalStateException(%S)", "ResultSet was expected to return zero or one row but got two or more")
+        }
         apply.addStatement("return _result")
 
 

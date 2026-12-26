@@ -106,6 +106,63 @@ public class CassandraExtensionTest extends AbstractAnnotationProcessorTest {
     }
 
     @Test
+    public void testEntitySingleResultSetMapperRejectsSeveralRows() throws Exception {
+        compile(List.of(new KoraAppProcessor(), new CassandraEntityAnnotationProcessor()), """
+            @io.koraframework.common.annotation.KoraApp
+            public interface TestApp extends io.koraframework.database.cassandra.CassandraMapperModule {
+              @Root
+              default String root(CassandraResultSetMapper<TestRecord> r) {return "";}
+            }
+            """, """
+            @io.koraframework.database.cassandra.annotation.EntityCassandra
+            public record TestRecord(int value) {}
+            """);
+
+        compileResult.assertSuccess();
+        @SuppressWarnings("unchecked")
+        var mapper = (CassandraResultSetMapper<Object>) compileResult.loadClass("$TestRecord_CassandraResultSetMapper").getConstructor().newInstance();
+
+        var columnDefinition = Mockito.mock(ColumnDefinitions.class);
+        var rs = Mockito.mock(ResultSet.class);
+        when(rs.getColumnDefinitions()).thenReturn(columnDefinition);
+        when(columnDefinition.firstIndexOf("value")).thenReturn(0);
+        var row = Mockito.mock(Row.class);
+        when(rs.iterator()).thenReturn(List.of(row, row).iterator());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> mapper.apply(rs))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("ResultSet was expected to return zero or one row but got two or more");
+    }
+
+    @Test
+    public void testEntitySingleResultSetMapperReadsOneRow() throws Exception {
+        compile(List.of(new KoraAppProcessor(), new CassandraEntityAnnotationProcessor()), """
+            @io.koraframework.common.annotation.KoraApp
+            public interface TestApp extends io.koraframework.database.cassandra.CassandraMapperModule {
+              @Root
+              default String root(CassandraResultSetMapper<TestRecord> r) {return "";}
+            }
+            """, """
+            @io.koraframework.database.cassandra.annotation.EntityCassandra
+            public record TestRecord(int value) {}
+            """);
+
+        compileResult.assertSuccess();
+        @SuppressWarnings("unchecked")
+        var mapper = (CassandraResultSetMapper<Object>) compileResult.loadClass("$TestRecord_CassandraResultSetMapper").getConstructor().newInstance();
+
+        var columnDefinition = Mockito.mock(ColumnDefinitions.class);
+        var rs = Mockito.mock(ResultSet.class);
+        when(rs.getColumnDefinitions()).thenReturn(columnDefinition);
+        when(columnDefinition.firstIndexOf("value")).thenReturn(0);
+        var row = Mockito.mock(Row.class);
+        when(rs.iterator()).thenReturn(List.of(row).iterator());
+
+        assertThat(mapper.apply(rs)).isNotNull();
+        verify(row, times(1)).getInt(0);
+    }
+
+    @Test
     public void testListAsyncResultSetMapper() {
         compile(List.of(new KoraAppProcessor(), new CassandraEntityAnnotationProcessor()), """
             @io.koraframework.common.annotation.KoraApp

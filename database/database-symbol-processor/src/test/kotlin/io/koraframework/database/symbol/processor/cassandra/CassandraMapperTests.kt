@@ -6,6 +6,7 @@ import com.datastax.oss.driver.api.core.cql.Row
 import io.koraframework.database.cassandra.mapper.result.CassandraResultSetMapper
 import io.koraframework.database.cassandra.mapper.result.CassandraRowMapper
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 
@@ -72,6 +73,37 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
         assertThat(o1).isEqualTo(expected)
         verify(row).getString(1)
         verify(row).getString(2)
+    }
+
+    @Test
+    fun testResultSetMapperRejectsSeveralRows() {
+        compile0(
+            listOf(CassandraEntitySymbolProcessorProvider()),
+            """
+            @EntityCassandra
+            data class TestRow(val f1: String, @field:Column("some_f2") val f2: String)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$TestRow_CassandraResultSetMapper").invoke() as CassandraResultSetMapper<*>
+
+        val rs = mock<ResultSet>()
+        val it = mock<MutableIterator<Row>>()
+        whenever(rs.iterator()).thenReturn(it)
+        whenever(it.hasNext()).thenReturn(true, true)
+        val row = mock<Row>()
+        val cd = mock<ColumnDefinitions>()
+        whenever(rs.columnDefinitions).thenReturn(cd)
+        whenever(it.next()).thenReturn(row)
+        whenever(cd.firstIndexOf("f1")).thenReturn(1)
+        whenever(cd.firstIndexOf("some_f2")).thenReturn(2)
+        whenever(row.getString(1)).thenReturn("test1")
+        whenever(row.getString(2)).thenReturn("test2")
+
+        assertThatThrownBy { mapper.apply(rs) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("ResultSet was expected to return zero or one row but got two or more")
     }
 
     @Test

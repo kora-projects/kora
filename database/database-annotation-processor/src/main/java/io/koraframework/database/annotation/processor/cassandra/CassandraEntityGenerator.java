@@ -113,7 +113,9 @@ public class CassandraEntityGenerator {
         var read = this.rowMapperGenerator.readEntity("_result", entity);
         read.enrich(type, constructor);
         apply.addCode(read.block());
-        // TODO in 2.0 we should check next and throw exception if result set has more then one result
+        apply.beginControlFlow("if (_it.hasNext())");
+        apply.addStatement("throw new $T($S)", IllegalStateException.class, "ResultSet was expected to return zero or one row but got two or more");
+        apply.endControlFlow();
         apply.addCode("return _result;\n");
 
         var typeSpec = type.addMethod(apply.build())
