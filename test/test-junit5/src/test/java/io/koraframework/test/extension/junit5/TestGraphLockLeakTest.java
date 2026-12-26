@@ -26,7 +26,7 @@ class TestGraphLockLeakTest {
     }
 
     private static TestGraph failingGraph(Map<String, String> systemProperties) {
-        var config = new KoraJUnit5Extension.TestClassMetadata.Config() {
+        var config = new TestMetadataReader.TestClassMetadata.Config() {
 
             @Override
             public Map<String, String> systemProperties() {
@@ -42,14 +42,14 @@ class TestGraphLockLeakTest {
             public void cleanup() {}
         };
 
-        var classMetadata = new KoraJUnit5Extension.TestClassMetadata(
+        var classMetadata = new TestMetadataReader.TestClassMetadata(
                 TestGraphLockLeakTest.class, List.of(), null, List.of(),
                 AnnotationHolder.class.getAnnotation(KoraAppTest.class),
                 TestInstance.Lifecycle.PER_METHOD,
-                KoraJUnit5Extension.InitializeOrigin.CONSTRUCTOR,
+                TestMetadataReader.InitializeOrigin.CONSTRUCTOR,
                 config, Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of());
 
-        var methodMetadata = new KoraJUnit5Extension.TestMethodMetadata(
+        var methodMetadata = new TestMetadataReader.TestMethodMetadata(
                 classMetadata, "test", Set.of(), Set.of());
 
         return new TestGraph(new ApplicationGraphDraw(TestApplication.class), methodMetadata, List.of(), List.of());

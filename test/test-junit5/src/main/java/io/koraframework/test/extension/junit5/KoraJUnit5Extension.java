@@ -1,9 +1,10 @@
 package io.koraframework.test.extension.junit5;
 
 import io.koraframework.application.graph.*;
-import io.koraframework.application.graph.internal.GraphImpl;
-import io.koraframework.common.annotation.Tag;
 import io.koraframework.common.util.TimeUtils;
+import io.koraframework.test.extension.junit5.TestMetadataReader.InitializeOrigin;
+import io.koraframework.test.extension.junit5.TestMetadataReader.TestClassMetadata;
+import io.koraframework.test.extension.junit5.TestMetadataReader.TestMethodMetadata;
 import io.koraframework.test.extension.junit5.mockito.MockitoStrictness;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
@@ -16,14 +17,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
-import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.*;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -35,8 +32,6 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
 
     // Application class -> graph supplier
     private static final Map<Class<?>, Supplier<ApplicationGraphDraw>> GRAPH_SUPPLIER_MAP = new ConcurrentHashMap<>();
-
-    private static final ExtensionContext.Namespace MOCKITO = ExtensionContext.Namespace.create("org.mockito.kora");
 
     static class KoraTestContext {
 
@@ -51,152 +46,6 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
             this.annotation = annotation;
             this.lifecycle = lifecycle;
         }
-    }
-
-    enum InitializeOrigin {
-        CONSTRUCTOR,
-        METHOD
-    }
-
-    record TestMethodMetadata(TestClassMetadata classMetadata,
-                              String methodName,
-                              Set<GraphCandidate> parameterComponents,
-                              Set<GraphModification> parameterMocks) {
-
-        private Set<GraphCandidate> getComponents() {
-            final Set<GraphCandidate> roots = new HashSet<>();
-            roots.addAll(classMetadata.annotationComponents);
-            roots.addAll(classMetadata.annotationComponentsFromModules);
-            roots.addAll(classMetadata.fieldComponents);
-            roots.addAll(parameterComponents);
-            roots.addAll(classMetadata.constructorComponents);
-            return roots;
-        }
-
-        private Set<GraphCandidate> getMocks() {
-            return getGraphMockCandidates(m -> m instanceof GraphMockitoMock || m instanceof GraphMockkMock);
-        }
-
-        private Set<GraphCandidate> getSpy() {
-            return getGraphMockCandidates(m -> m instanceof GraphMockitoSpy || m instanceof GraphMockkSpyk);
-        }
-
-        private Set<GraphCandidate> getGraphMockCandidates(Predicate<GraphModification> predicate) {
-            return Stream.of(
-                    classMetadata.fieldMocks,
-                    parameterMocks,
-                    classMetadata.constructorMocks
-                )
-                .flatMap(Collection::stream)
-                .filter(predicate)
-                .map(GraphModification::candidate)
-                .collect(Collectors.toSet());
-        }
-    }
-
-    record TestClassMetadata(Class<?> testClass,
-                             List<Field> fieldsForInjection,
-                             @Nullable
-                             Class<?> outerTestClass,
-                             List<Field> outerFieldsForInjection,
-                             KoraAppTest annotation,
-                             TestInstance.Lifecycle lifecycle,
-                             InitializeOrigin initializeOrigin,
-                             Config config,
-                             Set<GraphCandidate> annotationComponents,
-                             Set<GraphCandidate> annotationComponentsFromModules,
-                             Set<GraphCandidate> fieldComponents,
-                             Set<GraphModification> fieldMocks,
-                             Set<GraphCandidate> constructorComponents,
-                             Set<GraphModification> constructorMocks) {
-
-        interface Config {
-
-            Config NONE = new Config() {
-
-                @Override
-                public Map<String, String> systemProperties() {
-                    return Map.of();
-                }
-
-                @Override
-                public void setup(ApplicationGraphDraw graphDraw) {
-                    // do nothing
-                }
-
-                @Override
-                public void cleanup() {
-                    // do nothing
-                }
-            };
-
-            Map<String, String> systemProperties();
-
-            void setup(ApplicationGraphDraw graphDraw) throws IOException;
-
-            void cleanup();
-        }
-
-        static class FileConfig implements Config {
-
-            private final KoraConfigModification config;
-            private final Map<String, String> systemProperties;
-
-            @Nullable
-            private Properties prevProperties;
-
-            private FileConfig(KoraConfigModification config) {
-                this.config = config;
-                this.systemProperties = config.systemProperties();
-            }
-
-            @Override
-            public Map<String, String> systemProperties() {
-                return systemProperties;
-            }
-
-            @Override
-            public void setup(ApplicationGraphDraw graphDraw) throws IOException {
-                prevProperties = (Properties) System.getProperties().clone();
-
-                if (config instanceof KoraConfigFile kf) {
-                    System.setProperty("config.resource", kf.configFile());
-                } else if (config instanceof KoraConfigString ks) {
-                    final String configFileName = "kora-app-test-config-" + UUID.randomUUID();
-                    logger.trace("Preparing config setup with file name: {}", configFileName);
-                    var tmpFile = Files.createTempFile(configFileName, ".txt");
-                    Files.writeString(tmpFile, ks.config(), StandardCharsets.UTF_8);
-                    var configPath = tmpFile.toAbsolutePath().toString();
-                    System.setProperty("config.file", configPath);
-                }
-
-                if (!systemProperties.isEmpty()) {
-                    systemProperties.forEach(System::setProperty);
-                }
-            }
-
-            @Override
-            public void cleanup() {
-                if (prevProperties != null) {
-                    logger.trace("Cleaning up after config setup");
-                    System.setProperties(prevProperties);
-                    prevProperties = null;
-                }
-            }
-        }
-    }
-
-    private static GraphMockitoContext getMockitoContext(ExtensionContext context) {
-        return context.getStore(MOCKITO).computeIfAbsent(GraphMockitoContext.class, (k) -> new GraphMockitoContext(), GraphMockitoContext.class);
-    }
-
-    @Nullable
-    private static GraphMockitoContext removeMockitoContext(ExtensionContext context) {
-        var mockitoContext = context.getStore(MOCKITO).get(GraphMockitoContext.class, GraphMockitoContext.class);
-        if (mockitoContext != null) {
-            context.getStore(MOCKITO).remove(GraphMockitoContext.class, GraphMockitoContext.class);
-        }
-        return mockitoContext;
     }
 
     private static KoraTestContext getKoraTestContext(ExtensionContext context) {
@@ -231,40 +80,24 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
         }
     }
 
-    private static Object getOuterClassFromNested(Object nestedInstance) {
-        var nestedClass = nestedInstance.getClass();
-        return Arrays.stream(nestedClass.getDeclaredFields())
-            .filter(f -> f.getType().equals(nestedClass.getDeclaringClass()))
-            .findFirst()
-            .map(f -> {
-                try {
-                    f.setAccessible(true);
-                    return f.get(nestedInstance);
-                } catch (IllegalAccessException e) {
-                    throw new ExtensionConfigurationException("Cannot access parent test instance for @Nested class: " + nestedClass.getName(), e);
-                }
-            })
-            .orElseThrow(() -> new ExtensionConfigurationException("Cannot find parent test instance field for @Nested class: " + nestedClass.getName()));
-    }
-
     private void injectComponentsToFields(TestClassMetadata metadata, TestGraphContext graph, ExtensionContext context) {
-        if (metadata.fieldsForInjection.isEmpty() && metadata.outerFieldsForInjection.isEmpty()) {
+        if (metadata.fieldsForInjection().isEmpty() && metadata.outerFieldsForInjection().isEmpty()) {
             return;
         }
 
         var testInstance = context.getTestInstance()
-            .map(inst -> inst.getClass().isAnnotationPresent(Nested.class) && metadata.outerTestClass == null
-                ? getOuterClassFromNested(inst) // when per class lifecycle, we need to find outer class
+            .map(inst -> inst.getClass().isAnnotationPresent(Nested.class) && metadata.outerTestClass() == null
+                ? TestMetadataReader.getOuterClassFromNested(inst) // when per class lifecycle, we need to find outer class
                 : inst)
             .orElseThrow(() -> missingTestInstanceError(context));
-        injectToInstanceFields(testInstance, metadata.fieldsForInjection, graph, context);
+        injectToInstanceFields(testInstance, metadata.fieldsForInjection(), graph, context);
 
-        if (metadata.outerTestClass != null && context.getRequiredTestClass().isAnnotationPresent(Nested.class)) {
+        if (metadata.outerTestClass() != null && context.getRequiredTestClass().isAnnotationPresent(Nested.class)) {
             var outerTestInstance = context.getTestInstance()
-                .map(KoraJUnit5Extension::getOuterClassFromNested)
+                .map(TestMetadataReader::getOuterClassFromNested)
                 .orElseThrow(() -> missingTestInstanceError(context));
 
-            injectToInstanceFields(outerTestInstance, metadata.outerFieldsForInjection, graph, context);
+            injectToInstanceFields(outerTestInstance, metadata.outerFieldsForInjection(), graph, context);
         }
     }
 
@@ -273,12 +106,12 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
                                                TestGraphContext graphInitialized,
                                                ExtensionContext context) {
         for (var field : fieldsForInjection) {
-            final Class<?> tag = parseTag(field);
+            final Class<?> tag = TestMetadataReader.parseTag(field);
             final GraphCandidate candidate = new GraphCandidate(field.getGenericType(), tag);
             logger.debug("Looking for test method '{}' field '{}' inject candidate: {}",
                 getTestMethodName(context), field.getName(), candidate);
 
-            final Object component = getComponentFromGraph(graphInitialized, candidate,
+            final Object component = graphInitialized.getComponent(candidate,
                 "field " + field.getDeclaringClass().getName() + "#" + field.getName());
             injectToField(testInstance, field, component);
         }
@@ -341,7 +174,8 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
                 if (koraTestContext.metadata == null) {
                     logger.debug("@KoraAppTest test class '{}' metadata scan started...", getTestClassName(context));
 
-                    koraTestContext.metadata = getClassMetadata(koraTestContext, initializeOrigin, context);
+                    koraTestContext.metadata = TestMetadataReader.readClass(
+                        koraTestContext.annotation, koraTestContext.lifecycle, initializeOrigin, context);
                     logger.debug("@KoraAppTest test class '{}' metadata scan took: {}",
                         getTestClassName(context), TimeUtils.tookForLogging(startedMeta));
                 }
@@ -408,7 +242,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
             var koraTestContext = storage.get(KoraAppTest.class, KoraTestContext.class);
             if (koraTestContext != null) {
                 final List<Field> fieldsForInjection = ReflectionUtils.findFields(testClass,
-                    KoraJUnit5Extension::isFieldInjectionCandidate,
+                    TestMetadataReader::isFieldInjectionCandidate,
                     ReflectionUtils.HierarchyTraversalMode.TOP_DOWN);
 
                 if (!fieldsForInjection.isEmpty()) {
@@ -448,7 +282,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
     @Override
     public void afterEach(ExtensionContext context) {
         var koraTestContext = getKoraTestContext(context);
-        var mockitoContext = removeMockitoContext(context);
+        var mockitoContext = GraphMockitoContext.remove(context);
 
         if (koraTestContext.lifecycle == TestInstance.Lifecycle.PER_METHOD) {
             if (koraTestContext.graph != null) {
@@ -480,7 +314,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
         if (koraTestContext.lifecycle == TestInstance.Lifecycle.PER_CLASS) {
             // check if created graph test class equal current test class (so nested class won't close upper class lifecycle graph)
             if (koraTestContext.graph != null
-                && (koraTestContext.metadata.outerTestClass == null && !context.getRequiredTestClass().isAnnotationPresent(Nested.class))
+                && (koraTestContext.metadata.outerTestClass() == null && !context.getRequiredTestClass().isAnnotationPresent(Nested.class))
                 && koraTestContext.metadata.testClass().equals(context.getRequiredTestClass())) {
                 var lock = koraTestContext.graph;
                 synchronized (lock) {
@@ -532,7 +366,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
 
     @Override
     public boolean supportsParameter(ParameterContext parameterContext, ExtensionContext context) throws ParameterResolutionException {
-        return isCandidate(parameterContext.getParameter())
+        return TestMetadataReader.isCandidate(parameterContext.getParameter())
             || parameterContext.getParameter().getType().equals(KoraAppGraph.class)
             || parameterContext.getParameter().getType().equals(Graph.class);
     }
@@ -554,7 +388,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
         var executable = parameterContext.getDeclaringExecutable();
         var injectionPoint = "parameter '" + parameter.getName() + "' of "
                              + executable.getDeclaringClass().getName() + "#" + executable.getName();
-        return getComponentFromGraph(koraTestContext.graph.initialized(), graphCandidate, injectionPoint);
+        return koraTestContext.graph.initialized().getComponent(graphCandidate, injectionPoint);
     }
 
     private static String getTestClassName(ExtensionContext context) {
@@ -594,439 +428,10 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
         return graphModifications;
     }
 
-    private static TestMethodMetadata getMethodMetadata(TestClassMetadata classMetadata, ExtensionContext context) {
-        if (classMetadata.initializeOrigin == InitializeOrigin.CONSTRUCTOR) {
-            context.getTestMethod().ifPresent(method -> {
-                if (Arrays.stream(method.getParameters()).anyMatch(KoraJUnit5Extension::isCandidate)) {
-                    throw new ExtensionConfigurationException("""
-                        Cannot use @TestComponent or mock annotations on test method parameters after constructor injection initialized @KoraAppTest.
-
-                        Fix:
-                          Move these dependencies to constructor parameters or use field/method initialization instead.
-                        """);
-                }
-            });
-        }
-
-        final GraphMockitoContext mockitoContext = getMockitoContext(context);
-        final Set<GraphModification> parameterMocks = context.getTestMethod()
-            .filter(method -> !method.isSynthetic())
-            .stream()
-            .flatMap(m -> Stream.of(m.getParameters()))
-            .filter(KoraJUnit5Extension::isMock)
-            .map(p -> mockParameter(p, mockitoContext))
-            .collect(Collectors.toSet());
-
-        if (classMetadata.lifecycle == TestInstance.Lifecycle.PER_CLASS && !parameterMocks.isEmpty()) {
-            throw new ExtensionConfigurationException("""
-                Cannot inject mocks through test method parameters with TestInstance.Lifecycle.PER_CLASS.
-
-                Problem:
-                  One application graph is shared by all test methods, but method parameter mocks are method-specific.
-
-                Fix:
-                  Use TestInstance.Lifecycle.PER_METHOD or declare mocks as fields/constructor parameters.
-                """);
-        }
-
-        final Set<GraphCandidate> parameterComponents = new HashSet<>();
-        if (classMetadata.lifecycle == TestInstance.Lifecycle.PER_METHOD) {
-            if (classMetadata.initializeOrigin == InitializeOrigin.METHOD) {
-                for (var parameter : context.getRequiredTestMethod().getParameters()) {
-                    if (isComponent(parameter)) {
-                        var tag = parseTag(parameter);
-                        var type = parameter.getParameterizedType();
-                        parameterComponents.add(new GraphCandidate(type, tag));
-                    }
-                }
-            }
-        } else if (classMetadata.lifecycle == TestInstance.Lifecycle.PER_CLASS) {
-            for (var method : context.getRequiredTestClass().getDeclaredMethods()) {
-                for (var parameter : method.getParameters()) {
-                    if (isComponent(parameter)) {
-                        var tag = parseTag(parameter);
-                        var type = parameter.getParameterizedType();
-                        parameterComponents.add(new GraphCandidate(type, tag));
-                    }
-                }
-            }
-        }
-
-        final String methodName = context.getTestMethod().map(Method::getName).orElse(null);
-        return new TestMethodMetadata(classMetadata, methodName, parameterComponents, parameterMocks);
-    }
-
-    private static TestClassMetadata getClassMetadata(KoraTestContext koraAppTest,
-                                                      InitializeOrigin initializeOrigin,
-                                                      ExtensionContext context) {
-        var testClass = context.getTestClass()
-            .orElseThrow(() -> new ExtensionConfigurationException("Cannot resolve test class from JUnit ExtensionContext for @KoraAppTest"));
-
-        if (initializeOrigin == InitializeOrigin.CONSTRUCTOR) {
-            if (KoraAppTestGraphModifier.class.isAssignableFrom(testClass)) {
-                throw constructorModifierError(testClass, KoraAppTestGraphModifier.class);
-            } else if (KoraAppTestConfigModifier.class.isAssignableFrom(testClass)) {
-                throw constructorModifierError(testClass, KoraAppTestConfigModifier.class);
-            }
-        }
-
-        final Set<GraphCandidate> annotationCandidates = Arrays.stream(koraAppTest.annotation.components())
-            .map(GraphCandidate::new)
-            .collect(Collectors.toSet());
-
-        final Set<GraphCandidate> koraModulesCandidates = getKoraModulesCandidates(koraAppTest);
-
-        final TestClassMetadata.Config koraAppConfig = context.getTestInstance()
-            .filter(inst -> inst instanceof KoraAppTestConfigModifier)
-            .map(inst -> {
-                final KoraConfigModification configModification = ((KoraAppTestConfigModifier) inst).config();
-                return ((TestClassMetadata.Config) new TestClassMetadata.FileConfig(configModification));
-            })
-            .orElseGet(() -> {
-                if (testClass.isAnnotationPresent(Nested.class)) {
-                    return context.getTestInstance()
-                        .map(KoraJUnit5Extension::getOuterClassFromNested)
-                        .filter(inst -> inst instanceof KoraAppTestConfigModifier)
-                        .map(inst -> {
-                            final KoraConfigModification configModification = ((KoraAppTestConfigModifier) inst).config();
-                            return ((TestClassMetadata.Config) new TestClassMetadata.FileConfig(configModification));
-                        })
-                        .orElse(TestClassMetadata.Config.NONE);
-                } else {
-                    return TestClassMetadata.Config.NONE;
-                }
-            });
-
-
-        final List<Field> fieldsForInjection = ReflectionUtils.findFields(testClass,
-            KoraJUnit5Extension::isFieldInjectionCandidate,
-            ReflectionUtils.HierarchyTraversalMode.TOP_DOWN);
-
-        final Class<?> outerTestClass;
-        final List<Field> outerFieldsForInjection;
-        if (testClass.isAnnotationPresent(Nested.class)) {
-            outerTestClass = testClass.getDeclaringClass();
-            outerFieldsForInjection = ReflectionUtils.findFields(outerTestClass,
-                KoraJUnit5Extension::isFieldInjectionCandidate,
-                ReflectionUtils.HierarchyTraversalMode.TOP_DOWN);
-        } else {
-            outerTestClass = null;
-            outerFieldsForInjection = List.of();
-        }
-
-        final Set<GraphCandidate> fieldComponents = Stream.concat(fieldsForInjection.stream(), outerFieldsForInjection.stream())
-            .filter(KoraJUnit5Extension::isComponent)
-            .map(field -> {
-                final Class<?> tags = parseTag(field);
-                return new GraphCandidate(field.getGenericType(), tags);
-            })
-            .collect(Collectors.toSet());
-
-        final GraphMockitoContext mockitoContext = getMockitoContext(context);
-        final Set<GraphModification> fieldMocks = Stream.concat(fieldsForInjection.stream(), outerFieldsForInjection.stream())
-            .filter(KoraJUnit5Extension::isMock)
-            .map(f -> {
-                Object fieldValue = null;
-                if (isMockitoSpy(f) || isMockKSpyk(f)) {
-                    fieldValue = context.getTestInstance()
-                        .map(inst -> {
-                            try {
-                                f.setAccessible(true);
-                                return f.get(inst);
-                            } catch (IllegalAccessException e) {
-                                final Class<?> tags = parseTag(f);
-                                final GraphCandidate candidate = new GraphCandidate(f.getGenericType(), tags);
-                                throw new ExtensionConfigurationException("Cannot read @Spy field: %s#%s (component: %s)"
-                                    .formatted(f.getDeclaringClass().getName(), f.getName(), candidate), e);
-                            }
-                        })
-                        .orElse(null);
-                }
-
-                return mockField(f, fieldValue, mockitoContext);
-            })
-            .collect(Collectors.toSet());
-
-        final Set<GraphCandidate> constructorComponents = new HashSet<>();
-        final Set<GraphModification> constructorMocks = new HashSet<>();
-        if (initializeOrigin == InitializeOrigin.CONSTRUCTOR) {
-            var constructor = testClass.getDeclaredConstructors()[0];
-            constructor.setAccessible(true);
-            for (Parameter parameter : constructor.getParameters()) {
-                if (isComponent(parameter)) {
-                    var tag = parseTag(parameter);
-                    var type = parameter.getParameterizedType();
-                    constructorComponents.add(new GraphCandidate(type, tag));
-                } else if (isMock(parameter)) {
-                    constructorMocks.add(mockParameter(parameter, mockitoContext));
-                }
-            }
-        }
-
-        return new TestClassMetadata(testClass, fieldsForInjection, outerTestClass, outerFieldsForInjection,
-            koraAppTest.annotation, koraAppTest.lifecycle, initializeOrigin, koraAppConfig,
-            annotationCandidates, koraModulesCandidates,
-            fieldComponents, fieldMocks,
-            constructorComponents, constructorMocks);
-    }
-
-    private static Set<GraphCandidate> getKoraModulesCandidates(KoraTestContext koraAppTest) {
-        final Set<Class<?>> moduleInterfaces = Arrays.stream(koraAppTest.annotation.modules())
-            .filter(c -> {
-                if (c.isInterface()) {
-                    return true;
-                } else {
-                    throw new ExtensionConfigurationException("""
-                        Invalid @KoraAppTest module:
-                          %s
-
-                        Problem:
-                          Entries in @KoraAppTest(modules = ...) must be interfaces.
-
-                        Fix:
-                          Convert this module to an interface or remove it from modules.
-                        """.formatted(c.getName()));
-                }
-            })
-            .collect(Collectors.toSet());
-
-        final Set<GraphCandidate> factoryCandidates = new HashSet<>();
-        for (Class<?> module : moduleInterfaces) {
-            final Method[] declaredMethods = module.getDeclaredMethods();
-            final List<Method> factoryMethods;
-            if (Arrays.stream(module.getAnnotations()).anyMatch(a -> a.annotationType().getName().equals("kotlin.Metadata"))) {
-                // assume all kotlin interface methods are factories
-                factoryMethods = Arrays.stream(declaredMethods).toList();
-            } else {
-                factoryMethods = Arrays.stream(declaredMethods)
-                    .filter(Method::isDefault)
-                    .toList();
-            }
-
-            for (Method factoryMethod : factoryMethods) {
-                Type returnType = factoryMethod.getGenericReturnType();
-                Tag tag = factoryMethod.getAnnotation(Tag.class);
-                if (tag == null) {
-                    factoryCandidates.add(new GraphCandidate(returnType));
-                } else {
-                    factoryCandidates.add(new GraphCandidate(returnType, tag.value()));
-                }
-            }
-        }
-
-        return factoryCandidates;
-    }
-
     private static GraphCandidate getGraphCandidate(ParameterContext parameterContext) {
         final Type parameterType = parameterContext.getParameter().getParameterizedType();
-        final Class<?> tag = parseTag(parameterContext.getParameter());
+        final Class<?> tag = TestMetadataReader.parseTag(parameterContext.getParameter());
         return new GraphCandidate(parameterType, tag);
-    }
-
-    @Nullable
-    private static Class<?> parseTag(AnnotatedElement object) {
-        final Annotation[] annotations = object.getDeclaredAnnotations();
-        for (Annotation annotation : annotations) {
-            if (annotation.annotationType().equals(Tag.class)) {
-                return ((Tag) annotation).value();
-            }
-        }
-
-        for (Annotation annotation : annotations) {
-            final Tag metaTag = annotation.annotationType().getAnnotation(Tag.class);
-            if (metaTag != null) {
-                return metaTag.value();
-            }
-        }
-        return null;
-    }
-
-    private static Object getComponentFromGraph(TestGraphContext graph, GraphCandidate candidate, String injectionPoint) {
-        if (KoraAppGraph.class.equals(candidate.type())) {
-            return graph.koraAppGraph();
-        }
-
-        if (Graph.class.equals(candidate.type())
-            || GraphImpl.class.equals(candidate.type())
-            || RefreshableGraph.class.equals(candidate.type())) {
-            return graph.initializedGraph();
-        }
-
-        Set<Node<?>> nodes = GraphUtils.findNodeByTypeOrAssignable(graph.graphDraw(), candidate);
-        if (nodes.size() == 1) {
-            Node<?> node = nodes.iterator().next();
-            var object = graph.initializedGraph().get(node);
-            boolean isNodeWrapped = GraphUtils.isWrapped(node.type());
-            boolean isCandidateWrapped = GraphUtils.isWrapped(candidate.type());
-            // a component can wrap a value and implement the requested contract itself, the way JdbcDataSource and
-            // CassandraSession do, and then the component is what was asked for, not the value it wraps
-            if (isNodeWrapped && !isCandidateWrapped && object instanceof Wrapped<?> w && !isInstanceOfCandidate(object, candidate.type())) {
-                return w.value();
-            } else {
-                return object;
-            }
-        }
-        if (nodes.size() > 1) {
-            var matches = nodes.stream()
-                .map(node -> "  - " + node)
-                .sorted()
-                .collect(Collectors.joining("\n"));
-            throw new ExtensionConfigurationException("""
-                Cannot inject Kora component:
-                  %s
-
-                Injection point:
-                  %s
-
-                Problem:
-                  Expected one matching graph component, but found %d:
-                %s
-
-                Fix:
-                  Add or correct @Tag to select one component.
-                """.formatted(candidate, injectionPoint, nodes.size(), matches));
-        }
-
-        throw new ExtensionConfigurationException("""
-            Cannot inject Kora component:
-              %s
-
-            Injection point:
-              %s
-
-            Problem:
-              No matching component was found in the application graph.
-
-            Check:
-              - the component exists in the application graph;
-              - @Tag matches the graph component;
-              - @KoraAppTest components/modules include the required graph root.
-            """.formatted(candidate, injectionPoint));
-    }
-
-    private static boolean isInstanceOfCandidate(Object object, Type candidateType) {
-        var candidateFlat = GraphUtils.getTypeFlat(candidateType);
-        return !candidateFlat.isEmpty() && candidateFlat.get(0).isInstance(object);
-    }
-
-    private static boolean isCandidate(AnnotatedElement element) {
-        return element.getAnnotation(TestComponent.class) != null;
-    }
-
-    private static boolean isFieldInjectionCandidate(Field field) {
-        return !field.isSynthetic()
-               && isCandidate(field)
-               && !isKotlinConstructorParameterField(field);
-    }
-
-    private static boolean isKotlinConstructorParameterField(Field field) {
-        if (!Modifier.isFinal(field.getModifiers())
-            || !Arrays.stream(field.getDeclaringClass().getAnnotations()).anyMatch(a -> a.annotationType().getName().equals("kotlin.Metadata"))) {
-            return false;
-        }
-
-        return Arrays.stream(field.getDeclaringClass().getDeclaredConstructors())
-            .flatMap(c -> Arrays.stream(c.getParameters()))
-            .filter(KoraJUnit5Extension::isCandidate)
-            .anyMatch(p -> p.isNamePresent()
-                           && p.getName().equals(field.getName())
-                           && p.getType().equals(field.getType()));
-    }
-
-    private static boolean isComponent(AnnotatedElement element) {
-        return isCandidate(element) && !isAnnotatedAsMock(element);
-    }
-
-    private static boolean isMock(AnnotatedElement element) {
-        return isCandidate(element) && isAnnotatedAsMock(element);
-    }
-
-    private static boolean isAnnotatedAsMock(AnnotatedElement element) {
-        return isMockitoMock(element) || isMockitoSpy(element) || isMockKMock(element) || isMockKSpyk(element);
-    }
-
-    private static boolean isMockitoMock(AnnotatedElement element) {
-        return getAnnotation(element, "org.mockito.Mock").isPresent();
-    }
-
-    private static boolean isMockitoSpy(AnnotatedElement element) {
-        return getAnnotation(element, "org.mockito.Spy").isPresent();
-    }
-
-    private static boolean isMockKMock(AnnotatedElement element) {
-        return getAnnotation(element, "io.mockk.impl.annotations.MockK").isPresent();
-    }
-
-    private static boolean isMockKSpyk(AnnotatedElement element) {
-        return getAnnotation(element, "io.mockk.impl.annotations.SpyK").isPresent();
-    }
-
-    private static Optional<Annotation> getAnnotation(AnnotatedElement element, String annotationName) {
-        Stream<Annotation> annotations = Arrays.stream(element.getAnnotations());
-
-        // if kotlin.reflect is in classpath and the given element is a field,
-        // then we should also check property annotations
-        if (MockUtils.haveKotlinReflect()) {
-            if (element instanceof Field field) {
-                var prop = kotlin.reflect.jvm.ReflectJvmMapping.getKotlinProperty(field);
-                if (prop != null) {
-                    annotations = Stream.concat(annotations, prop.getAnnotations().stream());
-                }
-            }
-        }
-
-        return annotations
-            .filter(a -> a.annotationType().getCanonicalName().equals(annotationName))
-            .findFirst();
-    }
-
-    private static GraphModification mockField(Field field, Object fieldValue, GraphMockitoContext mockitoContext) {
-        if (KoraAppGraph.class.isAssignableFrom(field.getType())) {
-            throw graphMockError("field " + field.getDeclaringClass().getName() + "#" + field.getName(), KoraAppGraph.class);
-        }
-        if (Graph.class.isAssignableFrom(field.getType())) {
-            throw graphMockError("field " + field.getDeclaringClass().getName() + "#" + field.getName(), Graph.class);
-        }
-
-        final Class<?> tags = parseTag(field);
-        final GraphCandidate candidate = new GraphCandidate(field.getGenericType(), tags);
-
-        if (isMockitoMock(field)) {
-            return GraphMockitoMock.ofAnnotated(candidate, mockitoContext, field, field.getName());
-        } else if (isMockitoSpy(field)) {
-            return GraphMockitoSpy.ofField(candidate, mockitoContext, field, fieldValue);
-        } else if (isMockKMock(field)) {
-            return GraphMockkMock.ofAnnotated(candidate, field, field.getName());
-        } else if (isMockKSpyk(field)) {
-            return GraphMockkSpyk.ofField(candidate, field, fieldValue);
-        } else {
-            throw new ExtensionConfigurationException("Unsupported mocking annotation on field: "
-                + field.getDeclaringClass().getName() + "#" + field.getName());
-        }
-    }
-
-    private static GraphModification mockParameter(Parameter parameter, GraphMockitoContext mockitoContext) {
-        if (KoraAppGraph.class.isAssignableFrom(parameter.getType())) {
-            throw graphMockError("parameter " + parameter, KoraAppGraph.class);
-        }
-        if (Graph.class.isAssignableFrom(parameter.getType())) {
-            throw graphMockError("parameter " + parameter, Graph.class);
-        }
-
-        final Class<?> tag = parseTag(parameter);
-        final GraphCandidate candidate = new GraphCandidate(parameter.getParameterizedType(), tag);
-
-        if (isMockitoMock(parameter)) {
-            return GraphMockitoMock.ofAnnotated(candidate, mockitoContext, parameter, parameter.getName());
-        } else if (isMockitoSpy(parameter)) {
-            return GraphMockitoSpy.ofAnnotated(candidate, mockitoContext, parameter);
-        } else if (isMockKMock(parameter)) {
-            return GraphMockkMock.ofAnnotated(candidate, parameter, parameter.getName());
-        } else if (isMockKSpyk(parameter)) {
-            return GraphMockkSpyk.ofAnnotated(candidate, parameter, parameter.getName());
-        } else {
-            throw new ExtensionConfigurationException("Unsupported mocking annotation on parameter: " + parameter);
-        }
     }
 
     private static Set<GraphCandidate> scanGraphRoots(TestMethodMetadata metadata) {
@@ -1049,9 +454,9 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
         }
 
         var mockGraphComponents = Stream.of(
-                metadata.classMetadata.fieldMocks,
-                metadata.parameterMocks,
-                metadata.classMetadata.constructorMocks)
+                metadata.classMetadata().fieldMocks(),
+                metadata.parameterMocks(),
+                metadata.classMetadata().constructorMocks())
             .flatMap(Collection::stream)
             .filter(m -> {
                 if (components.isEmpty() || components.stream().allMatch(KoraJUnit5Extension::isGraph)) {
@@ -1076,7 +481,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
 
     @SuppressWarnings("unchecked")
     private static TestGraph generateTestGraph(TestClassMetadata classMetadata, ExtensionContext context) {
-        var applicationClass = classMetadata.annotation.value();
+        var applicationClass = classMetadata.annotation().value();
         long started = TimeUtils.started();
         var graphSupplier = GRAPH_SUPPLIER_MAP.computeIfAbsent(applicationClass, k -> {
             try {
@@ -1104,7 +509,7 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
             }
         });
 
-        var methodMetadata = getMethodMetadata(classMetadata, context);
+        var methodMetadata = TestMetadataReader.readMethod(classMetadata, context);
         var graphDraw = graphSupplier.get().copy();
 
         var roots = scanGraphRoots(methodMetadata);
@@ -1188,35 +593,8 @@ final class KoraJUnit5Extension implements BeforeAllCallback, BeforeEachCallback
             """.formatted(applicationClassName, applicationClassName);
     }
 
-    private static ExtensionConfigurationException constructorModifierError(Class<?> testClass, Class<?> modifierClass) {
-        return new ExtensionConfigurationException("""
-            Cannot use %s with @KoraAppTest constructor injection in:
-              %s
-
-            Problem:
-              The application graph is created while resolving constructor parameters, before the test instance exists.
-              %s requires that test instance.
-
-            Fix:
-              Use field or test method injection, or remove %s.
-            """.formatted(modifierClass.getSimpleName(), testClass.getName(), modifierClass.getSimpleName(), modifierClass.getSimpleName()));
-    }
-
     private static ExtensionConfigurationException missingTestInstanceError(ExtensionContext context) {
         return new ExtensionConfigurationException("Cannot access test instance for @TestComponent field injection: "
             + context.getRequiredTestClass().getName());
-    }
-
-    private static ExtensionConfigurationException graphMockError(String declaration, Class<?> graphType) {
-        return new ExtensionConfigurationException("""
-            Cannot mock Kora graph object:
-              %s
-
-            Declaration:
-              %s
-
-            Fix:
-              Inject %s directly without a mock annotation.
-            """.formatted(graphType.getName(), declaration, graphType.getSimpleName()));
     }
 }
