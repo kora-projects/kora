@@ -5,13 +5,12 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.Origin
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
-import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
-import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
@@ -44,7 +43,7 @@ class HttpControllerProcessor(
 
     private fun processController(declaration: KSClassDeclaration) {
         val packageName = declaration.packageName.asString()
-        val moduleName = "${declaration.toClassName().simpleName}Module"
+        val moduleName = declaration.toClassName().simpleNames.joinToString("_") + "Module"
         val moduleBuilder = TypeSpec.interfaceBuilder(moduleName)
             .generated(HttpControllerProcessor::class)
             .addAnnotation(CommonClassNames.module)
@@ -55,13 +54,23 @@ class HttpControllerProcessor(
             fileName = moduleName
         )
 
-        val rootPath = declaration.findAnnotation(HttpServerClassNames.httpController)!!
-            .findValueNoDefault<String>("value")
-            ?.trim()
-            ?: ""
-        val routes = declaration.getAllFunctions().filter { it.isAnnotationPresent(HttpServerClassNames.httpRoute) }
+        val prefix = declaration.findAnnotation(HttpServerClassNames.httpController)!!
+            .arguments
+            .firstOrNull { it.name?.asString() == "value" && it.origin != Origin.SYNTHETIC }
+            ?.value as String?
+        if (prefix == "") {
+            throw ProcessingErrorException("""
+                Explicit empty controller prefix is not allowed.
+
+                Fix:
+                  Use @HttpController without an argument for routes with no common prefix, or specify the desired path prefix, for example @HttpController("/api").
+                """.trimIndent(), declaration)
+        }
+        val rootPath = prefix?.trim() ?: ""
+        val routes = declaration.getAllFunctions().filter { it.findHttpRoute() != null }
+        val generatedNames = HashSet<String>()
         routes.forEach { function ->
-            val funBuilder = routeProcessor.buildHttpRouteFunction(declaration, rootPath, function)
+            val funBuilder = routeProcessor.buildHttpRouteFunction(declaration, rootPath, function, generatedNames)
             moduleBuilder.addFunction(funBuilder.build())
         }
         fileSpec.addType(moduleBuilder.build()).build().writeTo(codeGenerator = codeGenerator, aggregating = false)

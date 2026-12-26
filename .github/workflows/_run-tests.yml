@@ -7,7 +7,79 @@ permissions:
   contents: read
 
 jobs:
+  warm-gradle-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      cache-key: ${{ steps.cache-key.outputs.value }}
+      cache-hit: ${{ steps.dependencies.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute dependency cache key
+        id: cache-key
+        run: echo "value=gradle-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/libs.versions.toml', '**/gradle.lockfile') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependency cache
+        id: dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gradle-dependencies/modules-2
+          key: ${{ steps.cache-key.outputs.value }}
+          restore-keys: gradle-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
+
+      - name: JDK 25 setup
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - name: Download Gradle dependencies
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache_dir="$RUNNER_TEMP/gradle-dependencies"
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$cache_dir/modules-2" "$gradle_home/caches/modules-2"
+          cp -a "$cache_dir/modules-2/." "$gradle_home/caches/modules-2/"
+          log="$RUNNER_TEMP/gradle-dependency-warmup.log"
+          for delay in 30 60 0; do
+            if ./gradlew warmCiDependencies --no-daemon --no-parallel --max-workers=2 2>&1 | tee "$log"; then
+              break
+            else
+              status=$?
+            fi
+            if [[ "$delay" == 0 ]] || ! grep -Fq 'status code 429' "$log"; then
+              exit "$status"
+            fi
+            echo "Dependency repository returned HTTP 429. Retrying in ${delay}s."
+            sleep "$delay"
+          done
+          rsync -a --delete --exclude='*.lock' --exclude='gc.properties' \
+            "$gradle_home/caches/modules-2/" "$cache_dir/modules-2/"
+
+      - name: Save shared dependency cache
+        if: github.ref == 'refs/heads/master' && steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/gradle-dependencies/modules-2
+          key: ${{ steps.cache-key.outputs.value }}
+
+      - name: Pack warmed dependencies
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        run: tar -C "$RUNNER_TEMP/gradle-dependencies" -cf "$RUNNER_TEMP/gradle-dependencies.tar" modules-2
+
+      - name: Share warmed dependencies with matrix
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-dependencies
+          path: ${{ runner.temp }}/gradle-dependencies.tar
+          retention-days: 7
+
   run-tests:
+    needs: warm-gradle-dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -16,6 +88,30 @@ jobs:
         task: [ 'postgres', 'cassandra', 'redis', 'kafka', 'openapi', 'codegen-kotlin', 'codegen-java', 'other' ]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore shared dependency cache
+        if: needs.warm-gradle-dependencies.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gradle-dependencies/modules-2
+          key: ${{ needs.warm-gradle-dependencies.outputs.cache-key }}
+
+      - name: Download warmed dependencies
+        if: needs.warm-gradle-dependencies.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: gradle-dependencies
+          path: ${{ runner.temp }}
+
+      - name: Extract warmed dependencies
+        if: needs.warm-gradle-dependencies.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/gradle-dependencies"
+          tar -xf "$RUNNER_TEMP/gradle-dependencies.tar" -C "$RUNNER_TEMP/gradle-dependencies"
+
+      - name: Configure shared Gradle dependency cache
+        run: echo "GRADLE_RO_DEP_CACHE=$RUNNER_TEMP/gradle-dependencies" >> "$GITHUB_ENV"
+
       - name: JDK 25 setup
         uses: actions/setup-java@v4
         with:
@@ -27,6 +123,7 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
           gradle-home-cache-cleanup: ${{ github.ref == 'refs/heads/master' }}
+          gradle-home-cache-excludes: caches/modules-2
 
       - name: Gradle ${{ matrix.task }} classes
         run: ./gradlew classes-${{ matrix.task }} --no-daemon --parallel
