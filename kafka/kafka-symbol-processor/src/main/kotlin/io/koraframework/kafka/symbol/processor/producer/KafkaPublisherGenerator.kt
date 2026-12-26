@@ -297,19 +297,14 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
         val observeType = if (publishMethod.isSuspend()) CommonClassNames.completableFuture.parameterizedBy(returnType) else returnType
         val isAsync = publishMethod.isFuture() || publishMethod.isCompletionStage() || publishMethod.isSuspend() || publishMethod.isDeferred()
         b.observe("_observation", observeType) {
-            if (isAsync) {
-                addStatement("val _future = %T<%T>()", CommonClassNames.completableFuture, KafkaClassNames.producerRecordMetadata)
-                beginControlFlow("try")
-            } else {
-                beginControlFlow("val _kafkaFuture = try")
-            }
+            beginControlFlow("val _record = try")
             if (publishData.recordVar != null) {
                 val record = publishData.recordVar.name?.asString().toString()
                 addStatement("_observation.observeData(%N.key(), %N.value())", record, record);
                 addStatement("val _headers = %N.headers()", record)
                 addStatement("val _key = %N.serialize(%N.topic(), _headers, %N.key())", keyParserName!!, record, record)
                 addStatement("val _value = %N.serialize(%N.topic(), _headers, %N.value())", valueParserName, record, record)
-                addStatement("val _record = %T(%N.topic(), %N.partition(), %N.timestamp(), _key, _value, _headers)", producerRecord, record, record, record)
+                addStatement("val _producerRecord = %T(%N.topic(), %N.partition(), %N.timestamp(), _key, _value, _headers)", producerRecord, record, record, record)
             } else {
                 require(publishData.valueVar != null)
                 if (publishData.keyVar != null) {
@@ -329,15 +324,22 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
                     addStatement("val _key = %N.serialize(_topic, _headers, %N)", keyParserName!!, publishData.keyVar.name!!.asString())
                 }
                 addStatement("val _value = %N.serialize(_topic, _headers, %N)", valueParserName, publishData.valueVar.name!!.asString())
-                addStatement("val _record = %T(_topic, _partition, null, _key, _value, _headers)", producerRecord)
+                addStatement("val _producerRecord = %T(_topic, _partition, null, _key, _value, _headers)", producerRecord)
             }
-            addStatement("_observation.observeRecord(_record)")
-            controlFlow("this.delegate!!.send(_record) { _meta, _ex ->") {
-                addStatement("_observation.onCompletion(_meta, _ex)")
-                if (publishData.callback != null) {
-                    addStatement("%N.onCompletion(_meta, _ex)", publishData.callback.name?.asString().toString())
-                }
-                if (isAsync) {
+            addStatement("_observation.observeRecord(_producerRecord)")
+            addStatement("_producerRecord")
+            nextControlFlow("catch (_t: Throwable)")
+            addStatement("_observation.observeError(_t)")
+            addStatement("_observation.end()")
+            addStatement("throw _t")
+            endControlFlow()
+            if (isAsync) {
+                addStatement("val _future = %T<%T>()", CommonClassNames.completableFuture, KafkaClassNames.producerRecordMetadata)
+                beginControlFlow("try")
+                controlFlow("this.sendObserved(_record, _observation) { _meta, _ex ->") {
+                    if (publishData.callback != null) {
+                        addStatement("%N.onCompletion(_meta, _ex)", publishData.callback.name?.asString().toString())
+                    }
                     controlFlow("if (_ex != null)") {
                         addStatement("_future.completeExceptionally(_ex)")
                         nextControlFlow("else") {
@@ -345,24 +347,18 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
                         }
                     }
                 }
-            }
-            // the send callback ends the observation, so here we only end it when the callback was never registered
-            nextControlFlow("catch (_t: Throwable)")
-            addStatement("_observation.observeError(_t)")
-            addStatement("_observation.end()")
-            if (isAsync) {
+                nextControlFlow("catch (_t: Throwable)")
                 addStatement("_future.completeExceptionally(_t)")
-            } else {
-                addStatement("throw _t")
+                endControlFlow()
             }
-            endControlFlow()
             when {
                 publishMethod.isCompletionStage() || publishMethod.isFuture() -> addStatement("_future")
                 publishMethod.isSuspend() -> addStatement("_future")
                 publishMethod.isDeferred() -> addStatement("_future.%M()", MemberName("kotlinx.coroutines.future", "asDeferred"))
                 else -> {
                     beginControlFlow("try")
-                    addStatement("_kafkaFuture.get()")
+                    val callback = publishData.callback?.let { CodeBlock.of("%N", it.name!!.asString()) } ?: CodeBlock.of("null")
+                    addStatement("this.sendObserved(_record, _observation, %L).get()", callback)
                     nextControlFlow("catch (_e: %T)", InterruptedException::class)
                     addStatement("throw %T(_e)", KafkaClassNames.recordPublisherException)
                     nextControlFlow("catch (_e: %T)", ExecutionException::class)

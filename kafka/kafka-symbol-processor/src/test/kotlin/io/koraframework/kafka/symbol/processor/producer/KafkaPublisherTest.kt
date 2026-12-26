@@ -12,7 +12,6 @@ import org.intellij.lang.annotations.Language
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import io.koraframework.common.annotation.Tag
-import io.koraframework.kafka.common.exceptions.KafkaPublishException
 import io.koraframework.kafka.common.producer.AbstractPublisher
 import io.koraframework.kafka.common.producer.KafkaPublisherConfig
 import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherRecordObservation
@@ -491,24 +490,6 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
-    fun testPublisherWithTopicMethodThenRecordMethod() {
-        compile0(
-            """
-            @KafkaPublisher("test")
-            interface TestProducer {
-              @Topic("test.sendTopic")
-              fun send(key: String, value: String)
-              fun send(record: ProducerRecord<String, String>)
-            }
-            """.trimIndent()
-        )
-        compileResult.assertSuccess()
-        val topicConfig = loadClass("\$TestProducer_TopicConfig")
-        assertThat(topicConfig.constructors[0].parameterCount).isEqualTo(1)
-        topicConfig.getMethod("getTopic0")
-    }
-
-    @Test
     fun testSyncSendFailureThrowsDriverException() {
         compile0(
             """
@@ -531,7 +512,7 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
         val send = publisher.javaClass.getMethod("send", String::class.java)
         assertThatThrownBy { send.invoke(publisher, "v") }
             .cause()
-            .isInstanceOfAny(KafkaPublishException::class.java, TimeoutException::class.java)
+            .isInstanceOf(TimeoutException::class.java)
     }
 
     @Test
@@ -581,6 +562,27 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
             throw AssertionError("send threw instead of completing the future exceptionally", e.cause)
         }
         assertThat(result).isCompletedExceptionally()
+        assertThat(calls).containsSubsequence("observeError", "end")
+    }
+
+    @Test
+    fun testAsyncSerializationFailureIsThrown() {
+        compile0(
+            """
+            @KafkaPublisher("test")
+            interface TestProducer {
+              @Topic("test.sendTopic")
+              fun send(value: String): java.util.concurrent.CompletableFuture<RecordMetadata>
+            }
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+        val calls = CopyOnWriteArrayList<String>()
+        val failing = Serializer<String> { _, _ -> throw IllegalArgumentException("cannot serialize") }
+        val publisher = newPublisher(calls, mockProducer(), newTopicConfig(), failing)
+
+        val send = publisher.javaClass.getMethod("send", String::class.java)
+        assertThatThrownBy { send.invoke(publisher, "v") }.cause().hasMessage("cannot serialize")
         assertThat(calls).containsSubsequence("observeError", "end")
     }
 

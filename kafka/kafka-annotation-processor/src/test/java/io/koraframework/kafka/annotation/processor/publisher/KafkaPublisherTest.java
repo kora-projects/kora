@@ -1,7 +1,9 @@
 package io.koraframework.kafka.annotation.processor.publisher;
 
+import org.apache.kafka.clients.producer.Callback;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.jspecify.annotations.Nullable;
@@ -19,6 +21,7 @@ import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherTelemetryF
 import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherTransactionObservation;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Span;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.lang.reflect.InvocationTargetException;
@@ -489,7 +492,7 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         var publisher = newPublisher(calls, producer, newTopicConfig(1), new StringSerializer());
 
         var send = publisher.getClass().getMethod("send", String.class);
-        assertThatThrownBy(() -> send.invoke(publisher, "v")).hasRootCauseInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> send.invoke(publisher, "v")).cause().isInstanceOf(IllegalStateException.class);
         assertThat(calls).containsSubsequence("observeError", "end");
         assertThat(calls).filteredOn("end"::equals).hasSize(1);
     }
@@ -519,6 +522,49 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         }
         assertThat(result.toCompletableFuture()).isCompletedExceptionally();
         assertThat(calls).containsSubsequence("observeError", "end");
+    }
+
+    @Test
+    public void testAsyncSerializationFailureIsThrown() throws Exception {
+        this.compile(List.of(new KafkaPublisherAnnotationProcessor()), """
+            @KafkaPublisher("test")
+            public interface TestProducer {
+              @Topic("test.sendTopic")
+              java.util.concurrent.CompletionStage<RecordMetadata> send(String value);
+            }
+            """);
+        this.compileResult.assertSuccess();
+        var calls = new CopyOnWriteArrayList<String>();
+        Serializer<String> failing = (topic, data) -> { throw new IllegalArgumentException("cannot serialize"); };
+        var publisher = newPublisher(calls, Mockito.mock(Producer.class), newTopicConfig(1), failing);
+
+        var send = publisher.getClass().getMethod("send", String.class);
+        assertThatThrownBy(() -> send.invoke(publisher, "v")).cause().hasMessage("cannot serialize");
+        assertThat(calls).containsSubsequence("observeError", "end");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testObservationEndsOnceWhenDriverThrowsAndLaterCallsCallback() throws Exception {
+        this.compile(List.of(new KafkaPublisherAnnotationProcessor()), """
+            @KafkaPublisher("test")
+            public interface TestProducer {
+              @Topic("test.sendTopic")
+              void send(String value);
+            }
+            """);
+        this.compileResult.assertSuccess();
+        var calls = new CopyOnWriteArrayList<String>();
+        Producer<byte[], byte[]> producer = Mockito.mock(Producer.class);
+        var driverCallback = ArgumentCaptor.forClass(Callback.class);
+        Mockito.when(producer.send(Mockito.any(), driverCallback.capture())).thenThrow(new KafkaException("transaction is in an error state"));
+        var publisher = newPublisher(calls, producer, newTopicConfig(1), new StringSerializer());
+
+        var send = publisher.getClass().getMethod("send", String.class);
+        assertThatThrownBy(() -> send.invoke(publisher, "v")).cause().isInstanceOf(KafkaException.class);
+        driverCallback.getValue().onCompletion(null, new KafkaException("transaction is aborted"));
+
+        assertThat(calls).filteredOn(call -> call.equals("end") || call.equals("onCompletion")).containsExactly("end");
     }
 
     private Object newTopicConfig(int topics) throws Exception {
