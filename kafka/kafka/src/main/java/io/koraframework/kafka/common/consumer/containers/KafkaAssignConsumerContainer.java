@@ -55,7 +55,6 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
     private final AtomicReference<List<TopicPartition>> partitions = new AtomicReference<>(new ArrayList<>());
     private final Map<TopicPartition, Long> offsets = new HashMap<>();
     private final Map<TopicPartition, Long> startOffsets = new ConcurrentHashMap<>();
-    private final Map<TopicPartition, Long> startTimestamps = new ConcurrentHashMap<>();
     private final List<String> topics;
     private final KafkaConsumerTelemetry telemetry;
 
@@ -129,7 +128,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                             var offset = this.offsets.get(partition);
                             if (offset == null) { // new partition
                                 var startOffset = this.startOffsets.get(partition);
-                                if (startOffset != null) {
+                                if (startOffset != null && config.offset().right() != null) {
                                     logger.atTrace()
                                         .addKeyValue("listenerName", this.listenerConfig)
                                         .log("{} seeking offset to '{}' where reading started for partition: {}", listenerLogName, startOffset, partition);
@@ -151,10 +150,16 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                                         .log("{} succeeded seek offset to '{}' for partition: {}", listenerLogName, resetTo, partition);
                                 } else if (config.offset().left() != null) {
                                     var resetToDuration = Objects.requireNonNull(config.offset().left());
-                                    var resetTo = this.startTimestamps.computeIfAbsent(partition, _ -> Instant.now().minus(resetToDuration).toEpochMilli());
+                                    var resetTo = Instant.now().minus(resetToDuration).toEpochMilli();
                                     var endOffset = consumer.endOffsets(List.of(partition)).get(partition);
-                                    var resetToRecord = consumer.offsetsForTimes(Map.of(partition, resetTo)).get(partition);
-                                    var resetToOffset = resetToRecord == null ? endOffset : resetToRecord.offset();
+                                    final long resetToOffset;
+                                    if (startOffset != null && startOffset <= endOffset) {
+                                        resetToOffset = Math.max(startOffset, consumer.beginningOffsets(List.of(partition)).get(partition));
+                                    } else {
+                                        var resetToRecord = consumer.offsetsForTimes(Map.of(partition, resetTo)).get(partition);
+                                        resetToOffset = resetToRecord == null ? endOffset : resetToRecord.offset();
+                                    }
+                                    this.startOffsets.put(partition, resetToOffset);
                                     logger.atTrace()
                                         .addKeyValue("listenerName", this.listenerConfig)
                                         .log("{} seeking offset to '{}' to epochMillis '{}' for partition: {}", listenerLogName, resetToOffset, resetTo, partition);
@@ -231,7 +236,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                     backoffTimeout.set(config.backoffTimeout().toMillis());
                 } catch (WakeupException ignore) {
                 } catch (Exception e) {
-                    if (e instanceof OffsetOutOfRangeException outOfRange) {
+                    if (e instanceof OffsetOutOfRangeException outOfRange && config.offset().right() != null) {
                         this.startOffsets.keySet().removeAll(outOfRange.partitions());
                     }
                     if (observation != null) {

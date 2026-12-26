@@ -12,6 +12,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.IntegerDeserializer;
 import org.apache.kafka.common.serialization.IntegerSerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -208,6 +209,41 @@ class KafkaAssignConsumerContainerTest {
         } finally {
             container.release();
         }
+    }
+
+    @Test
+    void recordsOlderThanDurationOffsetAreReadAfterRestart() throws InterruptedException {
+        var testTopic = params.createTopic("old-topic", 1);
+        var config = config(params.bootstrapServers(), testTopic, Either.left(Duration.ofMinutes(5)), Duration.ofSeconds(30));
+        var handled = new LinkedBlockingQueue<String>();
+        var failed = new AtomicBoolean();
+        var handler = new RecordHandler<String, String>(false, () -> (consumer, observation, record) -> {
+            handled.add(record.value());
+            if (failed.compareAndSet(false, true)) {
+                sendHourOldRecord(testTopic, "v1");
+                throw new IllegalStateException("transient error");
+            }
+        });
+        var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), NoopKafkaConsumerTelemetry.INSTANCE, handler);
+        try {
+            container.init();
+            sendHourOldRecord(testTopic, "v0");
+            for (var expected : List.of("v0", "v0", "v1")) {
+                assertThat(handled.poll(20, TimeUnit.SECONDS)).isEqualTo(expected);
+            }
+        } finally {
+            container.release();
+        }
+    }
+
+    private void sendHourOldRecord(String topic, String value) {
+        params.withProducer(new StringSerializer(), producer -> {
+            try {
+                producer.send(new ProducerRecord<>(topic, 0, System.currentTimeMillis() - Duration.ofHours(1).toMillis(), "k", value)).get();
+            } catch (InterruptedException | ExecutionException e) {
+                throw new RuntimeException(e);
+            }
+        });
     }
 
     @Test
