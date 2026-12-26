@@ -4,12 +4,14 @@ import io.koraframework.s3.client.kora.S3Credentials;
 import io.koraframework.s3.client.kora.exception.S3ClientDeleteException;
 import io.koraframework.s3.client.kora.exception.S3ClientErrorException;
 import io.koraframework.s3.client.kora.exception.S3ClientResponseException;
+import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import io.koraframework.s3.client.kora.impl.xml.DeleteObjectsResult;
-import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.admin.MinioAdminClient;
 import io.minio.admin.Status;
+import okhttp3.Request;
+import okhttp3.RequestBody;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,11 +22,14 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
 import java.io.ByteArrayInputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 
@@ -55,9 +60,21 @@ class RustFsS3ClientTest extends AbstractS3ClientTest {
             .endpoint(endpoint)
             .credentials("rustfsadmin", "rustfsadmin")
             .build();
-        minioClient.makeBucket(MakeBucketArgs.builder()
-            .bucket("test")
-            .build());
+        // CreateBucket in us-east-1 must omit the location constraint.
+        var uri = URI.create(endpoint + "/test");
+        var payloadHash = S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX;
+        var signature = new S3RequestSigner("rustfsadmin", "rustfsadmin")
+            .processRequest("us-east-1", "s3", "PUT", uri, S3RequestSigner.EMPTY_QUERY, Map.of(), payloadHash);
+        var request = new Request.Builder()
+            .url(uri.toString())
+            .header("Authorization", signature.authorization())
+            .header("X-Amz-Date", signature.amzDate())
+            .header("X-Amz-Content-Sha256", payloadHash)
+            .put(RequestBody.create(new byte[0]))
+            .build();
+        try (var response = ok.newCall(request).execute()) {
+            assertThat(response.code()).as("RustFS create bucket: %s", response.body().string()).isEqualTo(200);
+        }
     }
 
     @AfterAll
