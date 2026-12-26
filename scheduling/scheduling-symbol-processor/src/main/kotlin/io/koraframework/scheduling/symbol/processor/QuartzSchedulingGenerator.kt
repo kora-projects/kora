@@ -28,7 +28,7 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
     private val koraQuartzJobClassName: ClassName = ClassName("io.koraframework.scheduling.quartz", "KoraQuartzJob")
     private val schedulingTelemetryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetry")
     private val schedulingTelemetryFactoryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig")
+    private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common.telemetry", "JobTelemetryConfig")
     private val triggerClassName: ClassName = ClassName("org.quartz", "Trigger")
     private val schedulerClassName: ClassName = ClassName("org.quartz", "Scheduler")
     private val triggerBuilderClassName: ClassName = ClassName("org.quartz", "TriggerBuilder")

@@ -24,7 +24,7 @@ public class QuartzSchedulingGenerator {
     private static final ClassName schedulingTelemetryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetry");
     private static final ClassName schedulingTelemetryFactoryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory");
     private static final ClassName schedulingJobConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig");
-    private static final ClassName jobTelemetryConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig");
+    private static final ClassName jobTelemetryConfigClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "JobTelemetryConfig");
     private static final ClassName triggerClassName = ClassName.get("org.quartz", "Trigger");
     private static final ClassName schedulerClassName = ClassName.get("org.quartz", "Scheduler");
     private static final ClassName triggerBuilderClassName = ClassName.get("org.quartz", "TriggerBuilder");

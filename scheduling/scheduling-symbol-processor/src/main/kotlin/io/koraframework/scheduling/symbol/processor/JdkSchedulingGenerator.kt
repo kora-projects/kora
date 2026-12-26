@@ -32,7 +32,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
     private val cronJobClassName = ClassName("io.koraframework.scheduling.jdk.job", "CronJob")
     private val jdkSchedulingExecutor = ClassName("io.koraframework.scheduling.jdk", "SchedulingJdkExecutor")
     private val schedulingTelemetryFactoryClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig")
+    private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common.telemetry", "JobTelemetryConfig")
 
     fun generate(type: KSClassDeclaration, function: KSFunctionDeclaration, builder: TypeSpec.Builder, trigger: SchedulingTrigger) {
         when (val annotationType = trigger.annotation.annotationType.resolve().toClassName()) {
