@@ -60,6 +60,9 @@ import java.time.Duration
 import java.util.concurrent.ExecutionException
 import java.util.regex.Pattern
 
+private const val MAX_CONSTRUCTOR_PARAMETERS = 254 // The JVM also counts the receiver.
+private const val DEPENDENCIES_PER_HOLDER = 250
+
 class ClientClassGenerator(private val resolver: Resolver) {
 
     private val PATH_PARAM_PATTERN: Pattern = Pattern.compile("\\{.+?}")
@@ -808,8 +811,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
             .addParameter(clientParameter.build())
             .addParameter("config", ClassName(packageName, configClassName))
             .addParameter(telemetryParameter.build())
+        val dependencyProperties = LinkedHashMap<String, ParameterSpec>()
         parameterConverters.forEach { (converterName, converterType) ->
-            tb.addProperty(PropertySpec.builder(converterName, converterType, KModifier.PRIVATE).initializer(converterName).build())
+            dependencyProperties[converterName] = ParameterSpec.builder(converterName, converterType).build()
             builder.addParameter(converterName, converterType)
         }
         builder.addStatement("this.rootUrl = config.url()")
@@ -828,6 +832,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             addedInterceptorsMap[classInterceptor] = name
             interceptorsCount++
         }
+        val mapperParameters = HashMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>()
         methods.forEach { methodData: MethodData ->
             val method = methodData.declaration
             val methodInterceptors = methodData.declaration.findRepeatableAnnotation(interceptWithClassName, interceptWithContainerClassName)
@@ -847,24 +852,23 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (tags != null) {
                     constructorParameter.addAnnotation(tags)
                 }
-                tb.addProperty(PropertySpec.builder(paramName, requestMapperType, KModifier.PRIVATE).initializer(paramName).build())
-                builder.addParameter(constructorParameter.build())
+                addMapperParameter(dependencyProperties, builder, mapperParameters, constructorParameter.build())
             }
             if (methodData.responseMapper?.mapper != null) {
                 val responseMapperName = method.simpleName.asString() + "ResponseMapper"
                 val responseMapperTypeName = methodData.responseMapper.mapper!!.toTypeName()
-                addResponseMapper(responseMapperName, methodData.responseMapper.mapper, responseMapperTypeName, methodData, tb, builder)
+                addResponseMapper(responseMapperName, methodData.responseMapper.mapper, responseMapperTypeName, methodData, tb, builder, mapperParameters, dependencyProperties)
             } else if (methodData.codeMappers.isEmpty()) {
                 if (methodData.returnType.declaration.qualifiedName?.asString() != "kotlin.Unit") {
                     val responseMapperName = method.simpleName.asString() + "ResponseMapper"
                     val responseMapperTypeName = methodData.responseMapperType()
-                    addResponseMapper(responseMapperName, methodData.responseMapper?.mapper, responseMapperTypeName, methodData, tb, builder)
+                    addResponseMapper(responseMapperName, methodData.responseMapper?.mapper, responseMapperTypeName, methodData, tb, builder, mapperParameters, dependencyProperties)
                 }
             } else {
                 for (codeMapper in methodData.codeMappers) {
                     val responseMapperName = method.simpleName.asString() + (if (codeMapper.code > 0) codeMapper.code else "Default").toString() + "ResponseMapper"
                     val responseMapperType = codeMapper.responseMapperType(method.returnType!!.resolve())
-                    addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder)
+                    addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder, mapperParameters, dependencyProperties)
                 }
             }
             val name = method.simpleName.asString()
@@ -910,7 +914,38 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 builder.addCode("\n")
             }
         }
-        return builder.build()
+        val constructor = builder.build()
+        val holderNames = HashMap<String, String>()
+        val groupedConstructor = if (constructor.parameters.size > MAX_CONSTRUCTOR_PARAMETERS) {
+            val grouped = FunSpec.constructorBuilder().addParameters(constructor.parameters.take(3))
+            val propertyParameters = dependencyProperties.values.mapTo(HashSet()) { it.name }
+            constructor.parameters.drop(3).chunked(DEPENDENCIES_PER_HOLDER).forEachIndexed { index, parameters ->
+                val holderName = "$DEPENDENCIES_HOLDER_PREFIX$index"
+                val holderParameter = "dependencies$index"
+                val holder = TypeSpec.classBuilder(holderName)
+                    .primaryConstructor(FunSpec.constructorBuilder().addParameters(parameters).build())
+                for (parameter in parameters) {
+                    holderNames[parameter.name] = holderParameter
+                    holder.addProperty(PropertySpec.builder(parameter.name, parameter.type, KModifier.INTERNAL)
+                        .initializer("%N", parameter)
+                        .build())
+                    if (parameter.name !in propertyParameters) {
+                        grouped.addStatement("val %N = %N.%N", parameter, holderParameter, parameter)
+                    }
+                }
+                tb.addType(holder.build())
+                grouped.addParameter(holderParameter, ClassName(packageName, declaration.clientName(), holderName))
+            }
+            grouped.addCode(constructor.body).build()
+        } else {
+            constructor
+        }
+        for ((name, parameter) in dependencyProperties) {
+            val holder = holderNames[parameter.name]
+            val initializer = if (holder == null) CodeBlock.of("%N", parameter) else CodeBlock.of("%N.%N", holder, parameter)
+            tb.addProperty(PropertySpec.builder(name, parameter.type, KModifier.PRIVATE).initializer(initializer).build())
+        }
+        return groupedConstructor
     }
 
     private fun addResponseMapper(
@@ -919,7 +954,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
         mapperTypeName: TypeName,
         methodData: MethodData,
         tb: TypeSpec.Builder,
-        builder: FunSpec.Builder
+        builder: FunSpec.Builder,
+        mapperParameters: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>,
+        dependencyProperties: MutableMap<String, ParameterSpec>
     ) {
         val declaration = mapperType?.declaration
         if (declaration is KSClassDeclaration && !declaration.isOpen() && declaration.getConstructors().count() == 1 && declaration.getConstructors().first().parameters.isEmpty()) {
@@ -931,8 +968,20 @@ class ClientClassGenerator(private val resolver: Resolver) {
         if (responseMapperTags != null) {
             mapperParameter.addAnnotation(responseMapperTags)
         }
-        tb.addProperty(PropertySpec.builder(mapperName, mapperTypeName, KModifier.PRIVATE).initializer("%L", mapperName).build())
-        builder.addParameter(mapperParameter.build())
+        addMapperParameter(dependencyProperties, builder, mapperParameters, mapperParameter.build())
+    }
+
+    private fun addMapperParameter(
+        dependencyProperties: MutableMap<String, ParameterSpec>,
+        constructor: FunSpec.Builder,
+        parameters: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>,
+        mapper: ParameterSpec
+    ) {
+        val existing = parameters.putIfAbsent(mapper.type to mapper.annotations, mapper)
+        if (existing == null) {
+            constructor.addParameter(mapper)
+        }
+        dependencyProperties[mapper.name] = existing ?: mapper
     }
 
     private fun parseMethods(declaration: KSClassDeclaration): List<MethodData> {

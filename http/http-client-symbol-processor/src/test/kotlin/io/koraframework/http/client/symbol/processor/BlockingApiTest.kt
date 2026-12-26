@@ -29,6 +29,24 @@ import kotlin.reflect.full.primaryConstructor
 class BlockingApiTest : AbstractHttpClientTest() {
 
     @Test
+    fun sharedResponseMapperAcrossOperations() {
+        val mapper = HttpClientResponseMapper<String> { "mapped" }
+        val client = compile(listOf(mapper), """
+            @HttpClient
+            interface TestClient {
+                @HttpRoute(method = "GET", path = "/first")
+                fun first(): String
+
+                @HttpRoute(method = "GET", path = "/second")
+                fun second(): String
+            }
+        """.trimIndent())
+
+        Assertions.assertThat(client.invoke<String>("first")).isEqualTo("mapped")
+        Assertions.assertThat(client.invoke<String>("second")).isEqualTo("mapped")
+    }
+
+    @Test
     fun testSuspendMethodIsRejected() {
         val result = compile0(
             listOf(HttpClientSymbolProcessorProvider()),
@@ -179,9 +197,8 @@ class BlockingApiTest : AbstractHttpClientTest() {
     @Test
     fun testBlockingEitherJsonTagsCompile() {
         val mapper1 = Mockito.mock(HttpClientResponseMapper::class.java)
-        val mapper2 = Mockito.mock(HttpClientResponseMapper::class.java)
         compile(
-            listOf(mapper1, mapper2), """
+            listOf(mapper1), """
             import io.koraframework.common.Either
             import io.koraframework.json.common.annotation.Json
 
@@ -201,9 +218,8 @@ class BlockingApiTest : AbstractHttpClientTest() {
     @Test
     fun testBlockingHttpResponseEntityEitherJsonTagsCompile() {
         val mapper1 = Mockito.mock(HttpClientResponseMapper::class.java)
-        val mapper2 = Mockito.mock(HttpClientResponseMapper::class.java)
         compile(
-            listOf(mapper1, mapper2), """
+            listOf(mapper1), """
             import io.koraframework.common.Either
             import io.koraframework.http.common.HttpResponseEntity
             import io.koraframework.json.common.annotation.Json
@@ -477,7 +493,7 @@ class BlockingApiTest : AbstractHttpClientTest() {
     @Test
     fun testCodeMapperNoType() {
         compile(
-            listOf(newGenerated("TestMapper"), newGenerated("TestMapper")), """
+            listOf(newGenerated("TestMapper")), """
             @HttpClient
             interface TestClient {
               @ResponseCodeMapper(code = 200)

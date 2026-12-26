@@ -549,6 +549,23 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
     }
 
     @Test
+    fun sharedRequestMapperWithinRoute() {
+        val module = compile("""
+            @HttpController
+            class Controller {
+                @HttpRoute(method = GET, path = "/request")
+                fun request(first: String, second: String) {
+                    check(first == "mapped" && second == "mapped")
+                }
+            }
+        """.trimIndent())
+        compileResult.assertSuccess()
+
+        val handler = module.getHandler("get_request", HttpServerRequestMapper<String> { "mapped" })
+        assertThat(handler, "GET", "/request").hasStatus(200)
+    }
+
+    @Test
     fun testMappedRequestWithMappingSuspend() {
         val m = compile(
             """
