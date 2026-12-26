@@ -1,5 +1,6 @@
 package io.koraframework.http.client.symbol.processor
 
+import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isOpen
 import com.google.devtools.ksp.processing.Resolver
@@ -51,6 +52,7 @@ import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
+import java.io.Closeable
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -58,9 +60,13 @@ import java.time.Duration
 import java.util.concurrent.ExecutionException
 import java.util.regex.Pattern
 
+private const val MAX_CONSTRUCTOR_PARAMETERS = 254 // The JVM also counts the receiver.
+private const val DEPENDENCIES_PER_HOLDER = 250
+
 class ClientClassGenerator(private val resolver: Resolver) {
 
     private val PATH_PARAM_PATTERN: Pattern = Pattern.compile("\\{.+?}")
+    private val closeable = resolver.getClassDeclarationByName(Closeable::class.qualifiedName!!)!!.asStarProjectedType()
 
     fun generate(declaration: KSClassDeclaration): TypeSpec {
         val typeName = declaration.clientName()
@@ -131,7 +137,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     is Parameter.PathParameter -> {
                         val parameterType = parameter.parameter.type.resolve()
                         if (requiresConverter(parameterType)) {
-                            result[getConverterName(method, parameter.parameter)] = getConverterTypeName(parameterType)
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
@@ -145,33 +151,33 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         }
 
                         if (requiresConverter(parameterType)) {
-                            result[getConverterName(method, parameter.parameter)] = getConverterTypeName(parameterType)
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
                     is Parameter.HeaderParameter -> {
-                        var parameterType = parameter.parameter.type.resolve()
+                        var parameterType = parameter.parameter.type.resolveUnaliased()
                         if (parameterType.isCollection()) {
-                            parameterType = parameterType.arguments[0].type?.resolve() ?: continue
+                            parameterType = parameterType.arguments[0].type?.resolveUnaliased() ?: continue
                         } else if (parameterType.isMap()) {
-                            parameterType = parameterType.arguments[1].type?.resolve() ?: continue
+                            parameterType = parameterType.arguments[1].type?.resolveUnaliased() ?: continue
                         }
 
-                        if (requiresConverter(parameterType) && httpHeaders != parameterType.declaration.let { it as KSClassDeclaration }.toClassName()) {
-                            result[getConverterName(method, parameter.parameter)] = getConverterTypeName(parameterType)
+                        if (requiresConverter(parameterType) && !parameterType.isClass(httpHeaders)) {
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
                     is Parameter.CookieParameter -> {
-                        var parameterType = parameter.parameter.type.resolve()
+                        var parameterType = parameter.parameter.type.resolveUnaliased()
                         if (parameterType.isCollection()) {
-                            parameterType = parameterType.arguments[0].type?.resolve() ?: continue
+                            parameterType = parameterType.arguments[0].type?.resolveUnaliased() ?: continue
                         } else if (parameterType.isMap()) {
-                            parameterType = parameterType.arguments[1].type?.resolve() ?: continue
+                            parameterType = parameterType.arguments[1].type?.resolveUnaliased() ?: continue
                         }
 
-                        if (requiresConverter(parameterType) && httpCookie != parameterType.declaration.let { it as KSClassDeclaration }.toClassName()) {
-                            result[getConverterName(method, parameter.parameter)] = getConverterTypeName(parameterType)
+                        if (requiresConverter(parameterType) && !parameterType.isClass(httpCookie)) {
+                            result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
                 }
@@ -194,6 +200,14 @@ class ClientClassGenerator(private val resolver: Resolver) {
             notNullType != resolver.builtIns.booleanType
     }
 
+    // typealiases are expanded so that alias-typed parameters are handled like their underlying types
+    private fun KSTypeReference.resolveUnaliased(): KSType {
+        val underlying = resolveToUnderlying()
+        return if (resolve().isMarkedNullable) underlying.makeNullable() else underlying
+    }
+
+    private fun KSType.isClass(className: ClassName) = declaration.qualifiedName?.asString() == className.canonicalName
+
     private fun toStringCall(type: KSType): String {
         return if (type.makeNotNullable() == resolver.builtIns.stringType) "" else ".toString()"
     }
@@ -207,7 +221,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
     }
 
     private fun getConverterName(methodData: MethodData, parameter: KSValueParameter): String {
-        return methodData.declaration.simpleName.asString() + parameter.name!!.asString().replaceFirstChar { it.uppercaseChar() } + "Converter"
+        val parameterIndex = methodData.declaration.parameters.indexOfFirst { it.name?.asString() == parameter.name?.asString() }
+        return methodData.declaration.simpleName.asString() + "_" + parameterIndex + "Converter"
     }
 
     private fun getConverterTypeName(type: KSType): ParameterizedTypeName {
@@ -248,7 +263,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
                             b.add(
-                                "  .plus(%T.encode(%L.convert(%N), %T.UTF_8, true))\n",
+                                "  .plus(%T.encode(this.%L.convert(%N), %T.UTF_8, true))\n",
                                 httpClientEncoderUtils,
                                 converterName,
                                 routePart.parameter.parameter.name?.asString(),
@@ -337,7 +352,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             if (!requiresConverter(resolvedArg)) {
                                 b.addStatement("_query.add(_k, _vv%L)", toStringCall(resolvedArg))
                             } else {
-                                b.addStatement("_query.add(_k, %L.convert(_vv))", getConverterName(methodData, it.parameter))
+                                b.addStatement("_query.add(_k, this.%L.convert(_vv))", getConverterName(methodData, it.parameter))
                             }
 
                             if (resolvedArg.isMarkedNullable) {
@@ -345,7 +360,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             }
                             b.endControlFlow()
                         } else {
-                            b.addStatement("_query.add(_k, %L.convert(_v))", getConverterName(methodData, it.parameter))
+                            b.addStatement("_query.add(_k, this.%L.convert(_v))", getConverterName(methodData, it.parameter))
                         }
 
                         if (argType.isMarkedNullable) {
@@ -368,7 +383,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             if (argType != null) {
                                 parameterType = argType
                                 if (argType.isMarkedNullable) {
-                                    b.add("if (%L != null) ", literalName)
+                                    b.add("if (%L == null) _query.unsafeAdd(%S) else ", literalName, URLEncoder.encode(it.queryParameterName, StandardCharsets.UTF_8))
                                 }
                             }
                         }
@@ -384,7 +399,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                             )
                         } else {
                             b.add(
-                                "_query.unsafeAdd(%S, %T.encode(%L.convert(%L), %T.UTF_8))\n",
+                                "_query.unsafeAdd(%S, %T.encode(this.%L.convert(%L), %T.UTF_8))\n",
                                 URLEncoder.encode(it.queryParameterName, StandardCharsets.UTF_8),
                                 URLEncoder::class.asClassName(),
                                 getConverterName(methodData, it.parameter),
@@ -411,7 +426,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         }
         b.add("\n\n")
         methodData.parameters.filterIsInstance<Parameter.HeaderParameter>().forEach {
-            var parameterType = it.parameter.type.resolve()
+            var parameterType = it.parameter.type.resolveUnaliased()
             var literalName = it.parameter.name!!.asString()
             val iterable = parameterType.isCollection()
             val nullable = parameterType.isMarkedNullable
@@ -419,20 +434,20 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.beginControlFlow("if (%N != null)", it.parameter.name?.asString().toString())
             }
 
-            if (httpHeaders == parameterType.declaration.let { it as KSClassDeclaration }.toClassName()) {
+            if (parameterType.isClass(httpHeaders)) {
                 b.beginControlFlow("%L.forEach { _e -> ", literalName)
                 b.addStatement("_headers.add(_e.key, _e.value)", getConverterName(methodData, it.parameter))
                 b.endControlFlow()
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolve()
-                if (keyType!!.declaration.let { it as KSClassDeclaration }.toClassName() != String::class.asClassName()) {
+                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
+                if (!keyType!!.isClass(String::class.asClassName())) {
                     throw ProcessingErrorException(mapKeyError("@Header", keyType.toString()), method)
                 }
 
                 b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
                     .beginControlFlow("if(!_k.isNullOrBlank())")
 
-                val argType = parameterType.arguments[1].type?.resolve()!!
+                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
                 if (argType.isMarkedNullable) {
                     b.beginControlFlow("if(_v != null)")
                 }
@@ -440,7 +455,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(argType)) {
                     b.addStatement("_headers.add(_k, _v%L)", toStringCall(argType))
                 } else {
-                    b.addStatement("_headers.add(_k, %L.convert(_v))", getConverterName(methodData, it.parameter))
+                    b.addStatement("_headers.add(_k, this.%L.convert(_v))", getConverterName(methodData, it.parameter))
                 }
 
                 if (argType.isMarkedNullable) {
@@ -449,7 +464,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.endControlFlow().endControlFlow()
             } else {
                 if (iterable) {
-                    val argType = parameterType.arguments[0].type?.resolve()
+                    val argType = parameterType.arguments[0].type?.resolveUnaliased()
                     val iteratorName = literalName + "_iterator"
                     val paramName = "_" + literalName + "_element"
                     b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
@@ -468,7 +483,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(parameterType)) {
                     b.addStatement("_headers.add(%S, %N%L)", it.headerName, literalName, toStringCall(parameterType))
                 } else {
-                    b.addStatement("_headers.add(%S, %N.convert(%N))", it.headerName, getConverterName(methodData, it.parameter), literalName)
+                    b.addStatement("_headers.add(%S, this.%N.convert(%N))", it.headerName, getConverterName(methodData, it.parameter), literalName)
                 }
 
                 if (iterable) {
@@ -481,7 +496,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             }
         }
         methodData.parameters.filterIsInstance<Parameter.CookieParameter>().forEach {
-            var parameterType = it.parameter.type.resolve()
+            var parameterType = it.parameter.type.resolveUnaliased()
             var literalName = it.parameter.name!!.asString()
             val iterable = parameterType.isCollection()
             val nullable = parameterType.isMarkedNullable
@@ -489,18 +504,18 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.beginControlFlow("if (%N != null)", it.parameter.name?.asString().toString())
             }
 
-            if (httpCookie == (parameterType.declaration as KSClassDeclaration).toClassName()) {
+            if (parameterType.isClass(httpCookie)) {
                 b.addStatement("_headers.add(\"Cookie\", %L.toValue())", literalName)
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolve()
-                if (keyType!!.declaration.let { it as KSClassDeclaration }.toClassName() != String::class.asClassName()) {
+                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
+                if (!keyType!!.isClass(String::class.asClassName())) {
                     throw ProcessingErrorException(mapKeyError("@Cookie", keyType.toString()), method)
                 }
 
                 b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
                     .beginControlFlow("if(!_k.isNullOrBlank())")
 
-                val argType = parameterType.arguments[1].type?.resolve()!!
+                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
                 if (argType.isMarkedNullable) {
                     b.beginControlFlow("if(_v != null)")
                 }
@@ -508,7 +523,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(argType)) {
                     b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + _v%L)", toStringCall(argType))
                 } else {
-                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + %L.convert(_v))", getConverterName(methodData, it.parameter))
+                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + this.%L.convert(_v))", getConverterName(methodData, it.parameter))
                 }
 
                 if (argType.isMarkedNullable) {
@@ -517,7 +532,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.endControlFlow().endControlFlow()
             } else {
                 if (iterable) {
-                    val argType = parameterType.arguments[0].type?.resolve()
+                    val argType = parameterType.arguments[0].type?.resolveUnaliased()
                     val iteratorName = literalName + "_iterator"
                     val paramName = "_" + literalName + "_element"
                     b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
@@ -536,7 +551,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (!requiresConverter(parameterType)) {
                     b.addStatement("_headers.add(\"Cookie\", \"%L=\" + %N%L)", it.name, literalName, toStringCall(parameterType))
                 } else {
-                    b.addStatement("_headers.add(\"Cookie\", \"%L=\" + %N.convert(%N))", it.name, getConverterName(methodData, it.parameter), literalName)
+                    b.addStatement("_headers.add(\"Cookie\", \"%L=\" + this.%N.convert(%N))", it.name, getConverterName(methodData, it.parameter), literalName)
                 }
 
                 if (iterable) {
@@ -564,12 +579,23 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
+        val resolvedReturnType = method.returnType!!.resolveToUnderlying()
+        val streaming = resolvedReturnType.isStreamingResponse()
+        val returnStatement = if (streaming) "return@run " else "return "
         b.add("try {").indent().add("\n")
-        b.add("_client.execute(_request).%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
-        val isNullableResult = method.returnType?.resolveToUnderlying()?.isMarkedNullable == true
+        if (streaming) {
+            b.addStatement("val _response = _client.execute(_request)")
+            b.addStatement("val _result: %T", methodData.returnType.toTypeName())
+            b.addStatement("val _hasBody: Boolean")
+            b.beginControlFlow("try")
+            b.add("_result = %M {", MemberName("kotlin", "run")).indent().add("\n")
+        } else {
+            b.add("_client.execute(_request).%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
+        }
+        val isNullableResult = resolvedReturnType.isMarkedNullable
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-            b.add("return ")
+            b.add(returnStatement)
             b.decodeTry("%N.apply(_response)%L", responseMapperName, if (isNullableResult) "" else notNullAssertion(methodData.responseMapper.mapper))
         } else if (methodData.codeMappers.isEmpty()) {
             b.addStatement("val _code = _response.code()")
@@ -581,7 +607,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.add("return\n")
             } else {
                 val responseMapperName = method.simpleName.asString() + "ResponseMapper"
-                b.add("return ")
+                b.add(returnStatement)
                 b.decodeTry(if (isNullableResult) "%N.apply(_response)" else "%N.apply(_response)!!", responseMapperName)
             }
             if (!mapWithoutStatusCheck) {
@@ -591,7 +617,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             }
         } else {
             b.add("val _code = _response.code()\n")
-            b.controlFlow("return when (_code)") {
+            b.controlFlow(returnStatement + "when (_code)") {
                 var defaultMapper: ResponseCodeMapperData? = null
                 methodData.codeMappers.forEach { codeMapper ->
                     if (codeMapper.code == -1) {
@@ -623,7 +649,33 @@ class ClientClassGenerator(private val resolver: Resolver) {
         }
 
         b.unindent()
-        b.add("\n}")// use
+        b.add("\n}")
+        if (streaming) {
+            b.add("\n")
+            b.addStatement("var _value: Any? = _result")
+            b.beginControlFlow("while (true)")
+            b.beginControlFlow("_value = when (_value)")
+            b.addStatement("is %T<*, *> -> _value.left()", ClassName("io.koraframework.common", "Either"))
+            b.addStatement("is %T<*> -> _value.body()", ClassName("io.koraframework.http.common", "HttpResponseEntity"))
+            b.addStatement("else -> break")
+            b.endControlFlow()
+            b.endControlFlow()
+            b.addStatement("_hasBody = _value != null")
+            b.nextControlFlow("catch (_failure: Throwable)")
+            b.beginControlFlow("try")
+            b.addStatement("_response.close()")
+            b.nextControlFlow("catch (_closeFailure: Throwable)")
+            b.beginControlFlow("if (_failure !== _closeFailure)")
+            b.addStatement("_failure.addSuppressed(_closeFailure)")
+            b.endControlFlow()
+            b.endControlFlow()
+            b.addStatement("throw _failure")
+            b.endControlFlow()
+            b.beginControlFlow("if (!_hasBody)")
+            b.addStatement("_response.close()")
+            b.endControlFlow()
+            b.addStatement("return _result")
+        }
         b.unindent()
         b.add("\n} catch (_e: %T) {\n", ExecutionException::class.asClassName())
         b.add("  _e.cause?.let {\n")
@@ -638,6 +690,13 @@ class ClientClassGenerator(private val resolver: Resolver) {
         b.add("}\n")
         return m.addCode(b.build()).build()
     }
+
+    private fun KSType.isStreamingResponse(): Boolean =
+        when (declaration.qualifiedName?.asString()) {
+            "io.koraframework.http.common.HttpResponseEntity", "io.koraframework.common.Either" ->
+                arguments.firstOrNull()?.type?.resolveToUnderlying()?.isStreamingResponse() == true
+            else -> closeable.isAssignableFrom(makeNotNullable())
+        }
 
     private fun CodeBlock.Builder.decodeTry(applyStatement: String, vararg args: Any) {
         controlFlow("try") {
@@ -752,8 +811,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
             .addParameter(clientParameter.build())
             .addParameter("config", ClassName(packageName, configClassName))
             .addParameter(telemetryParameter.build())
+        val dependencyProperties = LinkedHashMap<String, ParameterSpec>()
         parameterConverters.forEach { (converterName, converterType) ->
-            tb.addProperty(PropertySpec.builder(converterName, converterType, KModifier.PRIVATE).initializer(converterName).build())
+            dependencyProperties[converterName] = ParameterSpec.builder(converterName, converterType).build()
             builder.addParameter(converterName, converterType)
         }
         builder.addStatement("this.rootUrl = config.url()")
@@ -772,6 +832,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             addedInterceptorsMap[classInterceptor] = name
             interceptorsCount++
         }
+        val mapperParameters = HashMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>()
         methods.forEach { methodData: MethodData ->
             val method = methodData.declaration
             val methodInterceptors = methodData.declaration.findRepeatableAnnotation(interceptWithClassName, interceptWithContainerClassName)
@@ -791,43 +852,43 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (tags != null) {
                     constructorParameter.addAnnotation(tags)
                 }
-                tb.addProperty(PropertySpec.builder(paramName, requestMapperType, KModifier.PRIVATE).initializer(paramName).build())
-                builder.addParameter(constructorParameter.build())
+                addMapperParameter(dependencyProperties, builder, mapperParameters, constructorParameter.build())
             }
             if (methodData.responseMapper?.mapper != null) {
                 val responseMapperName = method.simpleName.asString() + "ResponseMapper"
                 val responseMapperTypeName = methodData.responseMapper.mapper!!.toTypeName()
-                addResponseMapper(responseMapperName, methodData.responseMapper.mapper, responseMapperTypeName, methodData, tb, builder)
+                addResponseMapper(responseMapperName, methodData.responseMapper.mapper, responseMapperTypeName, methodData, tb, builder, mapperParameters, dependencyProperties)
             } else if (methodData.codeMappers.isEmpty()) {
                 if (methodData.returnType.declaration.qualifiedName?.asString() != "kotlin.Unit") {
                     val responseMapperName = method.simpleName.asString() + "ResponseMapper"
                     val responseMapperTypeName = methodData.responseMapperType()
-                    addResponseMapper(responseMapperName, methodData.responseMapper?.mapper, responseMapperTypeName, methodData, tb, builder)
+                    addResponseMapper(responseMapperName, methodData.responseMapper?.mapper, responseMapperTypeName, methodData, tb, builder, mapperParameters, dependencyProperties)
                 }
             } else {
                 for (codeMapper in methodData.codeMappers) {
                     val responseMapperName = method.simpleName.asString() + (if (codeMapper.code > 0) codeMapper.code else "Default").toString() + "ResponseMapper"
                     val responseMapperType = codeMapper.responseMapperType(method.returnType!!.resolve())
-                    addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder)
+                    addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder, mapperParameters, dependencyProperties)
                 }
             }
             val name = method.simpleName.asString()
+            val operationConfigName = name + "OperationConfig"
             builder.addCode(
                 "val %L = config.apply(httpClient, %S, %T::class.java, %S, config.%L(), telemetryFactory, %S)\n",
-                name,
+                operationConfigName,
                 configPath,
                 declaration.toClassName(),
                 name,
                 name,
                 method.findAnnotation(httpRoute)!!.findValueNoDefault<String>("path")!!
             )
-            builder.addStatement("this.%LUriTemplate = %L.url()", name, name)
+            builder.addStatement("this.%LUriTemplate = %L.url()", name, operationConfigName)
             val hasUriParameters = methodData.parameters.any { it is Parameter.QueryParameter || it is Parameter.PathParameter }
             if (!hasUriParameters) {
-                builder.addCode("this.%LUri = %T.create(%L.url());\n", name, URI::class.asClassName(), name)
+                builder.addCode("this.%LUri = %T.create(%L.url());\n", name, URI::class.asClassName(), operationConfigName)
             }
-            builder.addCode("this.%LRequestTimeout = %L.requestTimeout\n", name, name)
-            builder.addCode("this.%LClient = %L.client\n", name, name)
+            builder.addCode("this.%LRequestTimeout = %L.requestTimeout\n", name, operationConfigName)
+            builder.addCode("this.%LClient = %L.client\n", name, operationConfigName)
             if (methodInterceptors.isNotEmpty() || classInterceptors.isNotEmpty()) {
                 builder.addCode("\n")
                 for (methodInterceptor in methodInterceptors) {
@@ -853,7 +914,38 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 builder.addCode("\n")
             }
         }
-        return builder.build()
+        val constructor = builder.build()
+        val holderNames = HashMap<String, String>()
+        val groupedConstructor = if (constructor.parameters.size > MAX_CONSTRUCTOR_PARAMETERS) {
+            val grouped = FunSpec.constructorBuilder().addParameters(constructor.parameters.take(3))
+            val propertyParameters = dependencyProperties.values.mapTo(HashSet()) { it.name }
+            constructor.parameters.drop(3).chunked(DEPENDENCIES_PER_HOLDER).forEachIndexed { index, parameters ->
+                val holderName = "$DEPENDENCIES_HOLDER_PREFIX$index"
+                val holderParameter = "dependencies$index"
+                val holder = TypeSpec.classBuilder(holderName)
+                    .primaryConstructor(FunSpec.constructorBuilder().addParameters(parameters).build())
+                for (parameter in parameters) {
+                    holderNames[parameter.name] = holderParameter
+                    holder.addProperty(PropertySpec.builder(parameter.name, parameter.type, KModifier.INTERNAL)
+                        .initializer("%N", parameter)
+                        .build())
+                    if (parameter.name !in propertyParameters) {
+                        grouped.addStatement("val %N = %N.%N", parameter, holderParameter, parameter)
+                    }
+                }
+                tb.addType(holder.build())
+                grouped.addParameter(holderParameter, ClassName(packageName, declaration.clientName(), holderName))
+            }
+            grouped.addCode(constructor.body).build()
+        } else {
+            constructor
+        }
+        for ((name, parameter) in dependencyProperties) {
+            val holder = holderNames[parameter.name]
+            val initializer = if (holder == null) CodeBlock.of("%N", parameter) else CodeBlock.of("%N.%N", holder, parameter)
+            tb.addProperty(PropertySpec.builder(name, parameter.type, KModifier.PRIVATE).initializer(initializer).build())
+        }
+        return groupedConstructor
     }
 
     private fun addResponseMapper(
@@ -862,7 +954,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
         mapperTypeName: TypeName,
         methodData: MethodData,
         tb: TypeSpec.Builder,
-        builder: FunSpec.Builder
+        builder: FunSpec.Builder,
+        mapperParameters: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>,
+        dependencyProperties: MutableMap<String, ParameterSpec>
     ) {
         val declaration = mapperType?.declaration
         if (declaration is KSClassDeclaration && !declaration.isOpen() && declaration.getConstructors().count() == 1 && declaration.getConstructors().first().parameters.isEmpty()) {
@@ -874,14 +968,58 @@ class ClientClassGenerator(private val resolver: Resolver) {
         if (responseMapperTags != null) {
             mapperParameter.addAnnotation(responseMapperTags)
         }
-        tb.addProperty(PropertySpec.builder(mapperName, mapperTypeName, KModifier.PRIVATE).initializer("%L", mapperName).build())
-        builder.addParameter(mapperParameter.build())
+        addMapperParameter(dependencyProperties, builder, mapperParameters, mapperParameter.build())
+    }
+
+    private fun addMapperParameter(
+        dependencyProperties: MutableMap<String, ParameterSpec>,
+        constructor: FunSpec.Builder,
+        parameters: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>,
+        mapper: ParameterSpec
+    ) {
+        val existing = parameters.putIfAbsent(mapper.type to mapper.annotations, mapper)
+        if (existing == null) {
+            constructor.addParameter(mapper)
+        }
+        dependencyProperties[mapper.name] = existing ?: mapper
     }
 
     private fun parseMethods(declaration: KSClassDeclaration): List<MethodData> {
         val result = ArrayList<MethodData>()
+        val methodNames = HashSet<String>()
         declaration.getAllFunctions().forEach { function ->
             if (function.isAbstract) {
+                val methodName = function.simpleName.asString()
+                if (methodName in RESERVED_METHOD_NAMES) {
+                    throw ProcessingErrorException(
+                        """
+                        HTTP client method name is reserved:
+                          ${declaration.simpleName.asString()}.$methodName
+
+                        Problem:
+                          Per-method config is generated as an accessor named after the method, and '$methodName' is already a client-level config property.
+
+                        Fix:
+                          Rename the method; the route path does not depend on the method name.
+                        """.trimIndent(),
+                        function
+                    )
+                }
+                if (!methodNames.add(methodName)) {
+                    throw ProcessingErrorException(
+                        """
+                        HTTP client methods can't be overloaded:
+                          ${declaration.simpleName.asString()}.$methodName
+
+                        Problem:
+                          Method '$methodName' is declared more than once, but generated fields and per-method config are keyed by the method name.
+
+                        Fix:
+                          Give each HTTP client method a unique name.
+                        """.trimIndent(),
+                        function
+                    )
+                }
                 val parameters = mutableListOf<Parameter>()
                 for (i in function.parameters.indices) {
                     val parameter = Parameter.parseParameter(function, i)
@@ -922,6 +1060,11 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
             ResponseCodeMapperData(code, type, mapperType, isAssignable)
         }
+    }
+
+    companion object {
+        // accessors that the generated config interface inherits from DeclarativeHttpClientConfig
+        private val RESERVED_METHOD_NAMES = setOf("url", "telemetry", "requestTimeout")
     }
 
     data class MethodData(

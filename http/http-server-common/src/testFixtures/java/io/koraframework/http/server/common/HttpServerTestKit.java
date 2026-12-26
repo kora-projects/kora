@@ -1198,6 +1198,26 @@ public abstract class HttpServerTestKit {
     }
 
     @Test
+    void testTooManyCookiesIsBadRequest() throws IOException {
+        var handler = handler(GET, "/", request -> HttpServerResponse.of(200, HttpBody.plaintext(String.valueOf(request.cookies().size()))));
+        this.startServer(handler);
+
+        var cookies = new StringBuilder();
+        for (int i = 0; i < 201; i++) {
+            cookies.append("c").append(i).append("=v; ");
+        }
+        var request = request("/")
+            .header("Cookie", cookies.toString())
+            .get()
+            .build();
+
+        try (var response = client.newCall(request).execute()) {
+            assertThat(response.code()).isEqualTo(400);
+        }
+        verifyResponse("GET", "/", 400, any(HttpServerResponseException.class));
+    }
+
+    @Test
     void testErrorWithEmptyMessage() throws IOException {
         var handler = handler(GET, "/", (_) -> {
             throw new RuntimeException();
@@ -1416,6 +1436,28 @@ public abstract class HttpServerTestKit {
             assertThat(response.body().string()).isEqualTo("error");
         }
         verifyResponse("GET", "/", 500, null);
+    }
+
+    @Test
+    void testInterceptorRequestToBuilderKeepsBody() throws IOException {
+        var handler = handler(POST, "/", request -> {
+            try (var is = request.body().asInputStream()) {
+                var body = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                return HttpServerResponse.of(200, HttpBody.plaintext(request.headers().getFirst("x-tenant") + "|" + body));
+            }
+        });
+        HttpServerInterceptor interceptor = (request, chain) -> chain.process(request.toBuilder().header("x-tenant", "t1").build());
+
+        this.startServer(List.of(interceptor), handler);
+
+        var request = request("/")
+            .post(RequestBody.create("{\"a\":1}".getBytes(StandardCharsets.UTF_8)))
+            .build();
+
+        try (var response = client.newCall(request).execute()) {
+            assertThat(response.code()).isEqualTo(200);
+            assertThat(response.body().string()).isEqualTo("t1|{\"a\":1}");
+        }
     }
 
     private <T> Supplier<T> any(Class<T> t) {
