@@ -7,11 +7,14 @@ import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.common.cookie.Cookie;
 import io.koraframework.http.common.cookie.Cookies;
+import io.koraframework.http.common.form.FormMultipart.FormPart.MultipartFile;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.request.HttpServerRequest;
+import io.koraframework.http.server.common.response.HttpServerResponseException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -24,6 +27,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MultipartReaderUtilsTest {
     @RepeatedTest(100)
@@ -194,6 +198,170 @@ class MultipartReaderUtilsTest {
                     }
                 }).hasSize(12 * 1024 * 1024);
             }, Index.atIndex(1));
+    }
+
+    @Test
+    void longPartHeaderIsParsedInLinearTime() throws IOException {
+        var baos = new ByteArrayOutputStream();
+        baos.write("--b\r\nContent-Disposition: form-data; name=\"a\"; x=\"".getBytes(StandardCharsets.US_ASCII));
+        var padding = new byte[16 * 1024 * 1024];
+        Arrays.fill(padding, (byte) 'x');
+        baos.write(padding);
+        baos.write("\"\r\n\r\nv\r\n--b--\r\n".getBytes(StandardCharsets.US_ASCII));
+
+        var start = System.nanoTime();
+        var result = MultipartReaderUtils.read(multipartRequest(baos.toByteArray()));
+        var tookMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertThat(result).singleElement().satisfies(part -> {
+            assertThat(part.name()).isEqualTo("a");
+            assertThat(part.content()).asString(StandardCharsets.US_ASCII).isEqualTo("v");
+        });
+        assertThat(tookMs).as("16 MB part header parsed in %d ms", tookMs).isLessThan(10_000);
+    }
+
+    @Test
+    void manySmallPartsAreParsedInLinearTime() throws IOException {
+        var baos = new ByteArrayOutputStream();
+        var part = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv\r\n".getBytes(StandardCharsets.US_ASCII);
+        for (int i = 0; i < 200_000; i++) {
+            baos.write(part);
+        }
+        baos.write("--b--\r\n".getBytes(StandardCharsets.US_ASCII));
+
+        var start = System.nanoTime();
+        var result = MultipartReaderUtils.read(multipartRequest(baos.toByteArray()));
+        var tookMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertThat(result).hasSize(200_000).allSatisfy(p -> {
+            assertThat(p.name()).isEqualTo("a");
+            assertThat(p.content()).asString(StandardCharsets.US_ASCII).isEqualTo("v");
+        });
+        assertThat(tookMs).as("200k small parts parsed in %d ms", tookMs).isLessThan(5_000);
+    }
+
+    @Test
+    void contentDispositionWithoutQuotedNameIsRejectedInLinearTime() {
+        var header = "--b\r\nContent-Disposition: " + "form-data; name=x ".repeat(16 * 1024) + " name=\"abc";
+        var body = (header + "\r\n\r\nv\r\n--b--\r\n").getBytes(StandardCharsets.US_ASCII);
+
+        var start = System.nanoTime();
+        assertThatThrownBy(() -> MultipartReaderUtils.read(multipartRequest(body)))
+            .isInstanceOfSatisfying(HttpServerResponseException.class, e -> assertThat(e.code()).isEqualTo(400));
+        var tookMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertThat(tookMs).as("288 KB content-disposition rejected in %d ms", tookMs).isLessThan(5_000);
+    }
+
+    @Test
+    void boundaryRightAfterHeadersWithoutLineBreakIsBadRequest() {
+        var body = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n--b--\r\n".getBytes(StandardCharsets.US_ASCII);
+
+        assertThatThrownBy(() -> MultipartReaderUtils.read(multipartRequest(body)))
+            .isInstanceOfSatisfying(HttpServerResponseException.class, e -> assertThat(e.code()).isEqualTo(400));
+    }
+
+    private static SimpleHttpServerRequest multipartRequest(byte[] body) {
+        return new SimpleHttpServerRequest("POST", "/", new ByteArrayInputStream(body), new Map.Entry[]{
+            Map.entry("content-type", "multipart/form-data; boundary=b")
+        }, Map.of());
+    }
+
+    @RepeatedTest(20)
+    void contentDispositionParametersWithoutSpaceAfterSemicolon() throws IOException {
+        var body = """
+            --B\r
+            Content-Disposition: form-data;name="f"\r
+            \r
+            v1\r
+            --B\r
+            Content-Disposition: form-data;name="g";filename="a.txt"\r
+            \r
+            v2\r
+            --B\r
+            Content-Disposition: form-data; filename="b.txt"; name="h"\r
+            \r
+            v3\r
+            --B--\r
+            """;
+        var result = read("multipart/form-data; boundary=B", body);
+
+        assertThat(result).hasSize(3);
+        assertPart(result.get(0), "f", null, "v1");
+        assertPart(result.get(1), "g", "a.txt", "v2");
+        assertPart(result.get(2), "h", "b.txt", "v3");
+    }
+
+    @Test
+    void boundaryParameterNameIsCaseInsensitive() throws IOException {
+        var body = """
+            --Bnd\r
+            Content-Disposition: form-data; name="f"\r
+            \r
+            v1\r
+            --Bnd--\r
+            """;
+        var result = read("multipart/form-data; Boundary=Bnd", body);
+
+        assertThat(result).hasSize(1);
+        assertPart(result.get(0), "f", null, "v1");
+    }
+
+    @RepeatedTest(20)
+    void preambleAndTransportPaddingAreIgnored() throws IOException {
+        var body = """
+            This is the preamble.\r
+            --Bnd-but-not-a-delimiter\r
+            --Bnd \t \r
+            Content-Disposition: form-data; name="f"\r
+            \r
+            v1\r
+            --Bnd-in-body\r
+            --Bnd  \r
+            Content-Disposition: form-data; name="g"\r
+            \r
+            v2\r
+            --Bnd--\r
+            """;
+        var result = read("multipart/form-data; boundary=Bnd", body);
+
+        assertThat(result).hasSize(2);
+        assertPart(result.get(0), "f", null, "v1\r\n--Bnd-in-body");
+        assertPart(result.get(1), "g", null, "v2");
+    }
+
+    @Test
+    @Timeout(10)
+    void longTransportPaddingIsScannedOnce() throws IOException {
+        var padding = " ".repeat(16 * 1024 * 1024);
+        var body = "--Bnd" + padding + "\r\n"
+            + "Content-Disposition: form-data; name=\"f\"\r\n\r\nv1\r\n"
+            + "--Bnd" + padding + "\r\n"
+            + "Content-Disposition: form-data; name=\"g\"\r\n\r\nv2\r\n"
+            + "--Bnd--\r\n";
+        // plain stream: the reader consumes the body in 16 KiB chunks
+        var request = new SimpleHttpServerRequest("POST", "/", new ByteArrayInputStream(body.getBytes(StandardCharsets.US_ASCII)), new Map.Entry[]{
+            Map.entry("content-type", "multipart/form-data; boundary=Bnd")
+        }, Map.of());
+        var result = MultipartReaderUtils.read(request);
+
+        assertThat(result).hasSize(2);
+        assertPart(result.get(0), "f", null, "v1");
+        assertPart(result.get(1), "g", null, "v2");
+    }
+
+    private static List<MultipartFile> read(String contentType, String body) throws IOException {
+        var is = new RandomizedReadInputStream(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+        var request = new SimpleHttpServerRequest("POST", "/", is, new Map.Entry[]{
+            Map.entry("content-type", contentType)
+        }, Map.of());
+        return MultipartReaderUtils.read(request);
+    }
+
+    private static void assertPart(MultipartFile part, String name, @Nullable String fileName, String content) {
+        assertThat(part.name()).isEqualTo(name);
+        assertThat(part.fileName()).isEqualTo(fileName);
+        assertThat(part.content()).asString(StandardCharsets.UTF_8).isEqualTo(content);
     }
 
     static class SimpleHttpServerRequest implements HttpServerRequest {
