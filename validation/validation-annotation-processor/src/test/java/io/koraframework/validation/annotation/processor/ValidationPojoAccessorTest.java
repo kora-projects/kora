@@ -35,4 +35,30 @@ public class ValidationPojoAccessorTest extends AbstractValidationAnnotationProc
         consentClass.getMethod("setAccepted", boolean.class).invoke(consent, true);
         assertThat(validator.validate(consent)).isEmpty();
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void pojoPrimitiveBooleanFieldNamedWithIsPrefixValidatedWithGetterOfTheSameName() throws Exception {
+        var compileResult = compile(List.of(new ValidAnnotationProcessor()),
+            """
+                @Valid
+                public class Account {
+                    @AssertTrue
+                    private boolean isActive;
+                    public boolean isActive() { return isActive; }
+                    public void setActive(boolean active) { this.isActive = active; }
+                }
+                """);
+        compileResult.assertSuccess();
+
+        var validator = (Validator<Object>) compileResult.loadClass("$Account_Validator").getConstructors()[0]
+            .newInstance(new ValidatorModule() {}.assertTrueValidatorFactory());
+        var accountClass = compileResult.loadClass("Account");
+        var account = accountClass.getConstructor().newInstance();
+
+        assertThat(validator.validate(account)).hasSize(1);
+
+        accountClass.getMethod("setActive", boolean.class).invoke(account, true);
+        assertThat(validator.validate(account)).isEmpty();
+    }
 }

@@ -350,11 +350,17 @@ public class ValidatorGenerator {
         if (element.getKind() == ElementKind.RECORD) {
             return name;
         }
-        final String capitalized = name.substring(0, 1).toUpperCase() + name.substring(1);
-        if (field.asType().getKind() == TypeKind.BOOLEAN && !hasAccessor(element, "get" + capitalized) && hasAccessor(element, "is" + capitalized)) {
-            return "is" + capitalized;
+        final String getter = "get" + CommonUtils.capitalize(name);
+        if (field.asType().getKind() != TypeKind.BOOLEAN || hasAccessor(element, getter)) {
+            return getter;
         }
-        return "get" + capitalized;
+        final String booleanGetter = "is" + CommonUtils.capitalize(name);
+        if (hasAccessor(element, booleanGetter)) {
+            return booleanGetter;
+        }
+        return name.matches("is[A-Z].*") && hasAccessor(element, name)
+            ? name
+            : getter;
     }
 
     private boolean hasAccessor(TypeElement element, String name) {
