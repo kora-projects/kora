@@ -828,6 +828,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             addedInterceptorsMap[classInterceptor] = name
             interceptorsCount++
         }
+        val mapperParameters = HashMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>()
         methods.forEach { methodData: MethodData ->
             val method = methodData.declaration
             val methodInterceptors = methodData.declaration.findRepeatableAnnotation(interceptWithClassName, interceptWithContainerClassName)
@@ -847,24 +848,23 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 if (tags != null) {
                     constructorParameter.addAnnotation(tags)
                 }
-                tb.addProperty(PropertySpec.builder(paramName, requestMapperType, KModifier.PRIVATE).initializer(paramName).build())
-                builder.addParameter(constructorParameter.build())
+                addMapperParameter(tb, builder, mapperParameters, constructorParameter.build())
             }
             if (methodData.responseMapper?.mapper != null) {
                 val responseMapperName = method.simpleName.asString() + "ResponseMapper"
                 val responseMapperTypeName = methodData.responseMapper.mapper!!.toTypeName()
-                addResponseMapper(responseMapperName, methodData.responseMapper.mapper, responseMapperTypeName, methodData, tb, builder)
+                addResponseMapper(responseMapperName, methodData.responseMapper.mapper, responseMapperTypeName, methodData, tb, builder, mapperParameters)
             } else if (methodData.codeMappers.isEmpty()) {
                 if (methodData.returnType.declaration.qualifiedName?.asString() != "kotlin.Unit") {
                     val responseMapperName = method.simpleName.asString() + "ResponseMapper"
                     val responseMapperTypeName = methodData.responseMapperType()
-                    addResponseMapper(responseMapperName, methodData.responseMapper?.mapper, responseMapperTypeName, methodData, tb, builder)
+                    addResponseMapper(responseMapperName, methodData.responseMapper?.mapper, responseMapperTypeName, methodData, tb, builder, mapperParameters)
                 }
             } else {
                 for (codeMapper in methodData.codeMappers) {
                     val responseMapperName = method.simpleName.asString() + (if (codeMapper.code > 0) codeMapper.code else "Default").toString() + "ResponseMapper"
                     val responseMapperType = codeMapper.responseMapperType(method.returnType!!.resolve())
-                    addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder)
+                    addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder, mapperParameters)
                 }
             }
             val name = method.simpleName.asString()
@@ -919,7 +919,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
         mapperTypeName: TypeName,
         methodData: MethodData,
         tb: TypeSpec.Builder,
-        builder: FunSpec.Builder
+        builder: FunSpec.Builder,
+        mapperParameters: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>
     ) {
         val declaration = mapperType?.declaration
         if (declaration is KSClassDeclaration && !declaration.isOpen() && declaration.getConstructors().count() == 1 && declaration.getConstructors().first().parameters.isEmpty()) {
@@ -931,8 +932,22 @@ class ClientClassGenerator(private val resolver: Resolver) {
         if (responseMapperTags != null) {
             mapperParameter.addAnnotation(responseMapperTags)
         }
-        tb.addProperty(PropertySpec.builder(mapperName, mapperTypeName, KModifier.PRIVATE).initializer("%L", mapperName).build())
-        builder.addParameter(mapperParameter.build())
+        addMapperParameter(tb, builder, mapperParameters, mapperParameter.build())
+    }
+
+    private fun addMapperParameter(
+        tb: TypeSpec.Builder,
+        constructor: FunSpec.Builder,
+        parameters: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>,
+        mapper: ParameterSpec
+    ) {
+        val existing = parameters.putIfAbsent(mapper.type to mapper.annotations, mapper)
+        if (existing == null) {
+            constructor.addParameter(mapper)
+        }
+        tb.addProperty(PropertySpec.builder(mapper.name, mapper.type, KModifier.PRIVATE)
+            .initializer("%N", existing ?: mapper)
+            .build())
     }
 
     private fun parseMethods(declaration: KSClassDeclaration): List<MethodData> {
