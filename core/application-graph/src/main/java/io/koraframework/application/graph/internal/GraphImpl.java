@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.Closeable;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -541,14 +542,10 @@ public final class GraphImpl implements InitializedGraph {
                 return;
             }
             if (this.isUnchanged(newObject, oldObject)) {
-                try {
-                    if (newObject instanceof Lifecycle lifecycle) {
-                        lifecycle.release();
-                    }
-                } finally {
-                    if (newObject instanceof AutoCloseable closeable) {
-                        closeable.close();
-                    }
+                if (newObject instanceof Lifecycle lifecycle) {
+                    lifecycle.release();
+                } else if (newObject instanceof Closeable closeable) {
+                    closeable.close();
                 }
                 return;
             }
