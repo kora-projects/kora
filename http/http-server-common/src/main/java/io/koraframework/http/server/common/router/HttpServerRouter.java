@@ -17,10 +17,12 @@ import java.util.*;
  * Resolves incoming HTTP requests to registered request handlers.
  *
  * <p>The router is assembled once during construction. Enabled handlers are grouped by HTTP
- * method and their route templates. A separate method-independent matcher records the methods associated with each
- * route and is used to distinguish an unknown path ({@code 404 Not Found}) from a known path
- * requested with an unsupported method ({@code 405 Method Not Allowed}). Consequently, routing
- * performs no matcher mutation, rebuilding, synchronization, or volatile state access.</p>
+ * method and their route templates. A separate method-independent matcher records every route
+ * and is used to distinguish an unknown path ({@code 404 Not Found}) from a known path requested
+ * with an unsupported method ({@code 405 Method Not Allowed}). The {@code Allow} header of a
+ * {@code 405} response lists, in sorted order, every method with a route matching the path.
+ * Consequently, routing performs no matcher mutation, rebuilding, synchronization, or volatile
+ * state access.</p>
  *
  * <p>For a request, routing proceeds as follows:</p>
  * <ol>
@@ -36,7 +38,7 @@ import java.util.*;
  * </ol>
  *
  * <p>When {@link HttpServerConfig#ignoreTrailingSlash()} is enabled, an additional route variant
- * with the opposite trailing-slash form is registered, except for terminal-wildcard templates.
+ * with the opposite trailing-slash form is registered, except for terminal-wildcard templates and the root {@code /}.
  * Equivalent templates for the same HTTP method are rejected during construction. Interceptors
  * are ordered deterministically by their class simple name and the resulting chain is also built
  * once.</p>
@@ -50,7 +52,7 @@ public class HttpServerRouter {
     private static final HttpServerRequestHandler.HandlerFunction NOT_FOUND_HANDLER = (_) -> NOT_FOUND_RESPONSE;
 
     private final Map<String, HybridPathTemplateMatcher<HttpServerRequestHandler.HandlerFunction>> pathTemplateMatcher;
-    private final HybridPathTemplateMatcher<MethodNotAllowedHandler> allMethodMatchers;
+    private final HybridPathTemplateMatcher<Boolean> allMethodMatchers;
     private final RequestHandler requestHandler;
 
     /**
@@ -68,7 +70,7 @@ public class HttpServerRouter {
      */
     public HttpServerRouter(Iterable<HttpServerRequestHandler> handlers, Iterable<HttpServerInterceptor> interceptors, HttpServerConfig config) {
         var matcherBuilders = new HashMap<String, HybridPathTemplateMatcher.Builder<HttpServerRequestHandler.HandlerFunction>>();
-        var allMethodMatcherBuilder = HybridPathTemplateMatcher.<MethodNotAllowedHandler>builder();
+        var allMethodMatcherBuilder = HybridPathTemplateMatcher.<Boolean>builder();
         for (var h : handlers) {
             if (!h.enabled()) {
                 continue;
@@ -81,24 +83,20 @@ public class HttpServerRouter {
             if (oldValue != null) {
                 throw new IllegalStateException("Cannot add path template %s, matcher already contains an equivalent pattern %s".formatted(route, oldValue.getKey().templateString()));
             }
+            allMethodMatcherBuilder.add(route, Boolean.TRUE);
             if (config.ignoreTrailingSlash()) {
                 var lastRouteChar = route.charAt(route.length() - 1);
-                if (lastRouteChar != '*') {
-                    if (lastRouteChar == '/') {
-                        route = route.substring(0, route.length() - 1);
-                    } else {
-                        route = route + '/';
-                    }
-                    oldValue = methodMatcherBuilder.add(route, handlerFunction);
+                // "/" has no slashless variant: "" is equivalent to "/"
+                if (lastRouteChar != '*' && route.length() > 1) {
+                    var alternateRoute = lastRouteChar == '/'
+                        ? route.substring(0, route.length() - 1)
+                        : route + '/';
+                    oldValue = methodMatcherBuilder.add(alternateRoute, handlerFunction);
                     if (oldValue != null) {
-                        throw new IllegalStateException("Cannot add path template %s, matcher already contains an equivalent pattern %s".formatted(route, oldValue.getKey().templateString()));
+                        throw new IllegalStateException("Cannot add path template %s, matcher already contains an equivalent pattern %s".formatted(alternateRoute, oldValue.getKey().templateString()));
                     }
+                    allMethodMatcherBuilder.add(alternateRoute, Boolean.TRUE);
                 }
-            }
-            var otherMethods = new MethodNotAllowedHandler(h.method());
-            var oldAllMethodValue = allMethodMatcherBuilder.add(route, otherMethods);
-            if (oldAllMethodValue != null) {
-                oldAllMethodValue.getValue().add(h.method());
             }
         }
         var pathTemplateMatchers = new HashMap<String, HybridPathTemplateMatcher<HttpServerRequestHandler.HandlerFunction>>(matcherBuilders.size());
@@ -147,7 +145,7 @@ public class HttpServerRouter {
         if (pathTemplateMatch == null) {
             var allMethodMatch = this.allMethodMatchers.match(unroutedHttpRequest.path());
             if (allMethodMatch != null) {
-                handlerFunction = allMethodMatch.value();
+                handlerFunction = this.methodNotAllowed(unroutedHttpRequest.path());
                 pathTemplate = allMethodMatch.matchedTemplate();
             } else {
                 handlerFunction = NOT_FOUND_HANDLER;
@@ -155,12 +153,26 @@ public class HttpServerRouter {
             }
             templateParameters = Map.of();
         } else {
-            templateParameters = pathTemplateMatch.parameters();
+            templateParameters = pathTemplateMatch.parameters(unroutedHttpRequest);
             pathTemplate = pathTemplateMatch.matchedTemplate();
             handlerFunction = pathTemplateMatch.value();
         }
         var request = new RoutedHttpServerRequest(unroutedHttpRequest, templateParameters, pathTemplate);
         return new PublicApiInvocation(this.requestHandler, handlerFunction, request);
+    }
+
+    private HttpServerRequestHandler.HandlerFunction methodNotAllowed(String path) {
+        // Another method's route may match the path through a different template, e.g. GET /x/{id} for /x/static
+        var methods = new TreeSet<String>();
+        for (var entry : this.pathTemplateMatcher.entrySet()) {
+            if (entry.getValue().match(path) != null) {
+                methods.add(entry.getKey());
+            }
+        }
+        var allowed = String.join(", ", methods);
+        return _ -> {
+            throw HttpServerResponseException.of(405, "Method Not Allowed", HttpHeaders.of("allow", allowed));
+        };
     }
 
     private record PublicApiInvocation(RequestHandler handler,
@@ -189,25 +201,6 @@ public class HttpServerRouter {
         @Override
         public HttpServerResponse apply(HttpServerRequest request) throws Exception {
             return this.handler.handle(request);
-        }
-    }
-
-    private static final class MethodNotAllowedHandler implements HttpServerRequestHandler.HandlerFunction {
-        private final List<String> methods = new ArrayList<>(4);
-        private String allowed;
-
-        private MethodNotAllowedHandler(String method) {
-            this.add(method);
-        }
-
-        private void add(String method) {
-            this.methods.add(method);
-            this.allowed = String.join(", ", this.methods);
-        }
-
-        @Override
-        public HttpServerResponse apply(HttpServerRequest request) {
-            throw HttpServerResponseException.of(405, "Method Not Allowed", HttpHeaders.of("allow", this.allowed));
         }
     }
 
