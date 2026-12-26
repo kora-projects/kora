@@ -45,6 +45,7 @@ include(
     'logging:logging-logback-json',
     'logging:logging-annotation-processor',
     'logging:logging-symbol-processor',
+    'grpc:grpc-common',
     'grpc:grpc-server',
     'grpc:grpc-client',
     'grpc:grpc-client-annotation-processor',

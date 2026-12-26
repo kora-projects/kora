@@ -1,0 +1,4 @@
+dependencies {
+    api project(':logging:logging-common')
+    api libs.grpc.stub
+}
