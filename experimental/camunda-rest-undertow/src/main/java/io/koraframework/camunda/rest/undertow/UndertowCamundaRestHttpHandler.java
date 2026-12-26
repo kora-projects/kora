@@ -10,9 +10,9 @@ import io.koraframework.http.server.common.router.UndertowCamundaRestPathMatcher
 import io.koraframework.common.telemetry.Observation;
 import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.common.util.TimeUtils;
-import io.koraframework.http.server.undertow.handler.KoraRequestProcessingHttpHandler;
+import io.koraframework.http.server.undertow.KoraRequestProcessingHttpHandler;
+import io.koraframework.http.server.undertow.KoraVirtualThreadPerConnectionDispatchHttpHandler;
 import io.koraframework.http.server.undertow.UndertowContext;
-import io.koraframework.http.server.undertow.handler.KoraVirtualThreadPerConnectionDispatchHttpHandler;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.undertow.server.HttpHandler;
 import io.undertow.server.handlers.PathHandler;

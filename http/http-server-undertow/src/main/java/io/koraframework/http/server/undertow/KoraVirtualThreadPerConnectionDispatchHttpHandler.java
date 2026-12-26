@@ -1,4 +1,4 @@
-package io.koraframework.http.server.undertow.handler;
+package io.koraframework.http.server.undertow;
 
 import io.undertow.server.HttpHandler;
 import io.undertow.server.HttpServerExchange;

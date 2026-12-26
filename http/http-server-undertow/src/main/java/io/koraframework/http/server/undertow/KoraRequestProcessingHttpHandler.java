@@ -1,4 +1,4 @@
-package io.koraframework.http.server.undertow.handler;
+package io.koraframework.http.server.undertow;
 
 import io.koraframework.application.graph.ValueOf;
 import io.koraframework.common.telemetry.Observation;
@@ -16,8 +16,6 @@ import io.koraframework.http.server.common.telemetry.HttpServerObservation;
 import io.koraframework.http.server.common.telemetry.HttpServerTelemetry;
 import io.koraframework.http.server.common.telemetry.impl.NoopHttpServerTelemetry;
 import io.koraframework.http.server.common.telemetry.impl.NoopHttpServerObservation;
-import io.koraframework.http.server.undertow.UndertowConfig;
-import io.koraframework.http.server.undertow.UndertowContext;
 import io.koraframework.http.server.undertow.request.UndertowUnroutedHttpRequest;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
