@@ -1,19 +1,17 @@
-package io.koraframework.camunda.engine.bpmn.configurator;
+package io.koraframework.camunda.engine.bpmn;
 
+import io.koraframework.camunda.engine.bpmn.configurator.ProcessEngineConfigurator;
 import org.apache.ibatis.session.Configuration;
 import org.camunda.bpm.engine.ProcessEngine;
 import org.camunda.bpm.engine.ProcessEngineConfiguration;
 import org.camunda.bpm.engine.impl.jobexecutor.JobExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import io.koraframework.camunda.engine.bpmn.CamundaEngineBpmnConfig;
-import io.koraframework.camunda.engine.bpmn.KoraProcessEngine;
-import io.koraframework.camunda.engine.bpmn.KoraProcessEngineConfiguration;
 import io.koraframework.common.util.TimeUtils;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-public final class SecondStageKoraProcessEngineConfigurator implements ProcessEngineConfigurator {
+final class SecondStageKoraProcessEngineConfigurator implements ProcessEngineConfigurator {
 
     private static final Logger logger = LoggerFactory.getLogger(KoraProcessEngine.class);
 
@@ -21,9 +19,9 @@ public final class SecondStageKoraProcessEngineConfigurator implements ProcessEn
     private final CamundaEngineBpmnConfig engineConfig;
     private final JobExecutor jobExecutor;
 
-    public SecondStageKoraProcessEngineConfigurator(ProcessEngineConfiguration engineConfiguration,
-                                                    CamundaEngineBpmnConfig engineConfig,
-                                                    JobExecutor jobExecutor) {
+    SecondStageKoraProcessEngineConfigurator(ProcessEngineConfiguration engineConfiguration,
+                                             CamundaEngineBpmnConfig engineConfig,
+                                             JobExecutor jobExecutor) {
         this.engineConfiguration = engineConfiguration;
         this.engineConfig = engineConfig;
         this.jobExecutor = jobExecutor;

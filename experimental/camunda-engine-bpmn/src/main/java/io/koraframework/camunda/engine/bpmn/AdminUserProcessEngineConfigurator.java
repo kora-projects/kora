@@ -1,7 +1,6 @@
-package io.koraframework.camunda.engine.bpmn.configurator;
+package io.koraframework.camunda.engine.bpmn;
 
-import io.koraframework.camunda.engine.bpmn.CamundaEngineBpmnConfig;
-import io.koraframework.camunda.engine.bpmn.CamundaEngineDataSource;
+import io.koraframework.camunda.engine.bpmn.configurator.ProcessEngineConfigurator;
 import io.koraframework.common.util.TimeUtils;
 import org.camunda.bpm.engine.AuthorizationService;
 import org.camunda.bpm.engine.IdentityService;
@@ -20,15 +19,15 @@ import static org.camunda.bpm.engine.authorization.Groups.CAMUNDA_ADMIN;
 import static org.camunda.bpm.engine.authorization.Groups.GROUP_TYPE_SYSTEM;
 import static org.camunda.bpm.engine.authorization.Permissions.ALL;
 
-public final class AdminUserProcessEngineConfigurator implements ProcessEngineConfigurator {
+final class AdminUserProcessEngineConfigurator implements ProcessEngineConfigurator {
 
     private static final Logger logger = LoggerFactory.getLogger(AdminUserProcessEngineConfigurator.class);
 
     private final CamundaEngineBpmnConfig.AdminConfig adminConfig;
     private final CamundaEngineDataSource camundaEngineDataSource;
 
-    public AdminUserProcessEngineConfigurator(CamundaEngineBpmnConfig camundaEngineConfig,
-                                              CamundaEngineDataSource camundaEngineDataSource) {
+    AdminUserProcessEngineConfigurator(CamundaEngineBpmnConfig camundaEngineConfig,
+                                       CamundaEngineDataSource camundaEngineDataSource) {
         this.adminConfig = camundaEngineConfig.admin();
         this.camundaEngineDataSource = camundaEngineDataSource;
     }

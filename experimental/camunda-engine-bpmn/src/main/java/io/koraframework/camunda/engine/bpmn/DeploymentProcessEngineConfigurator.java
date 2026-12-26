@@ -1,12 +1,12 @@
-package io.koraframework.camunda.engine.bpmn.configurator;
+package io.koraframework.camunda.engine.bpmn;
 
+import io.koraframework.camunda.engine.bpmn.configurator.ProcessEngineConfigurator;
 import org.camunda.bpm.engine.ProcessEngine;
 import org.camunda.bpm.engine.RepositoryService;
 import org.camunda.bpm.engine.repository.Deployment;
 import org.camunda.bpm.engine.repository.DeploymentBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import io.koraframework.camunda.engine.bpmn.CamundaEngineBpmnConfig;
 import io.koraframework.common.util.ClasspathResourceUtils;
 import io.koraframework.common.util.TimeUtils;
 
@@ -18,14 +18,14 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-public final class DeploymentProcessEngineConfigurator implements ProcessEngineConfigurator {
+final class DeploymentProcessEngineConfigurator implements ProcessEngineConfigurator {
 
     private static final Logger logger = LoggerFactory.getLogger(DeploymentProcessEngineConfigurator.class);
 
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
     private final CamundaEngineBpmnConfig engineConfig;
 
-    public DeploymentProcessEngineConfigurator(CamundaEngineBpmnConfig engineConfig) {
+    DeploymentProcessEngineConfigurator(CamundaEngineBpmnConfig engineConfig) {
         this.engineConfig = engineConfig;
     }
 
