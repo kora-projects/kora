@@ -169,7 +169,9 @@ public class ValidateMethodKoraAspect implements KoraAspect {
                 builder.addStatement("var _returnViolations = new $T<$T>()", ArrayList.class, VIOLATION_TYPE);
             }
         } else {
-            builder.beginControlFlow("if(_result != null)");
+            if (!isPrimitive) {
+                builder.beginControlFlow("if(_result != null)");
+            }
             builder.add(resultCtxBlock);
             if (!isFailFast) {
                 builder.addStatement("var _returnViolations = new $T<$T>()", ArrayList.class, VIOLATION_TYPE);
@@ -247,7 +249,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             builder.endControlFlow();
         }
 
-        if (!isNotNullable) {
+        if (!isNotNullable && !isPrimitive) {
             builder.endControlFlow();
         }
 
