@@ -1,6 +1,7 @@
 package io.koraframework.logging.common.masking.raw;
 
 import io.koraframework.logging.common.masking.MaskingFull;
+import io.koraframework.logging.common.masking.MaskingKeepLast;
 import io.koraframework.logging.common.masking.MaskingPathRules;
 
 import org.junit.jupiter.api.Test;
@@ -99,6 +100,36 @@ class DataMaskerBytesTest {
         var masked = masker.mask("{\"пароль\":\"secret\",\"a\":1}".getBytes(StandardCharsets.UTF_8));
 
         assertThat(masked).isEqualTo("{\"пароль\":\"***\",\"a\":1}");
+    }
+
+    @Test
+    void shouldMatchNonAsciiRuleNamesAsSpelledAndInLowerCase() {
+        var rules = MaskingPathRules.builder()
+            .mask("Пароль", new MaskingFull())
+            .mask("Данные.Ключ", new MaskingFull())
+            .mask("ÉCLÉ", new MaskingFull())
+            .build();
+
+        assertThat(new JsonDataMasker(rules).mask("{\"Пароль\":\"s\",\"пароль\":\"s\",\"ÉCLÉ\":\"s\",\"éclé\":\"s\"}".getBytes(StandardCharsets.UTF_8)))
+            .isEqualTo("{\"Пароль\":\"***\",\"пароль\":\"***\",\"ÉCLÉ\":\"***\",\"éclé\":\"***\"}");
+        assertThat(new JsonDataMasker(rules).mask("{\"Данные\":{\"Ключ\":\"s\"},\"данные\":{\"ключ\":\"s\"}}".getBytes(StandardCharsets.UTF_8)))
+            .isEqualTo("{\"Данные\":{\"Ключ\":\"***\"},\"данные\":{\"ключ\":\"***\"}}");
+        assertThat(new XmlDataMasker(rules).mask("<a><Пароль>s</Пароль><пароль>s</пароль></a>".getBytes(StandardCharsets.UTF_8)))
+            .isEqualTo("<a><Пароль>***</Пароль><пароль>***</пароль></a>");
+        assertThat(new FormUrlencodedDataMasker(rules).mask("%C3%89CL%C3%89=s&%C3%A9cl%C3%A9=s".getBytes(StandardCharsets.UTF_8)))
+            .isEqualTo("%C3%89CL%C3%89=***&%C3%A9cl%C3%A9=***");
+    }
+
+    @Test
+    void shouldPreferLowerCaseMatchOfNonAsciiRuleNames() {
+        var masker = new JsonDataMasker(MaskingPathRules.builder()
+            .mask("Данные.ключ", new MaskingKeepLast())
+            .mask("ключ", new MaskingFull())
+            .build());
+
+        var masked = masker.mask("{\"Данные\":{\"ключ\":\"123456789\"}}".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(masked).isEqualTo("{\"Данные\":{\"ключ\":\"***\"}}");
     }
 
     @Test
