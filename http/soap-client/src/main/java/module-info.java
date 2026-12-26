@@ -16,6 +16,7 @@ module kora.soap.client {
     exports io.koraframework.soap.client.common.envelope;
     exports io.koraframework.soap.client.common.exception;
     exports io.koraframework.soap.client.common.jakarta;
+    exports io.koraframework.soap.client.common.model;
     exports io.koraframework.soap.client.common.telemetry;
     exports io.koraframework.soap.client.common.telemetry.impl;
     exports io.koraframework.soap.client.common.util;

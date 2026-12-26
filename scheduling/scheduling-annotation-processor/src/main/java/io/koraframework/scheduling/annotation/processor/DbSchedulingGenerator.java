@@ -21,7 +21,6 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.Elements;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
-import java.util.Map;
 
 public final class DbSchedulingGenerator {
 
@@ -38,7 +37,6 @@ public final class DbSchedulingGenerator {
     private static final ClassName cronJobClassName = ClassName.get("io.koraframework.scheduling.db.scheduler.job", "CronJob");
     private static final ClassName fixedDelayJobClassName = ClassName.get("io.koraframework.scheduling.db.scheduler.job", "FixedDelayJob");
     private static final ClassName runOnceJobClassName = ClassName.get("io.koraframework.scheduling.db.scheduler.job", "RunOnceJob");
-    private static final ClassName schedulingJobConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig");
     private static final ClassName schedulingTelemetryFactoryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory");
 
     private final Elements elements;
@@ -84,12 +82,10 @@ public final class DbSchedulingGenerator {
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
             var configClassName = NameUtils.generatedType(type, method.getSimpleName() + "_Config");
-            var config = configType(type, method, configClassName)
-                .addMethod(cron == null || cron.isBlank()
-                    ? abstractStringMethod("cron")
-                    : stringMethod("cron", cron));
+            var config = SchedulingConfigs.configType(DbSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.cronMethod(cron));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
-            module.addMethod(cronConfigComponent(packageName, configClassName, configName, cron));
+            module.addMethod(SchedulingConfigs.cronConfigComponent(packageName, configClassName, configName, cron));
             component.addParameter(ClassName.get(packageName, configClassName), "config");
             component
                 .addStatement("var telemetry = telemetryFactory.get($S, $S, config.telemetry(), $T.class, $S)", SCHEDULER_TYPE, configName, type, method.getSimpleName())
@@ -118,11 +114,9 @@ public final class DbSchedulingGenerator {
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
             var configClassName = NameUtils.generatedType(type, method.getSimpleName() + "_Config");
-            var config = configType(type, method, configClassName)
-                .addMethod(delay == null || delay == 0
-                    ? abstractDurationMethod("delay")
-                    : durationMethod("delay", delay, unit))
-                .addMethod(durationMethod("initialDelay", initialDelay, unit));
+            var config = SchedulingConfigs.configType(DbSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.requiredDurationMethod("delay", delay, unit))
+                .addMethod(SchedulingConfigs.durationMethod("initialDelay", initialDelay, unit));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
             module.addMethod(configComponent(packageName, configClassName, configName));
             component.addParameter(ClassName.get(packageName, configClassName), "config");
@@ -151,10 +145,8 @@ public final class DbSchedulingGenerator {
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
             var configClassName = NameUtils.generatedType(type, method.getSimpleName() + "_Config");
-            var config = configType(type, method, configClassName)
-                .addMethod(delay == null || delay == 0
-                    ? abstractDurationMethod("delay")
-                    : durationMethod("delay", delay, unit));
+            var config = SchedulingConfigs.configType(DbSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.requiredDurationMethod("delay", delay, unit));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
             module.addMethod(configComponent(packageName, configClassName, configName));
             component.addParameter(ClassName.get(packageName, configClassName), "config");
@@ -175,15 +167,6 @@ public final class DbSchedulingGenerator {
             .addAnnotations(SchedulingAnnotationProcessor.conditionalOf(type));
     }
 
-    private TypeSpec.Builder configType(TypeElement type, Element method, String configClassName) {
-        return TypeSpec.interfaceBuilder(configClassName)
-            .addOriginatingElement(method)
-            .addAnnotation(AnnotationUtils.generated(DbSchedulingGenerator.class))
-            .addModifiers(Modifier.PUBLIC)
-            .addSuperinterface(schedulingJobConfigClassName)
-            .addAnnotation(CommonClassNames.configMapperAnnotation);
-    }
-
     private static String name(TypeElement type, Element method, AnnotationMirror annotation, String name) {
         var result = name == null || name.isBlank()
             ? type.getQualifiedName() + "#" + method.getSimpleName()
@@ -198,36 +181,6 @@ public final class DbSchedulingGenerator {
         return result;
     }
 
-    private static MethodSpec stringMethod(String name, String value) {
-        return MethodSpec.methodBuilder(name)
-            .returns(String.class)
-            .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .addStatement("return $S", value)
-            .build();
-    }
-
-    private static MethodSpec abstractStringMethod(String name) {
-        return MethodSpec.methodBuilder(name)
-            .returns(String.class)
-            .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-            .build();
-    }
-
-    private static MethodSpec durationMethod(String name, long value, VariableElement unit) {
-        return MethodSpec.methodBuilder(name)
-            .returns(Duration.class)
-            .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .addStatement("return $T.of($L, $T.$L)", Duration.class, value, ChronoUnit.class, unit)
-            .build();
-    }
-
-    private static MethodSpec abstractDurationMethod(String name) {
-        return MethodSpec.methodBuilder(name)
-            .returns(Duration.class)
-            .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-            .build();
-    }
-
     private static MethodSpec configComponent(String packageName, String configClassName, String configPath) {
         return MethodSpec.methodBuilder(configClassName)
             .addModifiers(Modifier.DEFAULT, Modifier.PUBLIC)
@@ -237,34 +190,5 @@ public final class DbSchedulingGenerator {
             .addStatement("return extractor.mapOrThrow(configValue)")
             .returns(ClassName.get(packageName, configClassName))
             .build();
-    }
-
-    private static MethodSpec cronConfigComponent(String packageName, String configClassName, String configPath, String defaultCron) {
-        var configType = ClassName.get(packageName, configClassName);
-        var method = MethodSpec.methodBuilder(configClassName)
-            .addModifiers(Modifier.DEFAULT, Modifier.PUBLIC)
-            .addParameter(CommonClassNames.config, "config")
-            .addParameter(ParameterizedTypeName.get(CommonClassNames.configValueMapper, configType), "extractor")
-            .returns(configType)
-            .addStatement("var value = config.get($S)", configPath);
-
-        if (defaultCron != null && !defaultCron.isBlank()) {
-            method.beginControlFlow("if (value instanceof $T.NullValue)", CommonClassNames.configValue)
-                .addCode("return extractor.mapOrThrow($>\n")
-                .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), $S)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue, defaultCron)
-                .addCode("$<\n);\n")
-                .endControlFlow();
-        }
-        method.beginControlFlow("if (value instanceof $T.StringValue str)", CommonClassNames.configValue)
-            .addStatement("var cron = str.value()")
-            .addCode("return extractor.mapOrThrow($>\n")
-            .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), cron)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue)
-            .addCode("$<\n);\n")
-            .nextControlFlow("else if (value instanceof $T.ObjectValue obj)", CommonClassNames.configValue)
-            .addStatement("return extractor.mapOrThrow(obj)")
-            .nextControlFlow("else")
-            .addStatement("throw $T.unexpectedValueType(value, $T.StringValue.class)", CommonClassNames.configValueException, CommonClassNames.configValue)
-            .endControlFlow();
-        return method.build();
     }
 }

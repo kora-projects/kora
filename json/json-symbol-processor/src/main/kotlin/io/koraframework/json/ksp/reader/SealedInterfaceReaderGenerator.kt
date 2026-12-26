@@ -2,19 +2,17 @@ package io.koraframework.json.ksp.reader
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
-import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toTypeVariableName
-import io.koraframework.json.ksp.*
+import io.koraframework.json.ksp.common.*
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.collectFinalSealedSubtypes
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.*
 
 class SealedInterfaceReaderGenerator {
     fun generateSealedReader(jsonClassDeclaration: KSClassDeclaration): TypeSpec {
@@ -36,7 +34,7 @@ class SealedInterfaceReaderGenerator {
             typeBuilder.addTypeVariable(TypeVariableName.invoke(typeVariableName.name, typeVariableName.bounds, null))
         }
 
-        addReaders(typeBuilder, subclasses, typeArgMap)
+        typeBuilder.addSubtypeDelegates(subclasses, typeArgMap, JsonTypes.jsonReader, ::getReaderFieldName)
 
         val discriminator = jsonClassDeclaration.discriminator()
             ?: throw ProcessingErrorException(
@@ -102,31 +100,8 @@ class SealedInterfaceReaderGenerator {
         function.endControlFlow()
         typeBuilder.addFunction(function.build())
 
-        typeBuilder.addFunction(
-            FunSpec.builder("__jsonPath")
-                .addModifiers(KModifier.PRIVATE)
-                .addParameter("__parser", JsonTypes.jsonParser)
-                .returns(String::class)
-                .addStatement("val __p = __parser.streamReadContext().pathAsPointer().toString()")
-                .addStatement("return if (__p.isEmpty()) %S else __p", "<root>")
-                .build()
-        )
+        typeBuilder.addFunction(jsonPathFunction())
         return typeBuilder.build()
-    }
-
-
-    private fun addReaders(typeBuilder: TypeSpec.Builder, jsonElements: List<KSClassDeclaration>, typeArgMap: IdentityHashMap<KSTypeParameter, TypeName>) {
-        val constructor = FunSpec.constructorBuilder()
-        jsonElements.forEach { sealedSub ->
-            val fieldName = getReaderFieldName(sealedSub)
-            val subtypeTypeName = sealedSub.toTypeName(sealedSub.typeParameters.map { typeArgMap[it] ?: STAR })
-            val fieldType = JsonTypes.jsonReader.parameterizedBy(subtypeTypeName)
-            val readerField = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-            constructor.addParameter(fieldName, fieldType)
-            constructor.addStatement("this.%L = %L", fieldName, fieldName)
-            typeBuilder.addProperty(readerField.build())
-        }
-        typeBuilder.primaryConstructor(constructor.build())
     }
 
     private fun getReaderFieldName(elem: KSDeclaration): String {

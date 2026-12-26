@@ -1,8 +1,8 @@
 package io.koraframework.openapi.generator;
 
 import io.koraframework.http.client.common.exception.HttpClientResponseException;
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.http.client.common.response.SimpleHttpClientResponse;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.client.symbol.processor.HttpClientSymbolProcessorProvider;

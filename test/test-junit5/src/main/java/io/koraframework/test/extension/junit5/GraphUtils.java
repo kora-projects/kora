@@ -179,26 +179,6 @@ final class GraphUtils {
         return false;
     }
 
-    static boolean doesImplementOrExtend(Class<?> aClass, ParameterizedType parameterizedType) {
-        if (doesImplement(aClass, parameterizedType)) {
-            return true;
-        }
-        var superclass = aClass.getGenericSuperclass();
-        if (superclass == null) {
-            return false;
-        }
-        if (superclass.equals(parameterizedType)) {
-            return true;
-        }
-        if (superclass instanceof Class<?> clazz) {
-            return doesImplementOrExtend(clazz, parameterizedType);
-        }
-        if (superclass instanceof ParameterizedType clazz) {
-            return doesImplementOrExtend((Class<?>) clazz.getRawType(), parameterizedType);
-        }
-        return false;
-    }
-
     static Type unwrap(Type type) {
         if (type instanceof Class<?> tc && Wrapped.class.isAssignableFrom(tc)) {
             return Arrays.stream(tc.getGenericInterfaces())

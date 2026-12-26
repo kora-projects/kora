@@ -4,7 +4,7 @@ import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 

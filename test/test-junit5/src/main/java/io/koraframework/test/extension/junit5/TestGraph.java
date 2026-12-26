@@ -3,7 +3,7 @@ package io.koraframework.test.extension.junit5;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Node;
 import io.koraframework.common.util.TimeUtils;
-import io.koraframework.test.extension.junit5.KoraJUnit5Extension.TestMethodMetadata;
+import io.koraframework.test.extension.junit5.TestMetadataReader.TestMethodMetadata;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.ExtensionConfigurationException;
 import org.slf4j.Logger;
@@ -82,7 +82,7 @@ final class TestGraph implements AutoCloseable {
         }
     }
 
-    private void initGraph(KoraJUnit5Extension.TestClassMetadata.Config config, long started) {
+    private void initGraph(TestMetadataReader.TestClassMetadata.Config config, long started) {
         ExtensionConfigurationException failure = null;
         try {
             config.setup(graph);
@@ -94,7 +94,7 @@ final class TestGraph implements AutoCloseable {
                     var uptimeTook = ManagementFactory.getRuntimeMXBean().getUptime() / 1000.0;
                     logger.info("@KoraAppTest graph initialized in {} (JVM running for {}s)", TimeUtils.tookForLogging(started), uptimeTook);
                 } catch (Throwable ex) {
-                    logger.debug("@KoraAppTest graph initialized in {}", TimeUtils.tookForLogging(started));
+                    logger.debug("@KoraAppTest graph initialized in {}", TimeUtils.tookForLogging(started), ex);
                 }
             } else {
                 logger.debug("@KoraAppTest graph initialized in {}", TimeUtils.tookForLogging(started));

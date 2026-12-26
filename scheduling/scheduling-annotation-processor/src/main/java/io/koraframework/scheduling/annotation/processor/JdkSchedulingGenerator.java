@@ -11,7 +11,6 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.Elements;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
-import java.util.Map;
 
 public class JdkSchedulingGenerator {
 
@@ -25,8 +24,6 @@ public class JdkSchedulingGenerator {
     private static final ClassName fixedRateJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "FixedRateJob");
     private static final ClassName runOnceJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "RunOnceJob");
     private static final ClassName cronJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "CronJob");
-    private static final ClassName schedulingJobConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig");
-    private static final ClassName jobTelemetryConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig");
     private static final ClassName schedulingTelemetryFactoryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory");
     private static final ClassName jdkSchedulingExecutor = ClassName.get("io.koraframework.scheduling.jdk", "SchedulingJdkExecutor");
     private final Elements elements;
@@ -83,29 +80,9 @@ public class JdkSchedulingGenerator {
                 .addStatement("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S)", SCHEDULER_TYPE, type, method.getSimpleName())
                 .addStatement("var cron = $S", cron);
         } else {
-            var config = TypeSpec.interfaceBuilder(configClassName)
-                .addOriginatingElement(method)
-                .addAnnotation(AnnotationUtils.generated(JdkSchedulingGenerator.class))
-                .addModifiers(Modifier.PUBLIC)
-                .addSuperinterface(schedulingJobConfigClassName)
-                .addAnnotation(CommonClassNames.configMapperAnnotation);
-
-            if (cron == null || cron.isBlank()) {
-                config.addMethod(MethodSpec.methodBuilder("cron")
-                    .returns(String.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-                    .build()
-                );
-            } else {
-                config.addMethod(MethodSpec.methodBuilder("cron")
-                    .returns(String.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $S", cron)
-                    .build()
-                );
-            }
-
-            module.addMethod(cronConfigComponent(packageName, configClassName, configName, cron));
+            var config = SchedulingConfigs.configType(JdkSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.cronMethod(cron));
+            module.addMethod(SchedulingConfigs.cronConfigComponent(packageName, configClassName, configName, cron));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
 
             componentMethod.addParameter(ClassName.get(packageName, configClassName), "config");
@@ -142,27 +119,8 @@ public class JdkSchedulingGenerator {
                 .addStatement("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S)", SCHEDULER_TYPE, type, method.getSimpleName())
                 .addStatement("var delay = $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit);
         } else {
-            var config = TypeSpec.interfaceBuilder(configClassName)
-                .addOriginatingElement(method)
-                .addAnnotation(AnnotationUtils.generated(JdkSchedulingGenerator.class))
-                .addModifiers(Modifier.PUBLIC)
-                .addSuperinterface(schedulingJobConfigClassName)
-                .addAnnotation(CommonClassNames.configMapperAnnotation);
-
-            if (delay == null || delay == 0) {
-                config.addMethod(MethodSpec.methodBuilder("delay")
-                    .returns(Duration.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-                    .build()
-                );
-            } else {
-                config.addMethod(MethodSpec.methodBuilder("delay")
-                    .returns(Duration.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit)
-                    .build()
-                );
-            }
+            var config = SchedulingConfigs.configType(JdkSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.requiredDurationMethod("delay", delay, unit));
             module.addMethod(configComponent(packageName, configClassName, configName));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
 
@@ -202,37 +160,13 @@ public class JdkSchedulingGenerator {
                 .addStatement("var initialDelay = $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
                 .addStatement("var delay = $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit);
         } else {
-            var config = TypeSpec.interfaceBuilder(configClassName)
-                .addOriginatingElement(method)
-                .addAnnotation(AnnotationUtils.generated(JdkSchedulingGenerator.class))
-                .addModifiers(Modifier.PUBLIC)
-                .addSuperinterface(schedulingJobConfigClassName)
-                .addAnnotation(CommonClassNames.configMapperAnnotation);
-
-            componentMethod.addParameter(ClassName.get(packageName, configClassName), "config");
-            if (delay == null || delay == 0) {
-                config.addMethod(MethodSpec.methodBuilder("delay")
-                    .returns(Duration.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-                    .build()
-                );
-            } else {
-                config.addMethod(MethodSpec.methodBuilder("delay")
-                    .returns(Duration.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit)
-                    .build()
-                );
-            }
-            config.addMethod(MethodSpec.methodBuilder("initialDelay")
-                .returns(Duration.class)
-                .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addStatement("return $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
-                .build()
-            );
+            var config = SchedulingConfigs.configType(JdkSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.requiredDurationMethod("delay", delay, unit))
+                .addMethod(SchedulingConfigs.durationMethod("initialDelay", initialDelay, unit));
             module.addMethod(configComponent(packageName, configClassName, configName));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
 
+            componentMethod.addParameter(ClassName.get(packageName, configClassName), "config");
             componentMethod
                 .addStatement("var telemetry = telemetryFactory.get($S, $S, config.telemetry(), $T.class, $S)", SCHEDULER_TYPE, configName, type, method.getSimpleName())
                 .addStatement("var initialDelay = config.initialDelay()")
@@ -270,32 +204,9 @@ public class JdkSchedulingGenerator {
                 .addStatement("var initialDelay = $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
                 .addStatement("var period = $T.of($L, $T.$L)", Duration.class, period, ChronoUnit.class, unit);
         } else {
-            var config = TypeSpec.interfaceBuilder(configClassName)
-                .addOriginatingElement(method)
-                .addAnnotation(AnnotationUtils.generated(JdkSchedulingGenerator.class))
-                .addModifiers(Modifier.PUBLIC)
-                .addSuperinterface(schedulingJobConfigClassName)
-                .addAnnotation(CommonClassNames.configMapperAnnotation);
-            if (period == null || period == 0) {
-                config.addMethod(MethodSpec.methodBuilder("period")
-                    .returns(Duration.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-                    .build()
-                );
-            } else {
-                config.addMethod(MethodSpec.methodBuilder("period")
-                    .returns(Duration.class)
-                    .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $T.of($L, $T.$L)", Duration.class, period, ChronoUnit.class, unit)
-                    .build()
-                );
-            }
-            config.addMethod(MethodSpec.methodBuilder("initialDelay")
-                .returns(Duration.class)
-                .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addStatement("return $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
-                .build()
-            );
+            var config = SchedulingConfigs.configType(JdkSchedulingGenerator.class, method, configClassName)
+                .addMethod(SchedulingConfigs.requiredDurationMethod("period", period, unit))
+                .addMethod(SchedulingConfigs.durationMethod("initialDelay", initialDelay, unit));
             module.addMethod(configComponent(packageName, configClassName, configName));
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
 
@@ -326,34 +237,5 @@ public class JdkSchedulingGenerator {
             .returns(ClassName.get(packageName, configClassName))
             .build();
 
-    }
-
-    private static MethodSpec cronConfigComponent(String packageName, String configClassName, String configPath, String defaultCron) {
-        var configType = ClassName.get(packageName, configClassName);
-        var method = MethodSpec.methodBuilder(configClassName)
-            .addModifiers(Modifier.DEFAULT, Modifier.PUBLIC)
-            .addParameter(CommonClassNames.config, "config")
-            .addParameter(ParameterizedTypeName.get(CommonClassNames.configValueMapper, configType), "mapper")
-            .returns(configType)
-            .addStatement("var value = config.get($S)", configPath);
-
-        if (defaultCron != null && !defaultCron.isBlank()) {
-            method.beginControlFlow("if (value instanceof $T.NullValue)", CommonClassNames.configValue)
-                .addCode("return mapper.mapOrThrow($>\n")
-                .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), $S)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue, defaultCron)
-                .addCode("$<\n);\n")
-                .endControlFlow();
-        }
-        method.beginControlFlow("if (value instanceof $T.StringValue str)", CommonClassNames.configValue)
-            .addStatement("var cron = str.value()")
-            .addCode("return mapper.mapOrThrow($>\n")
-            .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), cron)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue)
-            .addCode("$<\n);\n")
-            .nextControlFlow("else if (value instanceof $T.ObjectValue obj)", CommonClassNames.configValue)
-            .addStatement("return mapper.mapOrThrow(obj)")
-            .nextControlFlow("else")
-            .addStatement("throw $T.unexpectedValueType(value, $T.StringValue.class)", CommonClassNames.configValueException, CommonClassNames.configValue)
-            .endControlFlow();
-        return method.build();
     }
 }

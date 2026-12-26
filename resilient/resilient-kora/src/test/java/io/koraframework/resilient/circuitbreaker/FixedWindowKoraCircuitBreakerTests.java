@@ -1,7 +1,7 @@
 package io.koraframework.resilient.circuitbreaker;
 
-import io.koraframework.resilient.circuitbreaker.CircuitBreaker.State;
 import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 import io.koraframework.resilient.circuitbreaker.telemetry.impl.NoopCircuitBreakerTelemetry;
@@ -44,7 +44,7 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker.tryAcquire()); // closed
@@ -63,13 +63,13 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
 
         // then
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -80,16 +80,16 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         // then
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -100,22 +100,22 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         // then
         assertFalse(circuitBreaker.tryAcquire()); // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -126,29 +126,29 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         // then
         assertFalse(circuitBreaker.tryAcquire()); // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -159,33 +159,33 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker::tryAcquire); // half open
         assertFalse(circuitBreaker::tryAcquire); // half open limit
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
 
         // then
         assertTrue(circuitBreaker.tryAcquire()); // closed
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -196,33 +196,33 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // open switched to half open + 1 acquire
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker::tryAcquire); // half open + 1 acquire
         assertFalse(circuitBreaker::tryAcquire); // half open limit reached (3rd call)
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
 
         // then
         assertTrue(circuitBreaker.tryAcquire()); // closed
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -238,28 +238,28 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         }, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().dontCatchUncaughtExceptions().untilAsserted(() -> Assertions.assertDoesNotThrow(circuitBreaker::acquire)); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("OPS")));
         awaitily().dontCatchUncaughtExceptions().untilAsserted(() -> Assertions.assertDoesNotThrow(circuitBreaker::acquire)); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("OPS")));
 
         // then
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         awaitily().dontCatchUncaughtExceptions().untilAsserted(() -> Assertions.assertDoesNotThrow(circuitBreaker::acquire)); // half open
         circuitBreaker.releaseOnError(new IllegalStateException());
 
-        assertEquals(State.OPEN, circuitBreaker.getState()); // half open switched to open
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState()); // half open switched to open
         assertFalse(circuitBreaker.tryAcquire());
     }
 
@@ -285,24 +285,24 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         };
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(failSupplier));
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(failSupplier));
 
         assertThrows(CallNotPermittedException.class, () -> circuitBreaker.accept(failSupplier)); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(successCallable); // open switched to half open + 1 acquire
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         assertThrows(IllegalStateException.class, () -> circuitBreaker.accept(failSupplier)); // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         // then
         awaitily().until(successCallable); // open switched to half open + 1 acquire
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         awaitily().until(successCallable); // half open switched to CLOSED
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -313,33 +313,33 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // half open switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker::tryAcquire); // half open
         assertFalse(circuitBreaker::tryAcquire); // half open limit
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         // then
         assertFalse(circuitBreaker.tryAcquire()); // open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -350,16 +350,16 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertFalse(circuitBreaker.tryAcquire()); // open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker.tryAcquire()); // half open
         assertFalse(circuitBreaker.tryAcquire()); // half open limit
@@ -367,7 +367,7 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
 
         // then
         assertTrue(circuitBreaker.tryAcquire()); // closed
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -378,19 +378,19 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> true, NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertFalse(circuitBreaker.tryAcquire()); // open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         // then
         awaitily().until(circuitBreaker::tryAcquire); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         assertFalse(circuitBreaker.tryAcquire()); // half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
         circuitBreaker.releaseOnSuccess();
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
     }
 
@@ -402,16 +402,16 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, new CustomPredicate(), NoopCircuitBreakerTelemetry.INSTANCE);
 
         // when
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new NullPointerException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         // then
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -423,13 +423,13 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
 
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
         assertFalse(circuitBreaker.tryAcquire());
 
         ticker.addAndGet(WAIT_IN_OPEN.toNanos());
 
         assertTrue(circuitBreaker.tryAcquire());
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
     }
 
     @Test
@@ -475,18 +475,18 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> !(throwable instanceof UncheckedIOException), NoopCircuitBreakerTelemetry.INSTANCE, ticker::get);
 
         // when: reach HALF_OPEN with exactly one acquired call (packed value = HALF_OPEN_STATE + 1)
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire()); // closed
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire()); // closed switched to open
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         ticker.addAndGet(WAIT_IN_OPEN.toNanos());
         assertTrue(circuitBreaker.tryAcquire()); // open switched to half open
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // when: two ignored (predicate-rejected) exceptions each decrement the packed half-open value,
         // the second one borrows across the HALF_OPEN_STATE marker and corrupts it into the OPEN bit pattern
@@ -494,14 +494,14 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("ignored 2")));
 
         // then: ignored exceptions must not move the breaker out of HALF_OPEN
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // and it must still be able to recover to CLOSED on success
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     @Test
@@ -510,18 +510,18 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
             true, CircuitBreakerConfig.CircuitBreakerType.FIXED_WINDOW, countBased(4, null), null, 50, WAIT_IN_OPEN, 2, 2, null);
         var ticker = new AtomicLong();
         final FixedWindowKoraCircuitBreaker circuitBreaker = new FixedWindowKoraCircuitBreaker("default", config, throwable -> !(throwable instanceof UncheckedIOException), NoopCircuitBreakerTelemetry.INSTANCE, ticker::get);
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnError(new IllegalStateException());
 
         assertFalse(circuitBreaker.tryAcquire());
-        assertEquals(State.OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.getState());
 
         ticker.addAndGet(WAIT_IN_OPEN.toNanos());
         assertTrue(circuitBreaker.tryAcquire()); // open switched to half open, acquired=1
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // success is recorded and acquired stays 1, then the first ignored error releases the slot (acquired=0, success=1)
         circuitBreaker.releaseOnSuccess();
@@ -530,12 +530,12 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         // acquired is already 0: a second ignored error must not borrow from the success counter
         // (without the guard it would turn success=1/acquired=0 into success=0/acquired=0xFFFF and block half-open calls)
         circuitBreaker.releaseOnError(new UncheckedIOException(new IOException("ignored 2")));
-        assertEquals(State.HALF_OPEN, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.getState());
 
         // success counter is preserved, so one more successful call closes the breaker (permitted calls = 2)
         assertTrue(circuitBreaker.tryAcquire());
         circuitBreaker.releaseOnSuccess();
-        assertEquals(State.CLOSED, circuitBreaker.getState());
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.getState());
     }
 
     private static CircuitBreakerConfig.CountBasedConfig countBased(int windowSize, CircuitBreakerConfig.StripedApproxConfig stripedApprox) {
@@ -550,15 +550,15 @@ class FixedWindowKoraCircuitBreakerTests extends Assertions {
         public CircuitBreakerObservation observe() {
             return new CircuitBreakerObservation() {
                 @Override
-                public void recordCallAcquire(State state, CallAcquireStatus callStatus) {}
+                public void recordCallAcquire(CircuitBreakerState state, CallAcquireStatus callStatus) {}
 
                 @Override
-                public void recordCallResult(State state, CallResult callResult) {
+                public void recordCallResult(CircuitBreakerState state, CallResult callResult) {
                     results.add(callResult);
                 }
 
                 @Override
-                public void recordStateChange(State previousState, State newState) {}
+                public void recordStateChange(CircuitBreakerState previousState, CircuitBreakerState newState) {}
 
                 @Override
                 public Span span() {

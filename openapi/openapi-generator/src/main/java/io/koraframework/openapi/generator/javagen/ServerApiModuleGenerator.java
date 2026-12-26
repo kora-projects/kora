@@ -4,8 +4,9 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
+import io.koraframework.openapi.generator.common.Classes;
 import org.openapitools.codegen.model.OperationsMap;
-import io.koraframework.openapi.generator.DelegateMethodBodyMode;
+import io.koraframework.openapi.generator.common.DelegateMethodBodyMode;
 
 import javax.lang.model.element.Modifier;
 

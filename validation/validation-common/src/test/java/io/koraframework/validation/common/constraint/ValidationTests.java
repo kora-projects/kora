@@ -1,12 +1,13 @@
 package io.koraframework.validation.common.constraint;
 
+import io.koraframework.validation.common.RangeBoundary;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import io.koraframework.validation.common.Validator;
-import io.koraframework.validation.common.annotation.Range;
+import io.koraframework.validation.common.Violation;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -34,54 +35,50 @@ class ValidationTests extends Assertions implements ValidatorModule {
             Arguments.of(new PatternValidator<>("\\d", 0), "1", 0),
             Arguments.of(new PatternValidator<>("[A-Z]+", 0), "AZ", 0),
             Arguments.of(new PatternValidator<>("[A-Z]+", 0), "A1Z", 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(2.5), 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(0.5), 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(2), 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(1), 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(1.9), 0),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(1.1), 0),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(2.5), 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(0.5), 1),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(2), 0),
-            Arguments.of(new RangeBigDecimalValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(1), 0),
-            Arguments.of(new RangeBigDecimalValidator(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(10), 0),
-            Arguments.of(new RangeBigDecimalValidator(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(-1), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(3), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(0), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(2), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(1), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(2), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(1), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(3), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(0), 1),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(2), 0),
-            Arguments.of(new RangeBigIntegerValidator(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(1), 0),
-            Arguments.of(new RangeBigIntegerValidator(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(10), 0),
-            Arguments.of(new RangeBigIntegerValidator(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(-1), 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 3, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 0, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 2, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 1, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 2, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 1, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 3, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 0, 1),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 2, 0),
-            Arguments.of(new RangeLongNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 1, 0),
-            Arguments.of(new RangeLongNumberValidator<>(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), 10, 0),
-            Arguments.of(new RangeLongNumberValidator<>(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), -1, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 2.5, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 0.5, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 2, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 1, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 1.9, 0),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.EXCLUSIVE_EXCLUSIVE), 1.1, 0),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 2.5, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 0.5, 1),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 2, 0),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, Range.Boundary.INCLUSIVE_INCLUSIVE), 1, 0),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), 10, 0),
-            Arguments.of(new RangeDoubleNumberValidator<>(1, Long.MAX_VALUE, Range.Boundary.INCLUSIVE_INCLUSIVE), -1, 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(2.5), 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(0.5), 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(2), 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(1), 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(1.9), 0),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(1.1), 0),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(2.5), 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(0.5), 1),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(2), 0),
+            Arguments.of(new RangeBigDecimalValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(1), 0),
+            Arguments.of(new RangeBigDecimalValidator(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(10), 0),
+            Arguments.of(new RangeBigDecimalValidator(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(-1), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(3), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(0), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(2), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), BigInteger.valueOf(1), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(3), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(0), 1),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(2), 0),
+            Arguments.of(new RangeBigIntegerValidator(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(1), 0),
+            Arguments.of(new RangeBigIntegerValidator(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(10), 0),
+            Arguments.of(new RangeBigIntegerValidator(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(-1), 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 3, 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 0, 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 2, 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 1, 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 3, 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 0, 1),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 2, 0),
+            Arguments.of(new RangeLongNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 1, 0),
+            Arguments.of(new RangeLongNumberValidator<>(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), 10, 0),
+            Arguments.of(new RangeLongNumberValidator<>(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), -1, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 2.5, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 0.5, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 2, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 1, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 1.9, 0),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.EXCLUSIVE_EXCLUSIVE), 1.1, 0),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 2.5, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 0.5, 1),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 2, 0),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 2, RangeBoundary.INCLUSIVE_INCLUSIVE), 1, 0),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), 10, 0),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, Long.MAX_VALUE, RangeBoundary.INCLUSIVE_INCLUSIVE), -1, 1),
             Arguments.of(new SizeMapValidator<>(2, 3), Map.of(1, 1, 2, 2), 0),
             Arguments.of(new SizeMapValidator<>(2, 3), Map.of(1, 1, 2, 2, 3, 3, 4, 4), 1),
             Arguments.of(new SizeMapValidator<>(2, 3), Map.of(1, 1), 1),
@@ -132,24 +129,54 @@ class ValidationTests extends Assertions implements ValidatorModule {
         assertEquals(expectedViolations, violations.size());
     }
 
+    private static Stream<Arguments> rangeMessages() {
+        var decimal = List.of("1.0", "10.0");
+        var integer = List.of("1", "10");
+        return Stream.of(RangeBoundary.values()).flatMap(boundary -> Stream.of(
+            Arguments.of(boundary, new RangeBigDecimalValidator(1, 10, boundary), decimal, BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.valueOf(11)),
+            Arguments.of(boundary, new RangeBigIntegerValidator(1, 10, boundary), integer, BigInteger.ONE, BigInteger.TEN, BigInteger.ZERO, BigInteger.valueOf(11)),
+            Arguments.of(boundary, new RangeDoubleNumberValidator<Double>(1, 10, boundary), decimal, 1.0, 10.0, 0.0, 11.0),
+            Arguments.of(boundary, new RangeLongNumberValidator<Long>(1, 10, boundary), integer, 1L, 10L, 0L, 11L)
+        ));
+    }
+
+    @MethodSource("rangeMessages")
+    @ParameterizedTest
+    void rangeMessageMarksExclusiveBounds(RangeBoundary boundary, Validator<Object> validator, List<String> bounds, Object from, Object to, Object smaller, Object greater) {
+        var fromExclusive = boundary == RangeBoundary.EXCLUSIVE_INCLUSIVE || boundary == RangeBoundary.EXCLUSIVE_EXCLUSIVE;
+        var toExclusive = boundary == RangeBoundary.INCLUSIVE_EXCLUSIVE || boundary == RangeBoundary.EXCLUSIVE_EXCLUSIVE;
+        var range = "Should be in range from '" + bounds.get(0) + "'" + (fromExclusive ? " (exclusive)" : "")
+            + " to '" + bounds.get(1) + "'" + (toExclusive ? " (exclusive)" : "");
+
+        assertEquals(List.of(range + ", but was null"), messages(validator, null));
+        assertEquals(List.of(range + ", but was smaller: " + smaller), messages(validator, smaller));
+        assertEquals(List.of(range + ", but was greater: " + greater), messages(validator, greater));
+        assertEquals(fromExclusive ? List.of(range + ", but was smaller: " + from) : List.of(), messages(validator, from));
+        assertEquals(toExclusive ? List.of(range + ", but was greater: " + to) : List.of(), messages(validator, to));
+    }
+
+    private static List<String> messages(Validator<Object> validator, Object value) {
+        return validator.validate(value).stream().map(Violation::message).toList();
+    }
+
     @Test
     void boundaryFailureForDouble() {
-        assertThrows(IllegalArgumentException.class, () -> new RangeDoubleNumberValidator<>(2.0, 1.0, Range.Boundary.INCLUSIVE_INCLUSIVE));
+        assertThrows(IllegalArgumentException.class, () -> new RangeDoubleNumberValidator<>(2.0, 1.0, RangeBoundary.INCLUSIVE_INCLUSIVE));
     }
 
     @Test
     void boundaryFailureForBigDecimal() {
-        assertThrows(IllegalArgumentException.class, () -> new RangeBigDecimalValidator(2.0, 1.0, Range.Boundary.INCLUSIVE_INCLUSIVE));
+        assertThrows(IllegalArgumentException.class, () -> new RangeBigDecimalValidator(2.0, 1.0, RangeBoundary.INCLUSIVE_INCLUSIVE));
     }
 
     @Test
     void boundaryFailureForBigInteger() {
-        assertThrows(IllegalArgumentException.class, () -> new RangeBigIntegerValidator(2.0, 1.0, Range.Boundary.INCLUSIVE_INCLUSIVE));
+        assertThrows(IllegalArgumentException.class, () -> new RangeBigIntegerValidator(2.0, 1.0, RangeBoundary.INCLUSIVE_INCLUSIVE));
     }
 
     @Test
     void boundaryFailureForLong() {
-        assertThrows(IllegalArgumentException.class, () -> new RangeLongNumberValidator<>(2.0, 1.0, Range.Boundary.INCLUSIVE_INCLUSIVE));
+        assertThrows(IllegalArgumentException.class, () -> new RangeLongNumberValidator<>(2.0, 1.0, RangeBoundary.INCLUSIVE_INCLUSIVE));
     }
 
     @Test

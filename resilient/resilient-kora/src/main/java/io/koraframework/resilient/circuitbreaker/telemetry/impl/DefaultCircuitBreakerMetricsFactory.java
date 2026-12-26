@@ -1,6 +1,6 @@
 package io.koraframework.resilient.circuitbreaker.telemetry.impl;
 
-import io.koraframework.resilient.circuitbreaker.CircuitBreaker;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -32,7 +32,7 @@ public class DefaultCircuitBreakerMetricsFactory {
         }
 
         public record TransitionKey(String name,
-                                    CircuitBreaker.State state,
+                                    CircuitBreakerState state,
                                     @Nullable Tags extraTags) {
 
             public TransitionKey withExtraTags(Tags tags) {
@@ -41,7 +41,7 @@ public class DefaultCircuitBreakerMetricsFactory {
         }
 
         public record AcquireKey(String name,
-                                 CircuitBreaker.State state,
+                                 CircuitBreakerState state,
                                  CircuitBreakerObservation.CallAcquireStatus status,
                                  @Nullable Tags extraTags) {
 
@@ -51,7 +51,7 @@ public class DefaultCircuitBreakerMetricsFactory {
         }
 
         public record ResultKey(String name,
-                                CircuitBreaker.State state,
+                                CircuitBreakerState state,
                                 CircuitBreakerObservation.CallResult result,
                                 @Nullable Tags extraTags) {
 
@@ -71,51 +71,51 @@ public class DefaultCircuitBreakerMetricsFactory {
             this.context = context;
         }
 
-        public void recordCallAcquire(CircuitBreaker.State state, CircuitBreakerObservation.CallAcquireStatus callStatus) {
-            if (state == CircuitBreaker.State.HALF_OPEN) {
+        public void recordCallAcquire(CircuitBreakerState state, CircuitBreakerObservation.CallAcquireStatus callStatus) {
+            if (state == CircuitBreakerState.HALF_OPEN) {
                 var key = createMetricAcquireKey(state, callStatus);
                 var meter = this.acquireCache.computeIfAbsent(key, k -> createMetricAcquire(k).register(this.context.meterRegistry()));
                 meter.increment();
             }
-            if (state == CircuitBreaker.State.OPEN && callStatus == CircuitBreakerObservation.CallAcquireStatus.REJECTED) {
+            if (state == CircuitBreakerState.OPEN && callStatus == CircuitBreakerObservation.CallAcquireStatus.REJECTED) {
                 var key = createMetricAcquireKey(state, callStatus);
                 var meter = this.acquireCache.computeIfAbsent(key, k -> createMetricAcquire(k).register(this.context.meterRegistry()));
                 meter.increment();
             }
         }
 
-        public void recordCallResult(CircuitBreaker.State state, CircuitBreakerObservation.CallResult callResult) {
+        public void recordCallResult(CircuitBreakerState state, CircuitBreakerObservation.CallResult callResult) {
             var key = createMetricResultKey(state, callResult);
             var meter = this.resultCache.computeIfAbsent(key, k -> createMetricResult(k).register(this.context.meterRegistry()));
             meter.increment();
         }
 
-        public void recordState(CircuitBreaker.State newState) {
+        public void recordState(CircuitBreakerState newState) {
             var stateKey = createMetricStateKey(newState);
             var stateValue = this.stateValueCache.computeIfAbsent(stateKey, _ -> new AtomicInteger(asIntState(newState)));
             this.stateCache.computeIfAbsent(stateKey, k -> createMetricState(k, stateValue).register(this.context.meterRegistry()));
             stateValue.set(asIntState(newState));
 
-            if (newState == CircuitBreaker.State.OPEN || newState == CircuitBreaker.State.HALF_OPEN) {
+            if (newState == CircuitBreakerState.OPEN || newState == CircuitBreakerState.HALF_OPEN) {
                 var transitionKey = createMetricTransitionKey(newState);
                 var transition = this.transitionCache.computeIfAbsent(transitionKey, k -> createMetricTransition(k).register(this.context.meterRegistry()));
                 transition.increment();
             }
         }
 
-        protected StateKey createMetricStateKey(CircuitBreaker.State initialState) {
+        protected StateKey createMetricStateKey(CircuitBreakerState initialState) {
             return new StateKey(this.context.name(), null);
         }
 
-        protected TransitionKey createMetricTransitionKey(CircuitBreaker.State state) {
+        protected TransitionKey createMetricTransitionKey(CircuitBreakerState state) {
             return new TransitionKey(this.context.name(), state, null);
         }
 
-        protected AcquireKey createMetricAcquireKey(CircuitBreaker.State state, CircuitBreakerObservation.CallAcquireStatus callStatus) {
+        protected AcquireKey createMetricAcquireKey(CircuitBreakerState state, CircuitBreakerObservation.CallAcquireStatus callStatus) {
             return new AcquireKey(this.context.name(), state, callStatus, null);
         }
 
-        protected ResultKey createMetricResultKey(CircuitBreaker.State state, CircuitBreakerObservation.CallResult callResult) {
+        protected ResultKey createMetricResultKey(CircuitBreakerState state, CircuitBreakerObservation.CallResult callResult) {
             return new ResultKey(this.context.name(), state, callResult, null);
         }
 
@@ -173,7 +173,7 @@ public class DefaultCircuitBreakerMetricsFactory {
             return tags;
         }
 
-        protected int asIntState(CircuitBreaker.State state) {
+        protected int asIntState(CircuitBreakerState state) {
             return switch (state) {
                 case CLOSED -> 0;
                 case HALF_OPEN -> 1;

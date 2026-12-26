@@ -1,7 +1,5 @@
 package io.koraframework.application.graph;
 
-import io.koraframework.application.graph.internal.GraphImpl;
-import io.koraframework.application.graph.internal.NodeImpl;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Type;
@@ -159,7 +157,7 @@ public class ApplicationGraphDraw {
         final List<NodeImpl<?>> nodes;
         final NodeImpl<T> node;
 
-        public ReplacedGraphFactory(List<NodeImpl<?>> nodes, NodeImpl<T> node) {
+        private ReplacedGraphFactory(List<NodeImpl<?>> nodes, NodeImpl<T> node) {
             this.nodes = nodes;
             this.node = node;
         }

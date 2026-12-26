@@ -4,7 +4,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import io.koraframework.logging.common.arg.StructuredArgument;
 import io.koraframework.logging.common.arg.StructuredArgumentWriter;
-import io.koraframework.logging.logback.json.JsonFieldConstants;
 import tools.jackson.core.JsonGenerator;
 
 import java.io.IOException;

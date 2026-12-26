@@ -1,0 +1,15 @@
+package io.koraframework.application.graph;
+
+import java.util.List;
+import java.util.Map;
+
+public class NoneOfConditionalNodeMatches extends IllegalStateException {
+    public NoneOfConditionalNodeMatches(List<Map.Entry<Node<?>, GraphCondition.ConditionResult.Failed>> errors) {
+        var sb = new StringBuilder("None of conditional candidates was created:\n");
+        for (var failedReason : errors) {
+            sb.append("- node ").append(failedReason.getKey()).append(":\n");
+            sb.append(failedReason.getValue().reason().indent(4));
+        }
+        super(sb.toString());
+    }
+}

@@ -2,14 +2,8 @@ package io.koraframework.http.server.common.router;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.AbstractMap;
-import java.util.AbstractSet;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Map;
-import java.util.NoSuchElementException;
-import java.util.Set;
 
 /**
  * Parsed path template optimized for {@link RadixPathTemplateMatcher}.
@@ -26,7 +20,7 @@ import java.util.Set;
  *
  * <h2>Matching algorithm</h2>
  * <p>The radix matcher verifies the static base before calling this class, so hot-path methods
- * receive {@code baseMatched=true} and begin directly at the dynamic suffix. Literal segments are
+ * begin directly at the dynamic suffix. Literal segments are
  * checked with region comparisons. Dedicated one- and two-parameter methods keep capture positions
  * in primitive integers and allocate substrings and result maps only after the full route succeeds.
  * Two distinct parameter names use a specialized fixed-size map rather than a
@@ -56,7 +50,6 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
     private final boolean template;
     private final String base;
     private final Part[] parts;
-    private final Set<String> parameterNames;
     private final boolean trailingSlash;
     private final @Nullable String wildcardPrefix;
     private final @Nullable String wildcardSuffix;
@@ -68,7 +61,6 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
                               boolean template,
                               String base,
                               Part[] parts,
-                              Set<String> parameterNames,
                               boolean trailingSlash,
                               @Nullable String wildcardPrefix,
                               @Nullable String wildcardSuffix,
@@ -78,7 +70,6 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         this.template = template;
         this.base = base;
         this.parts = parts;
-        this.parameterNames = parameterNames;
         this.trailingSlash = trailingSlash;
         this.wildcardPrefix = wildcardPrefix;
         this.wildcardSuffix = wildcardSuffix;
@@ -209,24 +200,19 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         }
 
         final Part[] partArray = parts == null ? EMPTY_PARTS : parts.toArray(Part[]::new);
-        final Set<String> parameterNames;
         final String[] captureNames;
         if (parameterCount == 0) {
-            parameterNames = Set.of();
             captureNames = new String[0];
         } else {
-            var names = new HashSet<String>(parameterCount);
             captureNames = new String[parameterCount];
             int captureIndex = 0;
             for (var part : partArray) {
                 if (part.parameter) {
-                    names.add(part.value);
                     captureNames[captureIndex++] = part.value;
                 } else if (part.wildcard) {
                     captureNames[captureIndex++] = "*";
                 }
             }
-            parameterNames = names;
         }
 
         final int wildcardIndex = path.indexOf('*');
@@ -241,7 +227,7 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
             wildcardPrefix = base.substring(0, baseWildcardIndex);
             templatePath = true;
         }
-        return new RadixPathTemplate(path, templatePath, base, partArray, parameterNames, trailingSlash,
+        return new RadixPathTemplate(path, templatePath, base, partArray, trailingSlash,
             wildcardPrefix, wildcardSuffix, parameterCount, captureNames);
     }
 
@@ -274,21 +260,15 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
     }
 
     @Nullable
-    Map<String, String> matchSingleParameter(final String path, boolean baseMatched) {
+    Map<String, String> matchSingleParameter(final String path) {
         var wildcardPrefix = this.wildcardPrefix;
         if (wildcardPrefix != null) {
-            if (!baseMatched && !path.startsWith(wildcardPrefix)) {
-                return null;
-            }
             int wildcardEnd = this.baseWildcardEnd(path);
             return wildcardEnd < 0
                 ? null
                 : Map.of("*", path.substring(wildcardPrefix.length(), wildcardEnd));
         }
 
-        if (!baseMatched && !path.startsWith(this.base)) {
-            return null;
-        }
         if (this.trailingSlash && path.charAt(path.length() - 1) != '/') {
             return null;
         }
@@ -338,10 +318,7 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
     }
 
     @Nullable
-    Map<String, String> matchTwoParameters(final String path, boolean baseMatched) {
-        if (!baseMatched && !path.startsWith(this.base)) {
-            return null;
-        }
+    Map<String, String> matchTwoParameters(final String path) {
         if (this.trailingSlash && path.charAt(path.length() - 1) != '/') {
             return null;
         }
@@ -435,17 +412,13 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         );
     }
 
-    boolean matches(final String path, final Map<String, String> pathParameters, boolean baseMatched) {
-        return this.matches(path, pathParameters, baseMatched, path::substring);
+    boolean matches(final String path, final Map<String, String> pathParameters) {
+        return this.matches(path, pathParameters, path::substring);
     }
 
-    boolean matches(String path, Map<String, String> pathParameters, boolean baseMatched,
-                    UnroutedHttpRequest.PathParameterExtractor extractor) {
+    boolean matches(String path, Map<String, String> pathParameters, UnroutedHttpRequest.PathParameterExtractor extractor) {
         var wildcardPrefix = this.wildcardPrefix;
         if (wildcardPrefix != null) {
-            if (!baseMatched && !path.startsWith(wildcardPrefix)) {
-                return false;
-            }
             int wildcardEnd = this.baseWildcardEnd(path);
             if (wildcardEnd < 0) {
                 return false;
@@ -454,9 +427,6 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
             return true;
         }
 
-        if (!baseMatched && !path.startsWith(this.base)) {
-            return false;
-        }
         final int baseLength = this.base.length();
         if (!this.template) {
             return path.length() == baseLength;
@@ -564,18 +534,9 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         return this.base;
     }
 
-    Set<String> parameterNames() {
-        return this.parameterNames;
-    }
-
     @Nullable
     String wildcardPrefix() {
         return this.wildcardPrefix;
-    }
-
-    @Nullable
-    String wildcardSuffix() {
-        return this.wildcardSuffix;
     }
 
     int parameterCount() {
@@ -685,69 +646,6 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
 
         private static Part literal(String value) {
             return new Part(false, value.indexOf('*'), value);
-        }
-    }
-
-    private static final class TwoParameterMap extends AbstractMap<String, String> {
-        private final String firstKey;
-        private final String firstValue;
-        private final String secondKey;
-        private final String secondValue;
-
-        private TwoParameterMap(String firstKey, String firstValue, String secondKey, String secondValue) {
-            this.firstKey = firstKey;
-            this.firstValue = firstValue;
-            this.secondKey = secondKey;
-            this.secondValue = secondValue;
-        }
-
-        @Override
-        public String get(Object key) {
-            if (this.firstKey.equals(key)) {
-                return this.firstValue;
-            }
-            return this.secondKey.equals(key) ? this.secondValue : null;
-        }
-
-        @Override
-        public boolean containsKey(Object key) {
-            return this.firstKey.equals(key) || this.secondKey.equals(key);
-        }
-
-        @Override
-        public int size() {
-            return 2;
-        }
-
-        @Override
-        public Set<Entry<String, String>> entrySet() {
-            return new AbstractSet<>() {
-                @Override
-                public Iterator<Entry<String, String>> iterator() {
-                    return new Iterator<>() {
-                        private int index;
-
-                        @Override
-                        public boolean hasNext() {
-                            return this.index < 2;
-                        }
-
-                        @Override
-                        public Entry<String, String> next() {
-                            return switch (this.index++) {
-                                case 0 -> Map.entry(firstKey, firstValue);
-                                case 1 -> Map.entry(secondKey, secondValue);
-                                default -> throw new NoSuchElementException();
-                            };
-                        }
-                    };
-                }
-
-                @Override
-                public int size() {
-                    return 2;
-                }
-            };
         }
     }
 }

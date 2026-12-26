@@ -2,11 +2,8 @@ package io.koraframework.cache.annotation.processor.aop;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.cache.annotation.processor.CacheOperation;
-import io.koraframework.cache.annotation.processor.CacheOperationUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ExecutableElement;
@@ -17,10 +14,8 @@ import static io.koraframework.cache.annotation.processor.CacheOperationUtils.AN
 
 public class CacheInvalidateAllAopKoraAspect extends AbstractAopCacheAspect {
 
-    private final ProcessingEnvironment env;
-
     public CacheInvalidateAllAopKoraAspect(ProcessingEnvironment env) {
-        this.env = env;
+        super(env);
     }
 
     @Override
@@ -30,13 +25,7 @@ public class CacheInvalidateAllAopKoraAspect extends AbstractAopCacheAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(CacheAopErrors.unsupportedReturnTypeError("@CacheInvalidateAll", method, CommonClassNames.publisher), method);
-        } else if (MethodUtils.isFuture(method)) {
-            throw new ProcessingErrorException(CacheAopErrors.unsupportedReturnTypeError("@CacheInvalidateAll", method, method.getReturnType()), method);
-        }
-
-        final CacheOperation operation = CacheOperationUtils.getCacheOperation(method, env, aspectContext);
+        final CacheOperation operation = getCacheOperation("@CacheInvalidateAll", method, aspectContext);
         final CodeBlock body = buildBodySyncAll(method, operation, superCall, aspectContext);
         return new ApplyResult.MethodBody(body);
     }

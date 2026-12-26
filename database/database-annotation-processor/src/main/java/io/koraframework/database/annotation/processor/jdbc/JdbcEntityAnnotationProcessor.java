@@ -4,6 +4,7 @@ import com.palantir.javapoet.ClassName;
 import io.koraframework.annotation.processor.common.AbstractKoraProcessor;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcTypes;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;

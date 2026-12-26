@@ -7,8 +7,7 @@ import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.MethodUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.RecordUtils;
-import io.koraframework.database.annotation.processor.DbUtils;
-import io.koraframework.database.annotation.processor.EntityUtils;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.*;
@@ -422,47 +421,50 @@ public class DbEntity {
                 var fieldType = fieldElement.asType();
                 var columnName = EntityUtils.parseColumnName(fieldElement, nameConverter);
                 var isNullableField = isNullableRecordField(fieldElement, typeElement);
-                var field = new SimpleEntityField(fieldElement, fieldType, columnName, DtoType.RECORD, isNullableField);
-                var embedded = AnnotationUtils.findAnnotation(fieldElement, DbUtils.EMBEDDED_ANNOTATION);
-                if (embedded == null) {
-                    return field;
-                }
-                var prefix = Objects.requireNonNullElse(AnnotationUtils.parseAnnotationValueWithoutDefault(embedded, "value"), "");
-                if (CommonUtils.isCollection(fieldType)) {
-                    var elementType = MethodUtils.getGenericType(fieldType)
-                        .orElseThrow(() -> new ProcessingErrorException(embeddedCollectionElementTypeError(fieldElement), fieldElement));
-                    var entity = parseEntity(types, elementType);
-                    if (entity == null) {
-                        throw new ProcessingErrorException(embeddedCollectionEntityTypeError(fieldElement, elementType), fieldElement);
-                    }
-                    var embeddedFields = new ArrayList<EmbeddedCollectionEntityField.Field>();
-                    for (var entityField : entity.entityFields) {
-                        boolean isNullableEmbedded = isNullableRecordField(entityField.element(), entity.typeElement);
-                        String prefixEmbedded = prefix + ((SimpleEntityField) entityField).columnName();
-                        embeddedFields.add(new EmbeddedCollectionEntityField.Field(
-                            field, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
-                        ));
-                    }
-                    return new EmbeddedCollectionEntityField(field, fieldType, elementType, fieldElement, embeddedFields);
-                }
-                var entity = parseEntity(types, fieldType);
-                if (entity == null) {
-                    throw new ProcessingErrorException(embeddedEntityTypeError(fieldElement, fieldType), fieldElement);
-                }
-                var embeddedFields = new ArrayList<EmbeddedEntityField.Field>();
-                for (var entityField : entity.entityFields) {
-                    boolean isNullableEmbedded = isNullableField || isNullableRecordField(entityField.element(), entity.typeElement);
-                    String prefixEmbedded = prefix + ((SimpleEntityField) entityField).columnName();
-                    embeddedFields.add(new EmbeddedEntityField.Field(
-                        field, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
-                    ));
-                }
-                return new EmbeddedEntityField(
-                    field, fieldType, fieldElement, embeddedFields
-                );
+                return parseEmbedded(types, new SimpleEntityField(fieldElement, fieldType, columnName, DtoType.RECORD, isNullableField));
             })
             .toList();
         return new DbEntity(typeElement.asType(), typeElement, DtoType.RECORD, fields);
+    }
+
+    private static EntityField parseEmbedded(Types types, SimpleEntityField field) {
+        var fieldElement = field.element();
+        var fieldType = field.typeMirror();
+        var embedded = AnnotationUtils.findAnnotation(fieldElement, DbUtils.EMBEDDED_ANNOTATION);
+        if (embedded == null) {
+            return field;
+        }
+        var prefix = Objects.requireNonNullElse(AnnotationUtils.parseAnnotationValueWithoutDefault(embedded, "value"), "");
+        if (CommonUtils.isCollection(fieldType)) {
+            var elementType = MethodUtils.getGenericType(fieldType)
+                .orElseThrow(() -> new ProcessingErrorException(embeddedCollectionElementTypeError(fieldElement), fieldElement));
+            var entity = parseEntity(types, elementType);
+            if (entity == null) {
+                throw new ProcessingErrorException(embeddedCollectionEntityTypeError(fieldElement, elementType), fieldElement);
+            }
+            var embeddedFields = new ArrayList<EmbeddedCollectionEntityField.Field>();
+            for (var entityField : entity.entityFields) {
+                boolean isNullableEmbedded = isNullableRecordField(entityField.element(), entity.typeElement);
+                String prefixEmbedded = prefix + ((SimpleEntityField) entityField).columnName();
+                embeddedFields.add(new EmbeddedCollectionEntityField.Field(
+                    field, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
+                ));
+            }
+            return new EmbeddedCollectionEntityField(field, fieldType, elementType, fieldElement, embeddedFields);
+        }
+        var entity = parseEntity(types, fieldType);
+        if (entity == null) {
+            throw new ProcessingErrorException(embeddedEntityTypeError(fieldElement, fieldType), fieldElement);
+        }
+        var embeddedFields = new ArrayList<EmbeddedEntityField.Field>();
+        for (var entityField : entity.entityFields) {
+            boolean isNullableEmbedded = field.nullable() || isNullableRecordField(entityField.element(), entity.typeElement);
+            String prefixEmbedded = prefix + ((SimpleEntityField) entityField).columnName();
+            embeddedFields.add(new EmbeddedEntityField.Field(
+                field, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
+            ));
+        }
+        return new EmbeddedEntityField(field, fieldType, fieldElement, embeddedFields);
     }
 
     private static boolean isNullableRecordField(VariableElement field, TypeElement type) {
@@ -526,45 +528,7 @@ public class DbEntity {
                 var columnName = EntityUtils.parseColumnName(fieldElement, nameConverter);
                 boolean isNullableField = isNullableBeanField(fieldElement, setter);
 
-                SimpleEntityField simpleField = new SimpleEntityField(fieldElement, fieldType, columnName, DtoType.BEAN, isNullableField);
-                var embedded = AnnotationUtils.findAnnotation(fieldElement, DbUtils.EMBEDDED_ANNOTATION);
-                if (embedded == null) {
-                    sink.accept(simpleField);
-                } else {
-                    var prefix = Objects.requireNonNullElse(AnnotationUtils.parseAnnotationValueWithoutDefault(embedded, "value"), "");
-                    if (CommonUtils.isCollection(fieldType)) {
-                        var elementType = MethodUtils.getGenericType(fieldType)
-                            .orElseThrow(() -> new ProcessingErrorException(embeddedCollectionElementTypeError(fieldElement), fieldElement));
-                        var entity = parseEntity(types, elementType);
-                        if (entity == null) {
-                            throw new ProcessingErrorException(embeddedCollectionEntityTypeError(fieldElement, elementType), fieldElement);
-                        }
-                        var embeddedFields = new ArrayList<EmbeddedCollectionEntityField.Field>();
-                        for (var entityField : entity.entityFields) {
-                            boolean isNullableEmbedded = isNullableRecordField(entityField.element(), entity.typeElement);
-                            String prefixEmbedded = prefix + ((SimpleEntityField) entityField).columnName();
-                            embeddedFields.add(new EmbeddedCollectionEntityField.Field(
-                                simpleField, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
-                            ));
-                        }
-                        sink.accept(new EmbeddedCollectionEntityField(simpleField, fieldType, elementType, fieldElement, embeddedFields));
-                        return;
-                    }
-                    var entity = parseEntity(types, fieldType);
-                    if (entity == null) {
-                        throw new ProcessingErrorException(embeddedEntityTypeError(fieldElement, fieldType), fieldElement);
-                    }
-                    var embeddedFields = new ArrayList<EmbeddedEntityField.Field>();
-                    for (var entityField : entity.entityFields) {
-                        boolean isNullableEmbedded = isNullableField || isNullableRecordField(entityField.element(), entity.typeElement);
-                        String prefixEmbedded = prefix + ((SimpleEntityField) entityField).columnName();
-                        embeddedFields.add(new EmbeddedEntityField.Field(
-                            simpleField, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
-                        ));
-                    }
-                    EmbeddedEntityField embeddedField = new EmbeddedEntityField(simpleField, fieldType, fieldElement, embeddedFields);
-                    sink.accept(embeddedField);
-                }
+                sink.accept(parseEmbedded(types, new SimpleEntityField(fieldElement, fieldType, columnName, DtoType.BEAN, isNullableField)));
             })
             .toList();
         if (fields.isEmpty()) {

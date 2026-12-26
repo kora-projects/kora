@@ -25,9 +25,7 @@ public record ValidMeta(Type source, TypeElement sourceElement, List<Field> fiel
     }
 
     public Type validator(ProcessingEnvironment env) {
-        TypeElement validatorElement = env.getElementUtils().getTypeElement(VALIDATOR_TYPE.canonicalName());
-        DeclaredType declaredType = env.getTypeUtils().getDeclaredType(validatorElement, source.typeMirror);
-        return new Type(declaredType.asElement(), declaredType);
+        return validatorOf(env, source);
     }
 
     public ValidMeta(TypeElement sourceElement, List<Field> fields) {

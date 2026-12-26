@@ -2,6 +2,7 @@ package io.koraframework.database.symbol.processor.model
 
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSValueParameter
+import io.koraframework.database.symbol.processor.entity.DbEntity
 
 sealed interface QueryParameter {
     val name: String

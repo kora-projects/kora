@@ -3,7 +3,7 @@ package io.koraframework.json.ksp.writer
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.squareup.kotlinpoet.TypeName
-import io.koraframework.json.ksp.KnownType
+import io.koraframework.json.ksp.common.KnownType
 
 sealed interface WriterFieldType {
 

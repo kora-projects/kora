@@ -1,5 +1,6 @@
 package io.koraframework.test.extension.junit5;
 
+import io.koraframework.application.graph.NodeImpl;
 import io.mockk.MockKKt;
 import io.mockk.impl.JvmMockKGateway;
 import io.mockk.impl.annotations.SpyK;
@@ -9,11 +10,9 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.Wrapped;
-import io.koraframework.application.graph.internal.NodeImpl;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
-import java.lang.reflect.ParameterizedType;
 import java.util.Optional;
 
 record GraphMockkSpyk(GraphCandidate candidate,
@@ -23,7 +22,7 @@ record GraphMockkSpyk(GraphCandidate candidate,
                       boolean recordPrivateCalls) implements GraphModification {
 
     static GraphModification ofAnnotated(GraphCandidate candidate, AnnotatedElement element, String defaultName) {
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@SpyK", "MockK");
         var annotation = MockUtils.getAnnotation(element, SpyK.class);
         var name = Optional.of(annotation.name())
             .filter(n -> !n.isBlank())
@@ -32,7 +31,7 @@ record GraphMockkSpyk(GraphCandidate candidate,
     }
 
     static GraphModification ofField(GraphCandidate candidate, Field field, Object fieldValue) {
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@SpyK", "MockK");
         var annotation = MockUtils.getAnnotation(field, SpyK.class);
         var name = Optional.of(annotation.name())
             .filter(n -> !n.isBlank())
@@ -40,7 +39,7 @@ record GraphMockkSpyk(GraphCandidate candidate,
         return new GraphMockkSpyk(candidate, classToMock, fieldValue, name, annotation.recordPrivateCalls());
     }
 
-    public boolean isSpyGraph() {
+    boolean isSpyGraph() {
         return value == null;
     }
 
@@ -54,16 +53,6 @@ record GraphMockkSpyk(GraphCandidate candidate,
         for (var nodeToMock : nodesToMock) {
             replaceNode(graphDraw, nodeToMock);
         }
-    }
-
-    private static Class<?> getClassToMock(GraphCandidate candidate) {
-        if (candidate.type() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        if (candidate.type() instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        throw TestExtensionErrors.unsupportedMockType("@SpyK", "MockK", candidate);
     }
 
     private <T> void replaceNode(ApplicationGraphDraw graphDraw, Node<T> node) {

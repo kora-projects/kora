@@ -1,6 +1,5 @@
 package io.koraframework.database.jdbc;
 
-import io.koraframework.database.jdbc.impl.JdbcQueryOptionsImpl;
 import org.jspecify.annotations.Nullable;
 
 import java.sql.ResultSet;

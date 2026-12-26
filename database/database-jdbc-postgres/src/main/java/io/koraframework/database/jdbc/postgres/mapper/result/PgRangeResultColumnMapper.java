@@ -1,7 +1,7 @@
 package io.koraframework.database.jdbc.postgres.mapper.result;
 
 import io.koraframework.database.jdbc.mapper.result.JdbcResultColumnMapper;
-import io.koraframework.database.jdbc.postgres.PgRange;
+import io.koraframework.database.jdbc.postgres.model.PgRange;
 import org.jspecify.annotations.Nullable;
 
 import java.sql.ResultSet;

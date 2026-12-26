@@ -71,7 +71,10 @@ class RadixPathTemplateMatcher<T> {
         int pathIndex = 0;
         int candidate = -1;
         while (pathIndex < normalizedPath.length()) {
-            int child = trie.child(node, normalizedPath.charAt(pathIndex));
+            int child = PrefixRadixLookup.child(
+                trie.childOffset, trie.childCount, trie.childChars, trie.childNodes,
+                node, normalizedPath.charAt(pathIndex)
+            );
             if (child < 0) {
                 break;
             }
@@ -107,14 +110,14 @@ class RadixPathTemplateMatcher<T> {
         for (var holder : entries) {
             int parameterCount = holder.template.parameterCount();
             if (parameterCount == 1) {
-                var match = holder.template.matchSingleParameter(path, true);
+                var match = holder.template.matchSingleParameter(path);
                 if (match != null) {
                     return result(holder, match);
                 }
                 continue;
             }
             if (parameterCount == 2) {
-                var match = holder.template.matchTwoParameters(path, true);
+                var match = holder.template.matchTwoParameters(path);
                 if (match != null) {
                     return result(holder, match);
                 }
@@ -123,7 +126,7 @@ class RadixPathTemplateMatcher<T> {
             if (parameters == null) {
                 parameters = new LinkedHashMap<>(mapCapacity(parameterCount));
             }
-            if (holder.template.matches(path, parameters, true)) {
+            if (holder.template.matches(path, parameters)) {
                 return result(holder, parameters);
             }
             parameters.clear();
@@ -283,38 +286,7 @@ class RadixPathTemplateMatcher<T> {
     private record LookupState<T>(Map<String, PathTemplateMatch<T>> exactPaths, PrefixRadix<T> prefixTrie) {}
 
     private record PrefixRadix<T>(String[] edgeSource, int[] edgeStart, int[] edgeLength, int[] childOffset, int[] childCount, char[] childChars, int[] childNodes,
-                                  List<PathTemplateHolder<T>>[] entries, int[] fallback) {
-
-        private int child(int node, char value) {
-            int offset = this.childOffset[node];
-            int count = this.childCount[node];
-            if (count <= 4) {
-                int limit = offset + count;
-                for (int i = offset; i < limit; i++) {
-                    if (this.childChars[i] == value) {
-                        return this.childNodes[i];
-                    }
-                }
-                return -1;
-            }
-
-            int low = offset;
-            int high = offset + count - 1;
-            while (low <= high) {
-                int middle = (low + high) >>> 1;
-                char current = this.childChars[middle];
-                if (current < value) {
-                    low = middle + 1;
-                } else if (current > value) {
-                    high = middle - 1;
-                } else {
-                    return this.childNodes[middle];
-                }
-            }
-            return -1;
-        }
-
-    }
+                                  List<PathTemplateHolder<T>>[] entries, int[] fallback) {}
 
     private static final class PrefixRadixBuilder<T> {
         private final BuilderNode<T> root = new BuilderNode<>(null, 0, 0, null);
@@ -332,7 +304,7 @@ class RadixPathTemplateMatcher<T> {
                     return;
                 }
 
-                int common = commonPrefixLength(prefix, prefixIndex, child.edgeSource, child.edgeStart, child.edgeEnd);
+                int common = PrefixRadixLookup.commonPrefixLength(prefix, prefixIndex, child.edgeSource, child.edgeStart, child.edgeEnd);
                 int childLength = child.edgeEnd - child.edgeStart;
                 if (common == childLength) {
                     prefixIndex += common;
@@ -358,19 +330,6 @@ class RadixPathTemplateMatcher<T> {
                 return;
             }
             node.entries = entries;
-        }
-
-        private static int commonPrefixLength(String first,
-                                              int firstStart,
-                                              String second,
-                                              int secondStart,
-                                              int secondEnd) {
-            int limit = Math.min(first.length() - firstStart, secondEnd - secondStart);
-            int common = 0;
-            while (common < limit && first.charAt(firstStart + common) == second.charAt(secondStart + common)) {
-                common++;
-            }
-            return common;
         }
 
         private PrefixRadix<T> build() {

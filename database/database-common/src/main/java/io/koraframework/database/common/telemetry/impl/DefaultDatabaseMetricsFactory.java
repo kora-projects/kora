@@ -1,6 +1,6 @@
 package io.koraframework.database.common.telemetry.impl;
 
-import io.koraframework.database.common.QueryContext;
+import io.koraframework.database.common.telemetry.QueryContext;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;

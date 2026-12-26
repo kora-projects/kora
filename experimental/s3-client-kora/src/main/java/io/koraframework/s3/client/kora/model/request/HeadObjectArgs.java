@@ -2,6 +2,7 @@ package io.koraframework.s3.client.kora.model.request;
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
 import io.koraframework.s3.client.kora.model.Range;
+import io.koraframework.s3.client.kora.util.UriEncodingUtils;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
@@ -221,56 +222,7 @@ public class HeadObjectArgs {
     }
 
     public StringBuilder toQueryString() {
-        var sb = new StringBuilder();
-        if (this.partNumber != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("partNumber=").append(this.partNumber);
-        }
-        if (this.responseCacheControl != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-cache-control=").append(this.responseCacheControl);
-        }
-        if (this.responseContentDisposition != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-disposition=").append(this.responseContentDisposition);
-        }
-        if (this.responseContentEncoding != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-encoding=").append(this.responseContentEncoding);
-        }
-        if (this.responseContentLanguage != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-language=").append(this.responseContentLanguage);
-        }
-        if (this.responseContentType != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-type=").append(this.responseContentType);
-        }
-        if (this.responseExpires != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-expires=").append(this.responseExpires);
-        }
-        if (this.versionId != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("versionId").append(this.versionId);
-        }
-        return sb;
+        return new StringBuilder(UriEncodingUtils.getCanonicalizedQueryString(this.toQueryMap()));
     }
 
     public SortedMap<String, String> toQueryMap() {
@@ -279,25 +231,25 @@ public class HeadObjectArgs {
             map.put("partNumber", this.partNumber.toString());
         }
         if (this.responseCacheControl != null) {
-            map.put("response-cache-control", this.responseCacheControl);
+            map.put("response-cache-control", UriEncodingUtils.uriEncode(this.responseCacheControl));
         }
         if (this.responseContentDisposition != null) {
-            map.put("response-content-disposition", this.responseContentDisposition);
+            map.put("response-content-disposition", UriEncodingUtils.uriEncode(this.responseContentDisposition));
         }
         if (this.responseContentEncoding != null) {
-            map.put("response-content-encoding", this.responseContentEncoding);
+            map.put("response-content-encoding", UriEncodingUtils.uriEncode(this.responseContentEncoding));
         }
         if (this.responseContentLanguage != null) {
-            map.put("response-content-language", this.responseContentLanguage);
+            map.put("response-content-language", UriEncodingUtils.uriEncode(this.responseContentLanguage));
         }
         if (this.responseContentType != null) {
-            map.put("response-content-type", this.responseContentType);
+            map.put("response-content-type", UriEncodingUtils.uriEncode(this.responseContentType));
         }
         if (this.responseExpires != null) {
-            map.put("response-expires", this.responseExpires);
+            map.put("response-expires", UriEncodingUtils.uriEncode(this.responseExpires));
         }
         if (this.versionId != null) {
-            map.put("versionId", this.versionId);
+            map.put("versionId", UriEncodingUtils.uriEncode(this.versionId));
         }
         return map;
     }

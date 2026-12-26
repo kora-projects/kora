@@ -45,20 +45,22 @@ test {
     maxParallelForks = 5
 }
 
-sourceSets {
-    testGenerated {
-        java {
-            // every test that compiles generated code copies it to build/out/<name>/<mode>
-            def modeDirs = (project.file("build/out").listFiles() ?: [])
-                .findAll { it.directory }
-                .collectMany { (it.listFiles() ?: []).findAll { mode -> mode.directory } }
-                .sort()
-            java.srcDirs += modeDirs.findAll { it.name.startsWith("java-") }
-            pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
-                kotlin {
-                    sourceSets {
-                        testGenerated {
-                            modeDirs.findAll { it.name.startsWith("kotlin-") }.each { kotlin.srcDir(it) }
+if (System.getProperty('idea.sync.active') == 'true') {
+    sourceSets {
+        testGenerated {
+            java {
+                // every test that compiles generated code copies it to build/out/<name>/<mode>
+                def modeDirs = (project.file("build/out").listFiles() ?: [])
+                    .findAll { it.directory }
+                    .collectMany { (it.listFiles() ?: []).findAll { mode -> mode.directory } }
+                    .sort()
+                java.srcDirs += modeDirs.findAll { it.name.startsWith("java-") }
+                pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+                    kotlin {
+                        sourceSets {
+                            testGenerated {
+                                modeDirs.findAll { it.name.startsWith("kotlin-") }.each { kotlin.srcDir(it) }
+                            }
                         }
                     }
                 }

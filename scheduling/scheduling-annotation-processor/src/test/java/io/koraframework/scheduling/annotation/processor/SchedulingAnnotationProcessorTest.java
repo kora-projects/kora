@@ -3,8 +3,8 @@ package io.koraframework.scheduling.annotation.processor;
 import io.koraframework.annotation.processor.common.AbstractAnnotationProcessorTest;
 import io.koraframework.annotation.processor.common.TestUtils;
 import io.koraframework.config.annotation.processor.processor.ConfigParserAnnotationProcessor;
+import io.koraframework.config.common.ConfigMappingUtils;
 import io.koraframework.config.common.mapper.ConfigValueMapper;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import io.koraframework.scheduling.annotation.processor.db.ScheduledDbTest;
 import io.koraframework.scheduling.annotation.processor.jdk.ScheduledJdkAtFixedDelayTest;
@@ -13,8 +13,8 @@ import io.koraframework.scheduling.annotation.processor.jdk.ScheduledJdkOnceTest
 import io.koraframework.scheduling.annotation.processor.jdk.ScheduledJdkWithCronTest;
 import io.koraframework.scheduling.annotation.processor.quartz.ScheduledQuartzWithCron;
 import io.koraframework.scheduling.annotation.processor.quartz.ScheduledQuartzWithTrigger;
-import io.koraframework.scheduling.common.SchedulingJobConfig;
 import io.koraframework.scheduling.common.SchedulingModule;
+import io.koraframework.scheduling.common.telemetry.JobTelemetryConfig;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetryFactory;
 import io.koraframework.scheduling.common.telemetry.impl.NoopSchedulingTelemetry;
 import io.koraframework.scheduling.db.scheduler.KoraDbScheduler;
@@ -309,7 +309,7 @@ class SchedulingAnnotationProcessorTest extends AbstractAnnotationProcessorTest 
         cr.assertSuccess();
 
         ConfigValueMapper<Object> durationMapper = value -> java.time.Duration.ofSeconds(1);
-        var telemetryConfig = Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{SchedulingJobConfig.JobTelemetryConfig.class}, (proxy, method, args) -> null);
+        var telemetryConfig = Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{JobTelemetryConfig.class}, (proxy, method, args) -> null);
         ConfigValueMapper<Object> telemetryMapper = value -> telemetryConfig;
         var mapper = (ConfigValueMapper<?>) cr.loadClass("$TestClass_job_Config_ConfigValueMapper").getConstructors()[0].newInstance(durationMapper, telemetryMapper);
         var disabled = mapper.map(ConfigMappingUtils.fromMap(Map.of("enabled", false)).root());

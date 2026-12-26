@@ -1,6 +1,5 @@
 package io.koraframework.config.common;
 
-import io.koraframework.config.common.impl.SimpleConfigValueOrigin;
 import io.koraframework.config.common.origin.ConfigOrigin;
 
 public interface ConfigValueOrigin {

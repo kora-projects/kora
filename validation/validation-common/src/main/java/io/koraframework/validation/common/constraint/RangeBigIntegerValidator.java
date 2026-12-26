@@ -1,9 +1,9 @@
 package io.koraframework.validation.common.constraint;
 
+import io.koraframework.validation.common.RangeBoundary;
 import io.koraframework.validation.common.ValidationContext;
 import io.koraframework.validation.common.Validator;
 import io.koraframework.validation.common.Violation;
-import io.koraframework.validation.common.annotation.Range;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -13,20 +13,18 @@ import java.util.function.Predicate;
 
 final class RangeBigIntegerValidator implements Validator<BigInteger> {
 
-    private final BigInteger from;
-    private final BigInteger to;
-    private final Range.Boundary boundary;
+    private final String expectation;
 
     private final Predicate<BigInteger> fromPredicate;
     private final Predicate<BigInteger> toPredicate;
 
-    RangeBigIntegerValidator(double fromDouble, double toDouble, Range.Boundary boundary) {
+    RangeBigIntegerValidator(double fromDouble, double toDouble, RangeBoundary boundary) {
         if (toDouble < fromDouble)
             throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
 
-        this.from = BigDecimal.valueOf(fromDouble).toBigInteger();
-        this.to = BigDecimal.valueOf(toDouble).toBigInteger();
-        this.boundary = boundary;
+        var from = BigDecimal.valueOf(fromDouble).toBigInteger();
+        var to = BigDecimal.valueOf(toDouble).toBigInteger();
+        this.expectation = RangeExpectation.of(from, to, boundary);
         this.fromPredicate = switch (boundary) {
             case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(from) >= 0);
             case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(from) > 0);
@@ -41,13 +39,13 @@ final class RangeBigIntegerValidator implements Validator<BigInteger> {
     @Override
     public List<Violation> validate(BigInteger value, ValidationContext context) {
         if (value == null) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was null"));
+            return List.of(context.violates(expectation + ", but was null"));
         }
 
         if (!fromPredicate.test(value)) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was smaller: " + value));
+            return List.of(context.violates(expectation + ", but was smaller: " + value));
         } else if (!toPredicate.test(value)) {
-            return List.of(context.violates("Should be in range from '" + from + "' to '" + to + "', but was greater: " + value));
+            return List.of(context.violates(expectation + ", but was greater: " + value));
         }
 
         return Collections.emptyList();

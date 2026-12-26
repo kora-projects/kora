@@ -2,9 +2,9 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import io.koraframework.openapi.generator.SecurityData
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.SecurityData
 import org.openapitools.codegen.CodegenSecurity
-import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 
@@ -12,19 +12,7 @@ class ClientSecuritySchemaGenerator : AbstractKotlinGenerator<Map<String, Any>>(
     private val generatorLog = LoggerFactory.getLogger(ClientSecuritySchemaGenerator::class.java)
 
     override fun generate(ctx: Map<String, Any>): FileSpec {
-        val className = ClassName(apiPackage, "ApiSecurity")
-        val b = TypeSpec.interfaceBuilder(className)
-            .addAnnotation(generated())
-            .addAnnotation(Classes.module.asKt())
-            .addType(
-                TypeSpec.companionObjectBuilder()
-                    .addProperty(
-                        PropertySpec.builder("log", Logger::class.asClassName())
-                            .initializer("%T.getLogger(%T::class.java)", LoggerFactory::class.asClassName(), className)
-                            .build()
-                    )
-                    .build()
-            )
+        val b = moduleWithLogger(ClassName(apiPackage, "ApiSecurity"))
         val authMethods = ctx["authMethods"] as List<CodegenSecurity>
         val tags = mutableSetOf<String>()
         tags.addAll(security.interceptorTagBySecurityRequirement.values)

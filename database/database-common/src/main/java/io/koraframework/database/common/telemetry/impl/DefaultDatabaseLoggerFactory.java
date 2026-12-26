@@ -1,6 +1,6 @@
 package io.koraframework.database.common.telemetry.impl;
 
-import io.koraframework.database.common.QueryContext;
+import io.koraframework.database.common.telemetry.QueryContext;
 import io.koraframework.logging.common.arg.StructuredArgument;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;

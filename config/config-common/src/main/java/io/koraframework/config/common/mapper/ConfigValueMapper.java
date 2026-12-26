@@ -2,8 +2,8 @@ package io.koraframework.config.common.mapper;
 
 import io.koraframework.common.annotation.Mapping;
 import io.koraframework.config.common.ConfigValue;
+import io.koraframework.config.common.ConfigValueException;
 import io.koraframework.config.common.annotation.ConfigMapper;
-import io.koraframework.config.common.exception.ConfigValueException;
 import org.jspecify.annotations.Nullable;
 
 import java.util.function.Function;

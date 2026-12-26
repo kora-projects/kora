@@ -7,6 +7,8 @@ import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
+import com.google.devtools.ksp.symbol.KSValueParameter
 import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -138,23 +140,7 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Base
             val mb = FunSpec.builder("_component" + componentCounter++)
                 .returns(componentType)
             mb.addCode("return %T(", component.toClassName())
-            for (i in constructor.parameters.indices) {
-                val parameter = constructor.parameters[i]
-                val tag = parameter.parseTag()
-                val ps = ParameterSpec.builder(parameter.name!!.asString(), parameter.type.toTypeName())
-                if (tag != null) {
-                    ps.addAnnotation(tag.toTagAnnotation())
-                }
-                mb.addParameter(ps.build())
-                if (i > 0) {
-                    mb.addCode(", ")
-                }
-                mb.addCode("%N", parameter.name?.asString())
-            }
-            val tag = component.parseTag()
-            if (tag != null) {
-                mb.addAnnotation(tag.toTagAnnotation())
-            }
+            mb.addParametersAndTag(component, constructor.parameters)
             if (component.findAnnotation(CommonClassNames.root) != null) {
                 mb.addAnnotation(CommonClassNames.root)
             }
@@ -174,23 +160,7 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Base
                 val mb = FunSpec.builder("_component" + componentCounter++)
                     .returns(componentType)
                 mb.addCode("return %N.%N(", moduleName, component.simpleName.asString())
-                for (i in component.parameters.indices) {
-                    val parameter = component.parameters[i]
-                    val tag = parameter.parseTag()
-                    val ps = ParameterSpec.builder(parameter.name!!.asString(), parameter.type.toTypeName())
-                    if (tag != null) {
-                        ps.addAnnotation(tag.toTagAnnotation())
-                    }
-                    mb.addParameter(ps.build())
-                    if (i > 0) {
-                        mb.addCode(", ")
-                    }
-                    mb.addCode("%N", parameter.name?.asString())
-                }
-                val tag = component.parseTag()
-                if (tag != null) {
-                    mb.addAnnotation(tag.toTagAnnotation())
-                }
+                mb.addParametersAndTag(component, component.parameters)
                 if (component.findAnnotation(CommonClassNames.defaultComponent) != null) {
                     mb.addAnnotation(CommonClassNames.defaultComponent)
                 }
@@ -204,5 +174,24 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Base
         val typeSpec = b.addType(companion.build()).build()
         val fileSpec = FileSpec.builder(packageName, typeSpec.name!!).addType(typeSpec).build()
         fileSpec.writeTo(environment.codeGenerator, Dependencies.ALL_FILES)
+    }
+
+    private fun FunSpec.Builder.addParametersAndTag(component: KSDeclaration, parameters: List<KSValueParameter>) {
+        for ((i, parameter) in parameters.withIndex()) {
+            val tag = parameter.parseTag()
+            val ps = ParameterSpec.builder(parameter.name!!.asString(), parameter.type.toTypeName())
+            if (tag != null) {
+                ps.addAnnotation(tag.toTagAnnotation())
+            }
+            addParameter(ps.build())
+            if (i > 0) {
+                addCode(", ")
+            }
+            addCode("%N", parameter.name?.asString())
+        }
+        val tag = component.parseTag()
+        if (tag != null) {
+            addAnnotation(tag.toTagAnnotation())
+        }
     }
 }

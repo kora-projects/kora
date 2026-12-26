@@ -3,6 +3,7 @@ package io.koraframework.database.annotation.processor;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.JavaFile;
 import io.koraframework.annotation.processor.common.*;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;

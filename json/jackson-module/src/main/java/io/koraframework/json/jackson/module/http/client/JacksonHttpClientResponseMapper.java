@@ -2,7 +2,7 @@ package io.koraframework.json.jackson.module.http.client;
 
 import io.koraframework.application.graph.TypeRef;
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;

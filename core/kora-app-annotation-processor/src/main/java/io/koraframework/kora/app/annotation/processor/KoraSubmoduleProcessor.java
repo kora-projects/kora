@@ -3,7 +3,7 @@ package io.koraframework.kora.app.annotation.processor;
 import com.palantir.javapoet.*;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.*;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;

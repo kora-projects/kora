@@ -1,7 +1,6 @@
 package io.koraframework.http.client.common.response.mapper;
 
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
 import io.koraframework.json.common.JsonReader;
 
 import java.io.IOException;

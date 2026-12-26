@@ -5,9 +5,6 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import io.koraframework.application.graph.exception.MoreThanOneConditionalNodeMatches;
-import io.koraframework.application.graph.exception.NoneOfConditionalNodeMatches;
-import io.koraframework.application.graph.internal.NodeImpl;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Disabled;
@@ -406,6 +403,31 @@ class GraphTest {
         graph.graph.refresh(graph.node4());
 
         assertThat(object2.refreshTime).isGreaterThan(beforeRefresh);
+    }
+
+    @Test
+    void refreshListenerFailureIsLoggedWithCause() {
+        var log = (Logger) LoggerFactory.getLogger(RefreshListener.class);
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        log.addAppender(events);
+        var oldLevel = log.getLevel();
+        log.setLevel(Level.WARN);
+
+        try {
+            RefreshListener listener = () -> {
+                throw new IllegalStateException("listener failed");
+            };
+            var draw = new ApplicationGraphDraw(RefreshListener.class);
+            var node = draw.addNode(RefreshListener.class, null, null, List.of(), List.of(), List.of(), _ -> listener);
+            draw.init().refresh(node);
+
+            assertThat(events.list).isNotEmpty()
+                .allSatisfy(event -> assertThat(event.getThrowableProxy().getMessage()).isEqualTo("listener failed"));
+        } finally {
+            log.setLevel(oldLevel);
+            log.detachAppender(events);
+        }
     }
 
     @Test

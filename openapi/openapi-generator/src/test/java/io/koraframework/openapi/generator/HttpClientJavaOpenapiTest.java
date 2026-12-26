@@ -10,9 +10,9 @@ import io.koraframework.http.client.common.HttpClient;
 import io.koraframework.http.client.common.declarative.DeclarativeHttpClientOperationData;
 import io.koraframework.http.client.common.declarative.HttpClientOperationConfig;
 import io.koraframework.http.client.common.interceptor.HttpClientInterceptor;
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
-import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
 import io.koraframework.http.client.common.response.SimpleHttpClientResponse;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapperModule;
 import io.koraframework.http.client.common.telemetry.HttpClientTelemetryFactory;
 import io.koraframework.http.client.symbol.processor.HttpClientSymbolProcessorProvider;
 import io.koraframework.http.common.HttpResponseEntity;
@@ -1275,6 +1275,20 @@ public class HttpClientJavaOpenapiTest extends BaseJavaOpenapiTest {
             .map(d -> d.getSource() + ":" + d.getLineNumber() + " [" + d.getCode() + "] " + d.getMessage(Locale.ENGLISH))
             .toList();
         assertTrue(problems.isEmpty(), String.join("\n", problems));
+    }
+
+    @Test
+    void byteArrayFormPartOfJsonSuffixTypeHasDefaultWriter() throws Exception {
+        var spec = openapiSourcesDir.resolve("bytes.yaml");
+        Files.writeString(spec, Files.readString(Path.of(getClass().getResource("/example/petstoreV3_form_parts.yaml").toURI()))
+            .replace("contentType: application/base64", "contentType: application/problem+json"));
+        var files = generate("petstoreV3_form_parts_bytes", "java-client", spec.toUri().toURL().toExternalForm(), new SwaggerParams.Options());
+        var formParts = Files.readString(files.stream()
+            .map(File::toPath)
+            .filter(path -> path.getFileName().toString().equals("ApiFormPartsModule.java"))
+            .findFirst()
+            .orElseThrow()).replaceAll("\\s+", " ");
+        assertTrue(formParts.contains("default HttpClientParameterWriter<byte[]> byteArrayApplicationProblemJsonFormPartWriter("), formParts);
     }
 
     @Test

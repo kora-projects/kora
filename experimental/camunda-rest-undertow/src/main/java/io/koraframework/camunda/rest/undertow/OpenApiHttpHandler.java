@@ -209,7 +209,7 @@ final class OpenApiHttpHandler implements HttpHandler {
                               HttpServerResponse httpResponse) {
         var headers = httpResponse.headers();
         exchange.setStatusCode(httpResponse.code());
-        setHeaders(exchange.getResponseHeaders(), headers, null);
+        setHeaders(exchange.getResponseHeaders(), headers);
         var body = httpResponse.body();
         if (body == null) {
             exchange.endExchange();
@@ -229,13 +229,10 @@ final class OpenApiHttpHandler implements HttpHandler {
         }
     }
 
-    private void setHeaders(HeaderMap responseHeaders, HttpHeaders headers, @Nullable String contentType) {
+    private void setHeaders(HeaderMap responseHeaders, HttpHeaders headers) {
         for (var header : headers) {
             var key = header.getKey();
             if (key.equals("server")) {
-                continue;
-            }
-            if (key.equals("content-type") && contentType != null) {
                 continue;
             }
             if (key.equals("content-length")) {

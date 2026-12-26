@@ -47,6 +47,7 @@ public class BuildEnvironment {
                 return;
             }
         } catch (IOException e) {
+            logger.warn("Can't locate the build directory, Kora annotation processors log is not written to a file", e);
             INIT.set(false);
             return;
         }
@@ -62,7 +63,7 @@ public class BuildEnvironment {
         kora.setAdditive(false);
         kora.detachAndStopAllAppenders();
         var consoleAppender = new ConsoleAppender<ILoggingEvent>();
-        var fileName = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'hh-mm-ss").format(LocalDateTime.now()) + ".log";
+        var fileName = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss").format(LocalDateTime.now()) + ".log";
         var file = buildDir.resolve("kora").resolve("log").resolve(fileName);
 
         var fileAppender = new NonLockingFileAppender(file, createEncoder(ctx));

@@ -1,10 +1,10 @@
 package io.koraframework.s3.client.symbol.processor
 
+import io.koraframework.config.common.ConfigMappingUtils
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.*
 import org.mockito.Mockito.*
-import io.koraframework.config.common.util.ConfigMappingUtils
 import io.koraframework.http.common.body.HttpBodyInput
 import io.koraframework.s3.client.kora.S3Credentials
 import io.koraframework.s3.client.kora.model.request.GetObjectArgs

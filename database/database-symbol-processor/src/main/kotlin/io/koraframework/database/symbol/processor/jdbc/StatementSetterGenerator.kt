@@ -2,8 +2,11 @@ package io.koraframework.database.symbol.processor.jdbc
 
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.QueryWithParameters
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcNativeType
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcNativeTypes
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcTypes
 import io.koraframework.database.symbol.processor.model.QueryParameter
+import io.koraframework.database.symbol.processor.model.QueryWithParameters
 import io.koraframework.ksp.common.FieldFactory
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.parseMappingData
@@ -31,15 +34,7 @@ object StatementSetterGenerator {
                 if (nativeType != null && mapping == null) {
                     if (parameter.type.isMarkedNullable) {
                         controlFlow("%L.let", parameterName) {
-                            controlFlow("if (it == null)") {
-                                for (idx in sqlParameter.sqlIndexes) {
-                                    add(nativeType.bindNull("_stmt", idx + 1)).add("\n")
-                                }
-                                nextControlFlow("else")
-                                for (idx in sqlParameter.sqlIndexes) {
-                                    add(nativeType.bind("_stmt", "it", idx + 1)).add("\n")
-                                }
-                            }
+                            setNullable(nativeType, sqlParameter.sqlIndexes)
                         }
                     } else {
                         for (idx in sqlParameter.sqlIndexes) {
@@ -72,15 +67,7 @@ object StatementSetterGenerator {
                     if (nativeType != null && mapping == null) {
                         if (parameter.type.isMarkedNullable || field.type.isMarkedNullable) {
                             controlFlow("%N%L%L.let", parameterName, receiverCall, field.accessor(parameter.type.isMarkedNullable || field.parentNullable)) {
-                                controlFlow("if (it == null)") {
-                                    for (idx in sqlParameter.sqlIndexes) {
-                                        add(nativeType.bindNull("_stmt", idx + 1)).add("\n")
-                                    }
-                                    nextControlFlow("else")
-                                    for (idx in sqlParameter.sqlIndexes) {
-                                        add(nativeType.bind("_stmt", "it", idx + 1)).add("\n")
-                                    }
-                                }
+                                setNullable(nativeType, sqlParameter.sqlIndexes)
                             }
                         } else {
                             for (idx in sqlParameter.sqlIndexes) {
@@ -122,6 +109,18 @@ object StatementSetterGenerator {
         if (batchParam != null) {
             addStatement("_stmt.addBatch()")
             endControlFlow()
+        }
+    }
+
+    private fun CodeBlock.Builder.setNullable(nativeType: JdbcNativeType, sqlIndexes: List<Int>) {
+        controlFlow("if (it == null)") {
+            for (idx in sqlIndexes) {
+                add(nativeType.bindNull("_stmt", idx + 1)).add("\n")
+            }
+            nextControlFlow("else")
+            for (idx in sqlIndexes) {
+                add(nativeType.bind("_stmt", "it", idx + 1)).add("\n")
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 package io.koraframework.config.common.factory;
 
-import io.koraframework.config.common.util.ConfigMappingUtils;
-import io.koraframework.config.common.util.ConfigMergingUtils;
+import io.koraframework.config.common.ConfigMappingUtils;
+import io.koraframework.config.common.ConfigMergingUtils;
 import org.junit.jupiter.api.Test;
 import io.koraframework.config.common.ConfigValue;
 import io.koraframework.config.common.ConfigValuePath;

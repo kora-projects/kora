@@ -8,7 +8,7 @@ import io.koraframework.annotation.processor.common.TestUtils.CompilationErrorEx
 import io.koraframework.annotation.processor.common.TestUtils.ProcessorOptions;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Node;
-import io.koraframework.application.graph.internal.NodeImpl;
+import io.koraframework.application.graph.NodeImpl;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.kora.app.annotation.processor.app.*;
 import org.assertj.core.api.Assertions;

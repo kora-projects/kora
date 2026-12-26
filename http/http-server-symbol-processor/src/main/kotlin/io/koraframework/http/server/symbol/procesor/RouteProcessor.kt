@@ -227,8 +227,8 @@ class RouteProcessor {
     private fun FunSpec.Builder.generateParameterDeclaration(param: KSValueParameter, annotation: KSAnnotation?, requestName: String) {
         if (annotation != null) {
             when (annotation.annotationType.toTypeName()) {
-                query -> parseQueryParameter(param, annotation, requestName)
-                header -> parseHeaderParameter(param, annotation, requestName)
+                query -> parseMultiValueParameter(param, annotation, requestName, ExtractorFunctions.query, "parseQuerySome")
+                header -> parseMultiValueParameter(param, annotation, requestName, ExtractorFunctions.header, "parseHeaderSome")
                 path -> parsePathParameter(param, annotation, requestName)
                 cookie -> parseCookieParameter(param, annotation, requestName)
                 else -> error("Unexpected HTTP parameter annotation: $annotation")
@@ -299,15 +299,17 @@ class RouteProcessor {
         if (extractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, extractor, requestName, name)
         } else {
-            val stringExtractor = ExtractorFunctions.path[STRING]!!
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            addCode("val %N = ", parameterName).check400 {
-                addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
-            }
+            readValue(parameterName, parameterTypeName.copy(nullable = false), requestName, name, ExtractorFunctions.path)
         }
     }
 
-    private fun FunSpec.Builder.parseHeaderParameter(parameter: KSValueParameter, annotation: KSAnnotation, requestName: String) {
+    private fun FunSpec.Builder.parseMultiValueParameter(
+        parameter: KSValueParameter,
+        annotation: KSAnnotation,
+        requestName: String,
+        extractors: Map<TypeName, MemberName>,
+        collectionExtractorPrefix: String
+    ) {
         val name = annotation.findValueNoDefault<String>("value").let {
             if (it.isNullOrBlank()) {
                 parameter.name!!.asString()
@@ -319,50 +321,17 @@ class RouteProcessor {
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
         val parameterTypeName = parameter.expandedTypeName(parameterType)
-        val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName]
+        val supportedTypeExtractor = extractors[parameterTypeName]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
         }
         if (parameterType.isList()) {
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            if (parameterTypeName.isNullable) {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeListNullable")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            } else {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeList")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            }
+            readCollection(parameterName, parameterTypeName, requestName, name, "${collectionExtractorPrefix}List")
         } else if (parameterType.isSet()) {
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            if (parameterTypeName.isNullable) {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeSetNullable")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            } else {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeSet")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            }
+            readCollection(parameterName, parameterTypeName, requestName, name, "${collectionExtractorPrefix}Set")
         } else {
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            if (parameterTypeName.isNullable) {
-                val stringExtractor = ExtractorFunctions.header[STRING.copy(true)]!!
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S)?.let(%N::read)", stringExtractor, requestName, name, readerParameterName)
-                }
-            } else {
-                val stringExtractor = ExtractorFunctions.header[STRING]!!
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
-                }
-            }
+            readValue(parameterName, parameterTypeName, requestName, name, extractors)
         }
     }
 
@@ -381,76 +350,26 @@ class RouteProcessor {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
         }
-        if (parameterTypeName.isNullable) {
-            val stringExtractor = ExtractorFunctions.cookie[STRING.copy(true)]!!
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            addCode("val %N = ", parameterName).check400 {
-                addStatement("%M(%N, %S)?.let(%N::read)", stringExtractor, requestName, name, readerParameterName)
-            }
-        } else {
-            val stringExtractor = ExtractorFunctions.cookie[STRING]!!
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            addCode("val %N = ", parameterName).check400 {
-                addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
-            }
+        readValue(parameterName, parameterTypeName, requestName, name, ExtractorFunctions.cookie)
+    }
+
+    private fun FunSpec.Builder.readCollection(parameterName: String, parameterTypeName: TypeName, requestName: String, name: String, extractorName: String) {
+        val extractor = MemberName(
+            "io.koraframework.http.server.common.request.HttpRequestHandlerUtils",
+            if (parameterTypeName.isNullable) "${extractorName}Nullable" else extractorName
+        )
+        addCode("val %N = ", parameterName).check400 {
+            addStatement("%M(%N, %S, %N)", extractor, requestName, name, "_${parameterName}StringParameterReader")
         }
     }
 
-    private fun FunSpec.Builder.parseQueryParameter(parameter: KSValueParameter, annotation: KSAnnotation, requestName: String) {
-        val name = annotation.findValueNoDefault<String>("value").let {
-            if (it.isNullOrBlank()) {
-                parameter.name!!.asString()
-            } else {
-                it
-            }
-        }
-        val parameterName = parameter.name!!.asString()
-        val parameterType = parameter.expandedType()
-        val parameterTypeName = parameter.expandedTypeName(parameterType)
-        val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName]
-        if (supportedTypeExtractor != null) {
-            addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
-            return
-        }
-        if (parameterType.isList()) {
-            val readerParameterName = "_${parameterName}StringParameterReader"
+    private fun FunSpec.Builder.readValue(parameterName: String, parameterTypeName: TypeName, requestName: String, name: String, extractors: Map<TypeName, MemberName>) {
+        val readerParameterName = "_${parameterName}StringParameterReader"
+        addCode("val %N = ", parameterName).check400 {
             if (parameterTypeName.isNullable) {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeListNullable")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
+                addStatement("%M(%N, %S)?.let(%N::read)", extractors[STRING.copy(true)]!!, requestName, name, readerParameterName)
             } else {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeList")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            }
-        } else if (parameterType.isSet()) {
-            val readerParameterName = "_${parameterName}StringParameterReader"
-            if (parameterTypeName.isNullable) {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeSetNullable")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            } else {
-                val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeSet")
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
-                }
-            }
-        } else {
-            if (parameterTypeName.isNullable) {
-                val stringExtractor = ExtractorFunctions.query[STRING.copy(true)]!!
-                val readerParameterName = "_${parameterName}StringParameterReader"
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(%N, %S)?.let(%N::read)", stringExtractor, requestName, name, readerParameterName)
-                }
-            } else {
-                val stringExtractor = ExtractorFunctions.query[STRING]!!
-                val readerParameterName = "_${parameterName}StringParameterReader"
-                addCode("val %N = ", parameterName).check400 {
-                    addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
-                }
+                addStatement("%N.read(%M(%N, %S))", readerParameterName, extractors[STRING]!!, requestName, name)
             }
         }
     }

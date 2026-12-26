@@ -1,7 +1,7 @@
 package io.koraframework.config.common.mapper;
 
+import io.koraframework.config.common.ConfigMappingUtils;
 import io.koraframework.config.common.ConfigValuePath;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;

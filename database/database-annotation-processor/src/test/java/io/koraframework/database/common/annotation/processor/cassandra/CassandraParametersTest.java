@@ -12,13 +12,13 @@ import io.koraframework.application.graph.TypeRef;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.database.cassandra.CassandraExecutor;
 import io.koraframework.database.cassandra.mapper.parameter.CassandraParameterColumnMapper;
-import io.koraframework.database.common.QueryContext;
 import io.koraframework.database.common.annotation.processor.DbTestUtils;
 import io.koraframework.database.common.annotation.processor.cassandra.repository.AllowedParametersRepository;
 import io.koraframework.database.common.annotation.processor.entity.TestEntityJavaBean;
 import io.koraframework.database.common.annotation.processor.entity.TestEntityRecord;
 import io.koraframework.database.common.annotation.processor.entity.TestEntityRecord.TestUnknownType;
 import io.koraframework.database.common.annotation.processor.entity.TestEntityRecord.UnknownTypeField;
+import io.koraframework.database.common.telemetry.QueryContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 

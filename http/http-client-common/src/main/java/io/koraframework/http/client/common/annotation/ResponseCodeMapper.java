@@ -1,6 +1,6 @@
 package io.koraframework.http.client.common.annotation;
 
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;
 
 import java.lang.annotation.*;
 

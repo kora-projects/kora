@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
-import io.koraframework.openapi.generator.CodegenParams
-import io.koraframework.openapi.generator.SecurityData
-import io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.CodegenParams
+import io.koraframework.openapi.generator.common.SecurityData
+import io.koraframework.openapi.generator.common.CodegenParams.ClientResponseMode.SUCCESSFUL
 import org.apache.commons.lang3.StringUtils
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.CodegenResponse
@@ -15,12 +16,8 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         val b = TypeSpec.interfaceBuilder(ctx["classname"] as String)
             .addAnnotation(generated())
             .addAnnotation(buildHttpClientAnnotation(ctx))
-        for (operation in ctx.operations.operation) {
-            b.addFunction(buildFunction(ctx, operation))
-            if (operation.hasFormParams) {
-                b.addType(buildFormParamsRecord(ctx, operation))
-            }
-        }
+        b.addFunctions(ctx.operations.operation.map { buildFunction(ctx, it) })
+        b.addTypes(buildFormParamsRecords(ctx))
         successfulResponseExceptionResponses(ctx).forEach { b.addType(buildResponseException(ctx, it)) }
 
         return FileSpec.get(apiPackage, b.build())
@@ -106,38 +103,14 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         if (operation.isDeprecated) {
             b.addAnnotation(AnnotationSpec.builder(Deprecated::class.asClassName()).addMember("%S", "deprecated").build())
         }
-        b.returns(clientReturnType(ctx, operation))
+        b.returns(clientReturnType(ctx, operation).asKt())
         if (operation.hasAuthMethods && params.authAsMethodArgument) {
             b.addParameter(this.buildAuthParameter(operation));
         }
         if (hasRawBodyHeaders(operation)) {
             b.addParameter(httpHeadersParameter())
         }
-        for (param in operation.allParams) {
-            if (param.isFormParam) {
-                continue  // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch({ h -> h.paramName.equals(param.paramName) })) {
-                continue
-            }
-            b.addParameter(this.buildParameter(ctx, operation, param))
-        }
-        if (operation.hasFormParams) {
-            val className = ClassName(
-                apiPackage, ctx.get("classname") as String, StringUtils.capitalize(operation.operationId) + "FormParam"
-            )
-            val mapper = ClassName(
-                apiPackage, ctx.get("classname") as String + "ClientRequestMappers", StringUtils.capitalize(operation.operationId) + "FormParamRequestMapper"
-            )
-            val parameter = ParameterSpec.builder("form", className)
-                .addAnnotation(
-                    AnnotationSpec.builder(Classes.mapping.asKt())
-                        .addMember("value = %T::class", mapper)
-                        .build()
-                )
-                .build()
-            b.addParameter(parameter)
-        }
+        b.addParameters(buildOperationParameters(ctx, operation))
         return b.build()
     }
 
@@ -155,44 +128,6 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         return ParameterSpec.builder("additionalHeaders", Classes.httpHeaders.asKt())
             .addAnnotation(AnnotationSpec.builder(Classes.header.asKt()).build())
             .build()
-    }
-
-    private fun clientReturnType(ctx: OperationsMap, operation: CodegenOperation): TypeName {
-        streamingClientReturnType(operation, com.palantir.javapoet.ClassName.get(apiPackage, ctx["classname"].toString() + "Responses")
-            .nestedClass(capitalize(operation.operationId) + "ApiResponse"))?.let { return it.asKt() }
-        val responseClassName = fullResponseType(ctx, operation)
-        if (params.clientResponseMode != SUCCESSFUL) {
-            return responseClassName
-        }
-        val successfulResponses = operation.responses
-            .filter { isSuccessCode(it) }
-        if (successfulResponses.size == 1) {
-            val response = successfulResponses.first()
-            return if (operation.responses.size == 1)
-                responseClassName
-            else
-                responseClassName.nestedClass(StringUtils.capitalize(operation.operationId) + response.code + "ApiResponse")
-        }
-        if (successfulResponses.size > 1) {
-            val dataType = successfulResponses.first().dataType
-            if (dataType != null && successfulResponses.all { dataType == it.dataType }) {
-                return responseClassName.nestedClass(responseClassName.simpleName.removeSuffix("ApiResponse") + sanitizeSharedResponseName(dataType) + "ApiResponse")
-            }
-        }
-        return responseClassName
-    }
-
-    private fun usesSuccessfulResponseMapper(ctx: OperationsMap, operation: CodegenOperation): Boolean {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation) ||
-            rawResponseEntityType(operation) == null && clientReturnType(ctx, operation) != fullResponseType(ctx, operation))
-    }
-
-    private fun hasErrorResponses(operation: CodegenOperation): Boolean {
-        return operation.responses.any { !isSuccessCode(it) }
-    }
-
-    private fun fullResponseType(ctx: OperationsMap, operation: CodegenOperation): ClassName {
-        return ClassName(apiPackage, ctx.get("classname").toString() + "Responses", StringUtils.capitalize(operation.operationId) + "ApiResponse")
     }
 
     private fun successfulResponseExceptionResponses(ctx: OperationsMap): List<CodegenResponse> {
@@ -231,21 +166,6 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         }
         constructor.addParameter("body", BYTE_ARRAY)
         return b.primaryConstructor(constructor.build()).build()
-    }
-
-    private fun sanitizeSharedResponseName(dataType: String): String {
-        val name = dataType.replace(Regex("[^a-zA-Z0-9]"), "")
-        return if (name.isBlank()) "Content" else StringUtils.capitalize(name)
-    }
-
-    companion object {
-        fun responseExceptionSimpleName(ctx: OperationsMap, response: CodegenResponse): String {
-            val responseName = response.dataType?.let {
-                val name = it.replace(Regex("[^a-zA-Z0-9]"), "")
-                if (name.isBlank()) "Content" else StringUtils.capitalize(name)
-            } ?: "NoContent"
-            return ctx.get("classname").toString() + responseName + "HttpClientResponseException"
-        }
     }
 
     private fun buildAuthParameter(op: CodegenOperation): ParameterSpec {

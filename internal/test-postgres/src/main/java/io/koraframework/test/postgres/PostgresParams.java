@@ -14,7 +14,7 @@ public record PostgresParams(String host, int port, String db, String user, Stri
         return DriverManager.getConnection(jdbcUrl(), user, password);
     }
 
-    public PostgresParams withDb(String db) {
+    PostgresParams withDb(String db) {
         return new PostgresParams(host, port, db, user, password);
     }
 

@@ -61,9 +61,9 @@ final class UndertowCamundaHttpServer implements Lifecycle, ReadinessProbe {
                 var data = StructuredArgument.marker("port", port);
                 logger.info(data, "Camunda HTTP Server (Undertow) started on port {} in {}", port, TimeUtils.tookForLogging(started));
             } catch (Exception e) {
-                if (e.getCause() instanceof BindException be) {
+                if (e.getCause() instanceof BindException) {
                     throw new RuntimeException("Camunda HTTP Server (Undertow) failed to start, cause port '%s' is already in use"
-                        .formatted(config.get().port()), be);
+                        .formatted(config.get().port()), e);
                 } else {
                     throw new RuntimeException("Camunda HTTP Server (Undertow) failed to start on port '%s', due to: %s"
                         .formatted(config.get().port(), e.getMessage()), e);
@@ -79,17 +79,25 @@ final class UndertowCamundaHttpServer implements Lifecycle, ReadinessProbe {
             final long started = TimeUtils.started();
             this.gracefulShutdown.shutdown();
             final Duration shutdownAwait = this.config.get().shutdownWait();
+            boolean interrupted = false;
             try {
                 logger.debug("Camunda HTTP Server (Undertow) awaiting graceful shutdown...");
                 if (!this.gracefulShutdown.awaitShutdown(shutdownAwait.toMillis())) {
                     logger.warn("Camunda HTTP Server (Undertow) failed completing graceful shutdown in {}", shutdownAwait);
                 }
             } catch (InterruptedException e) {
+                interrupted = true;
                 logger.warn("Camunda HTTP Server (Undertow) failed completing graceful shutdown in {}", shutdownAwait, e);
             }
 
-            this.undertow.stop();
-            this.undertow = null;
+            try {
+                this.undertow.stop();
+                this.undertow = null;
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             logger.info("Camunda HTTP Server (Undertow) stopped in {}", TimeUtils.tookForLogging(started));
         }
     }

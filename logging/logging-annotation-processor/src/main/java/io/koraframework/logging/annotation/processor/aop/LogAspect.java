@@ -24,7 +24,6 @@ import static io.koraframework.logging.annotation.processor.aop.LogAspectUtils.*
 public class LogAspect implements KoraAspect {
 
     private static final String RESULT_VAR_NAME = "__result";
-    private static final String ELEMENT_VAR_NAME = "__element";
     private static final String ERROR_VAR_NAME = "__error";
     private static final String DATA_IN_VAR_NAME = "__dataIn";
     private static final String DATA_OUT_VAR_NAME = "__dataOut";
@@ -104,43 +103,14 @@ public class LogAspect implements KoraAspect {
                 resultWriter = null;
             }
 
-            if (isVoid || logResultLevel == null) {
-                b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
-            } else if (logOutLevel.equals(logResultLevel)) {
-                ifLogLevelEnabled(b, loggerFieldName, logOutLevel, () -> {
-                    b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
-                }).add("\n");
-            } else {
-                ifLogLevelEnabled(b, loggerFieldName, logResultLevel, () -> {
-                    b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
-                    b.add("$<\n} else {$>\n");
-                    b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
-                });
-            }
+            this.addLogOut(b, loggerFieldName, logOutLevel, logResultLevel, resultWriter);
         }
         if (!isVoid) {
             b.addStatement("return $N", RESULT_VAR_NAME);
         }
         b.nextControlFlow("catch(Throwable $L)", ERROR_VAR_NAME);
         b.beginControlFlow("if ($N.isWarnEnabled())", loggerFieldName);
-        var errorWriterBuilder = CodeBlock.builder()
-            .add("var $N = $T.marker($S, ", DATA_ERROR_VAR_NAME, structuredArgument, "data")
-            .beginControlFlow("gen ->")
-            .addStatement("gen.writeStartObject()")
-            .addStatement("gen.writeStringProperty($S, $L.getClass().getCanonicalName())", "errorType", ERROR_VAR_NAME)
-            .addStatement("gen.writeStringProperty($S, $L.getMessage())", "errorMessage", ERROR_VAR_NAME)
-            .addStatement("gen.writeEndObject()")
-            .endControlFlow(")");
-
-        b.add(errorWriterBuilder.build());
-        b.add("\n");
-        b.beginControlFlow("if($N.isDebugEnabled())", loggerFieldName);
-        b.addStatement("$N.$L($N, $S, $L)", loggerFieldName, "warn", DATA_ERROR_VAR_NAME, MESSAGE_OUT, ERROR_VAR_NAME);
-        b.nextControlFlow("else");
-        b.addStatement("$N.$L($N, $S)", loggerFieldName, "warn", DATA_ERROR_VAR_NAME, MESSAGE_OUT);
-        b.endControlFlow();
+        this.addLogError(b, loggerFieldName);
         b.endControlFlow();
         b.addStatement("throw $L", ERROR_VAR_NAME);
         b.endControlFlow();
@@ -187,38 +157,9 @@ public class LogAspect implements KoraAspect {
             }
 
             b.beginControlFlow("if($L == null)", ERROR_VAR_NAME);
-            if (isVoid || logResultLevel == null) {
-                b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
-            } else if (logOutLevel.equals(logResultLevel)) {
-                ifLogLevelEnabled(b, loggerFieldName, logOutLevel, () -> {
-                    b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
-                }).add("\n");
-            } else {
-                ifLogLevelEnabled(b, loggerFieldName, logResultLevel, () -> {
-                    b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
-                    b.add("$<\n} else {$>\n");
-                    b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
-                });
-            }
+            this.addLogOut(b, loggerFieldName, logOutLevel, logResultLevel, resultWriter);
             b.nextControlFlow("else");
-            var errorWriterBuilder = CodeBlock.builder()
-                .add("var $N = $T.marker($S, ", DATA_ERROR_VAR_NAME, structuredArgument, "data")
-                .beginControlFlow("gen ->")
-                .addStatement("gen.writeStartObject()")
-                .addStatement("gen.writeStringProperty($S, $L.getClass().getCanonicalName())", "errorType", ERROR_VAR_NAME)
-                .addStatement("gen.writeStringProperty($S, $L.getMessage())", "errorMessage", ERROR_VAR_NAME)
-                .addStatement("gen.writeEndObject()")
-                .endControlFlow(")");
-
-            b.add(errorWriterBuilder.build());
-            b.add("\n");
-            b.beginControlFlow("if($N.isDebugEnabled())", loggerFieldName);
-            b.addStatement("$N.$L($N, $S, $L)", loggerFieldName, "warn", DATA_ERROR_VAR_NAME, MESSAGE_OUT, ERROR_VAR_NAME);
-            b.nextControlFlow("else");
-            b.addStatement("$N.$L($N, $S)", loggerFieldName, "warn", DATA_ERROR_VAR_NAME, MESSAGE_OUT);
-            b.endControlFlow();
+            this.addLogError(b, loggerFieldName);
             b.endControlFlow();
 
             b.endControlFlow(")");
@@ -227,6 +168,43 @@ public class LogAspect implements KoraAspect {
         }
 
         return new ApplyResult.MethodBody(b.build());
+    }
+
+    private void addLogOut(CodeBlock.Builder b, String loggerFieldName, String logOutLevel, @Nullable String logResultLevel, @Nullable CodeBlock resultWriter) {
+        if (resultWriter == null) {
+            b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
+        } else if (logOutLevel.equals(logResultLevel)) {
+            ifLogLevelEnabled(b, loggerFieldName, logOutLevel, () -> {
+                b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
+                b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
+            }).add("\n");
+        } else {
+            ifLogLevelEnabled(b, loggerFieldName, logResultLevel, () -> {
+                b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
+                b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
+                b.add("$<\n} else {$>\n");
+                b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
+            });
+        }
+    }
+
+    private void addLogError(CodeBlock.Builder b, String loggerFieldName) {
+        var errorWriterBuilder = CodeBlock.builder()
+            .add("var $N = $T.marker($S, ", DATA_ERROR_VAR_NAME, structuredArgument, "data")
+            .beginControlFlow("gen ->")
+            .addStatement("gen.writeStartObject()")
+            .addStatement("gen.writeStringProperty($S, $L.getClass().getCanonicalName())", "errorType", ERROR_VAR_NAME)
+            .addStatement("gen.writeStringProperty($S, $L.getMessage())", "errorMessage", ERROR_VAR_NAME)
+            .addStatement("gen.writeEndObject()")
+            .endControlFlow(")");
+
+        b.add(errorWriterBuilder.build());
+        b.add("\n");
+        b.beginControlFlow("if($N.isDebugEnabled())", loggerFieldName);
+        b.addStatement("$N.$L($N, $S, $L)", loggerFieldName, "warn", DATA_ERROR_VAR_NAME, MESSAGE_OUT, ERROR_VAR_NAME);
+        b.nextControlFlow("else");
+        b.addStatement("$N.$L($N, $S)", loggerFieldName, "warn", DATA_ERROR_VAR_NAME, MESSAGE_OUT);
+        b.endControlFlow();
     }
 
     private CodeBlock buildLogIn(AspectContext aspectContext, ExecutableElement executableElement, String logInLevel, String loggerFieldName) {

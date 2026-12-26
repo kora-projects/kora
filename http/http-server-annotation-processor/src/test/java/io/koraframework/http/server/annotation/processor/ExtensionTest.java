@@ -12,7 +12,9 @@ public class ExtensionTest extends AbstractAnnotationProcessorTest {
     protected String commonImports() {
         return super.commonImports() + """
             import io.koraframework.http.server.common.request.*;
+            import io.koraframework.http.server.common.request.mapper.*;
             import io.koraframework.http.server.common.response.*;
+            import io.koraframework.http.server.common.response.mapper.*;
             import io.koraframework.http.server.common.*;
             import io.koraframework.http.common.*;
             """;

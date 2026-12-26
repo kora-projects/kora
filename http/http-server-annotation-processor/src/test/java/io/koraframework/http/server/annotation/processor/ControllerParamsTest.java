@@ -7,8 +7,8 @@ import io.koraframework.application.graph.TypeRef;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.request.HttpServerRequest;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
 import io.koraframework.http.server.common.request.HttpServerParameterReader;
+import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper;
 
 import java.lang.reflect.ParameterizedType;
 import java.util.Arrays;
@@ -605,7 +605,7 @@ public class ControllerParamsTest extends AbstractHttpControllerTest {
                 }
                 """,
             """
-                import io.koraframework.http.server.common.request.HttpServerRequest;import io.koraframework.http.server.common.request.HttpServerRequestMapper;public class Mapper implements HttpServerRequestMapper<String> {
+                import io.koraframework.http.server.common.request.HttpServerRequest;import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper;public class Mapper implements HttpServerRequestMapper<String> {
                 
                     @Override
                     public String apply(HttpServerRequest request) {

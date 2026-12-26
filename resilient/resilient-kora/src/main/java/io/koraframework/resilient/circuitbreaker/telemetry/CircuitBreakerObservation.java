@@ -1,7 +1,7 @@
 package io.koraframework.resilient.circuitbreaker.telemetry;
 
 import io.koraframework.common.telemetry.Observation;
-import io.koraframework.resilient.circuitbreaker.CircuitBreaker;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 
 public interface CircuitBreakerObservation extends Observation {
 
@@ -18,9 +18,9 @@ public interface CircuitBreakerObservation extends Observation {
         FALLBACK
     }
 
-    void recordCallAcquire(CircuitBreaker.State state, CallAcquireStatus callStatus);
+    void recordCallAcquire(CircuitBreakerState state, CallAcquireStatus callStatus);
 
-    void recordCallResult(CircuitBreaker.State state, CallResult callResult);
+    void recordCallResult(CircuitBreakerState state, CallResult callResult);
 
-    void recordStateChange(CircuitBreaker.State previousState, CircuitBreaker.State newState);
+    void recordStateChange(CircuitBreakerState previousState, CircuitBreakerState newState);
 }

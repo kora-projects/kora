@@ -19,7 +19,7 @@ public class ConfigClassNames {
 
 
     public static final ClassName configValueMapper = CommonClassNames.configValueMapper;
-    public static final ClassName configValueException = ClassName.get("io.koraframework.config.common.exception", "ConfigValueException");
+    public static final ClassName configValueException = ClassName.get("io.koraframework.config.common", "ConfigValueException");
     public static final ClassName objectValue = ClassName.get("io.koraframework.config.common", "ConfigValue", "ObjectValue");
     public static final ClassName optional = ClassName.get(Optional.class);
 }

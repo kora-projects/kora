@@ -7,16 +7,8 @@ import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
 import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotations
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
 import io.koraframework.ksp.common.FunctionUtils.isFlow
-import io.koraframework.ksp.common.FunctionUtils.isFlux
-import io.koraframework.ksp.common.FunctionUtils.isFuture
-import io.koraframework.ksp.common.FunctionUtils.isMono
 import io.koraframework.ksp.common.FunctionUtils.isVoid
-import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.Future
 
 class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
 
@@ -32,15 +24,7 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        if (ksFunction.isFuture()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, Future::class.java), ksFunction)
-        } else if (ksFunction.isCompletionStage()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, CompletionStage::class.java), ksFunction)
-        } else if (ksFunction.isMono()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, CommonClassNames.mono), ksFunction)
-        } else if (ksFunction.isFlux()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, CommonClassNames.flux), ksFunction)
-        }
+        checkReturnTypeSupported(ksFunction, ANNOTATION_TYPE)
 
         val annotation = ksFunction.findAnnotations(ANNOTATION_TYPE).first()
 
@@ -66,7 +50,7 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
         method: KSFunctionDeclaration, fallbackCall: FallbackMeta, superCall: String, fieldTelemetry: String
     ): CodeBlock {
         val prefix = if (method.isVoid()) "" else "return "
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val reasonGuard = fallbackCall.reasonTypeName()
             ?.let { CodeBlock.of("if (_e !is %T) throw _e\n", it) }
             ?: CodeBlock.of("")
@@ -97,7 +81,7 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
         val flowMember = MemberName("kotlinx.coroutines.flow", "flow")
         val catchMember = MemberName("kotlinx.coroutines.flow", "catch")
         val emitMember = MemberName("kotlinx.coroutines.flow", "emitAll")
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val reasonGuard = fallbackCall.reasonTypeName()
             ?.let { CodeBlock.of("if (_e !is %T) throw _e\n", it) }
             ?: CodeBlock.of("")
@@ -120,10 +104,6 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
             }
             """.trimIndent(), flowMember, emitMember, superMethod.toString(), catchMember, reasonGuard, fieldTelemetry, emitMember, fallbackCall.call()
         ).build()
-    }
-
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
     }
 
 }

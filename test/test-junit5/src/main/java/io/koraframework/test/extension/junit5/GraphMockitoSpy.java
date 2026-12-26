@@ -1,16 +1,15 @@
 package io.koraframework.test.extension.junit5;
 
+import io.koraframework.application.graph.NodeImpl;
 import org.jspecify.annotations.Nullable;
 import org.mockito.Mockito;
 import org.mockito.internal.util.MockUtil;
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.Wrapped;
-import io.koraframework.application.graph.internal.NodeImpl;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
-import java.lang.reflect.ParameterizedType;
 import java.util.Optional;
 
 record GraphMockitoSpy(GraphCandidate candidate,
@@ -18,22 +17,22 @@ record GraphMockitoSpy(GraphCandidate candidate,
                        @Nullable Object value,
                        GraphMockitoContext mockitoContext) implements GraphModification {
 
-    public static GraphModification ofAnnotated(GraphCandidate candidate,
+    static GraphModification ofAnnotated(GraphCandidate candidate,
                                                 GraphMockitoContext mockitoContext,
                                                 AnnotatedElement element) {
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@Spy", "Mockito");
         return new GraphMockitoSpy(candidate, classToMock, null, mockitoContext);
     }
 
-    public static GraphModification ofField(GraphCandidate candidate,
+    static GraphModification ofField(GraphCandidate candidate,
                                             GraphMockitoContext mockitoContext,
                                             Field field,
                                             Object fieldValue) {
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@Spy", "Mockito");
         return new GraphMockitoSpy(candidate, classToMock, fieldValue, mockitoContext);
     }
 
-    public boolean isSpyGraph() {
+    boolean isSpyGraph() {
         return value == null;
     }
 
@@ -47,16 +46,6 @@ record GraphMockitoSpy(GraphCandidate candidate,
         for (var nodeToMock : nodesToMock) {
             replaceNode(graphDraw, nodeToMock);
         }
-    }
-
-    private static Class<?> getClassToMock(GraphCandidate candidate) {
-        if (candidate.type() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        if (candidate.type() instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        throw TestExtensionErrors.unsupportedMockType("@Spy", "Mockito", candidate);
     }
 
     @SuppressWarnings("unchecked")

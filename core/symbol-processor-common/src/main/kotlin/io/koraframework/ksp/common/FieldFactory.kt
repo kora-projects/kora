@@ -41,58 +41,31 @@ class FieldFactory(builder: TypeSpec.Builder, constructor: FunSpec.Builder, pref
         this.prefix = prefix
     }
 
-    fun add(typeName: TypeName, tag: String?): String {
-        val key = FieldKey(typeName, tag)
-        val existed = fields[key]
-        if (existed != null) {
-            return existed
-        }
-        val name = prefix + (fields.size + 1)
-        fields[key] = name
-        builder.addProperty(name, typeName, KModifier.PRIVATE)
-        val parameter = builder(name, typeName)
-        parameter.addTag(tag)
-        constructor.addParameter(parameter.build())
-        constructor.addStatement("this.%N = %N", name, name)
-        return name
+    fun add(typeName: TypeName, tag: String?): String = addField(typeName, tag) { name ->
+        addConstructorParameter(name, typeName, tag)
     }
 
-    fun add(typeName: TypeName, initializer: CodeBlock): String {
-        val key = FieldKey(typeName, null)
-        val existed = fields[key]
-        if (existed != null) {
-            return existed
-        }
-        val name = prefix + (fields.size + 1)
-        fields[key] = name
-        builder.addProperty(name, typeName, KModifier.PRIVATE)
+    fun add(typeName: TypeName, initializer: CodeBlock): String = addField(typeName, null) { name ->
         constructor.addStatement("this.%N = %L", name, initializer)
-        return name
     }
 
-    fun add(typeMirror: KSType, tag: String?): String {
-        val typeName = typeMirror.toTypeName()
-        val key = FieldKey(typeName, tag)
-        val existed = fields[key]
-        if (existed != null) {
-            return existed
-        }
-        val name = prefix + (fields.size + 1)
-        fields[key] = name
-        builder.addProperty(name, typeName, KModifier.PRIVATE)
-        val decl = typeMirror.declaration
-        if (tag == null && decl is KSClassDeclaration && !decl.isOpen() && decl.getConstructors().count() == 1 && decl.getConstructors().first().parameters.isEmpty()) {
-            constructor.addStatement("this.%N = %T()", name, typeName)
-        } else {
-            constructor.addParameter(name, typeName)
-            constructor.addStatement("this.%N = %N", name, name)
-        }
-        return name
-    }
+    fun add(typeMirror: KSType, tag: String?): String = addMapper(typeMirror.toTypeName(), typeMirror, tag, parameterTag = null)
 
     fun add(mapping: MappingData?, fieldParserType: TypeName): String {
         val typeName = mapping?.mapper?.toTypeName() ?: fieldParserType
-        val tag = mapping?.tag
+        return addMapper(typeName, mapping?.mapper, mapping?.tag, parameterTag = mapping?.tag)
+    }
+
+    private fun addMapper(typeName: TypeName, mapper: KSType?, tag: String?, parameterTag: String?): String = addField(typeName, tag) { name ->
+        val decl = mapper?.declaration
+        if (tag == null && decl is KSClassDeclaration && !decl.isOpen() && decl.getConstructors().count() == 1 && decl.getConstructors().first().parameters.isEmpty()) {
+            constructor.addStatement("this.%N = %T()", name, typeName)
+        } else {
+            addConstructorParameter(name, typeName, parameterTag)
+        }
+    }
+
+    private fun addField(typeName: TypeName, tag: String?, initialize: (String) -> Unit): String {
         val key = FieldKey(typeName, tag)
         val existed = fields[key]
         if (existed != null) {
@@ -101,15 +74,12 @@ class FieldFactory(builder: TypeSpec.Builder, constructor: FunSpec.Builder, pref
         val name = prefix + (fields.size + 1)
         fields[key] = name
         builder.addProperty(name, typeName, KModifier.PRIVATE)
-        val decl = mapping?.mapper?.declaration
-        if (tag == null && decl is KSClassDeclaration && !decl.isOpen() && decl.getConstructors().count() == 1 && decl.getConstructors().first().parameters.isEmpty()) {
-            constructor.addStatement("this.%N = %T()", name, typeName)
-        } else {
-            val parameter = builder(name, typeName)
-                .addTag(tag)
-            constructor.addParameter(parameter.build())
-            constructor.addStatement("this.%N = %N", name, name)
-        }
+        initialize(name)
         return name
+    }
+
+    private fun addConstructorParameter(name: String, typeName: TypeName, tag: String?) {
+        constructor.addParameter(builder(name, typeName).addTag(tag).build())
+        constructor.addStatement("this.%N = %N", name, name)
     }
 }

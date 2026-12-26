@@ -16,12 +16,12 @@ object HttpServerClassNames {
 
     val httpServerRequest = ClassName("io.koraframework.http.server.common.request", "HttpServerRequest");
     val stringParameterReader = ClassName("io.koraframework.http.server.common.request", "HttpServerParameterReader");
-    val httpServerRequestMapper = ClassName("io.koraframework.http.server.common.request", "HttpServerRequestMapper");
+    val httpServerRequestMapper = ClassName("io.koraframework.http.server.common.request.mapper", "HttpServerRequestMapper");
     val httpServerRequestHandler = ClassName("io.koraframework.http.server.common.request", "HttpServerRequestHandler");
     val httpServerRequestHandlerImpl = ClassName("io.koraframework.http.server.common.request", "HttpServerRequestHandlerImpl");
 
     val httpServerResponse = ClassName("io.koraframework.http.server.common.response", "HttpServerResponse");
-    val httpServerResponseMapper = ClassName("io.koraframework.http.server.common.response", "HttpServerResponseMapper");
+    val httpServerResponseMapper = ClassName("io.koraframework.http.server.common.response.mapper", "HttpServerResponseMapper");
     val httpServerResponseException = ClassName("io.koraframework.http.server.common.response", "HttpServerResponseException");
     val httpServerResponseEntityMapper = ClassName("io.koraframework.http.server.common.response.mapper", "HttpServerResponseEntityMapper");
 }

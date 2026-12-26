@@ -1,6 +1,7 @@
 package io.koraframework.s3.client.kora.model.request;
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.util.UriEncodingUtils;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
@@ -97,20 +98,7 @@ public class ListPartsArgs {
 
 
     public StringBuilder toQueryString() {
-        var sb = new StringBuilder();
-        if (this.maxParts != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("max-parts=").append(this.maxParts);
-        }
-        if (this.partNumberMarker != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("part-number-marker=").append(this.partNumberMarker);
-        }
-        return sb;
+        return new StringBuilder(UriEncodingUtils.getCanonicalizedQueryString(this.toQueryMap()));
     }
 
     public SortedMap<String, String> toQueryMap() {

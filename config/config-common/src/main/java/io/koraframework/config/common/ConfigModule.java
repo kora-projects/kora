@@ -8,9 +8,6 @@ import io.koraframework.common.annotation.Root;
 import io.koraframework.config.common.annotation.ApplicationConfig;
 import io.koraframework.config.common.annotation.EnvironmentConfig;
 import io.koraframework.config.common.annotation.SystemPropertiesConfig;
-import io.koraframework.config.common.mapper.ConfigValueMapperModule;
-import io.koraframework.config.common.util.ConfigMappingUtils;
-import io.koraframework.config.common.util.ConfigMergingUtils;
 import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.EnvironmentOrigin;
 import io.koraframework.config.common.origin.SystemPropertiesOrigin;
@@ -18,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 
-public interface ConfigModule extends ConfigValueMapperModule {
+public interface ConfigModule {
 
     @EnvironmentConfig
     default Config environmentConfig() {

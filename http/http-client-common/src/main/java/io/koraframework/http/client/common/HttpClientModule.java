@@ -5,7 +5,7 @@ import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.http.client.common.request.mapper.HttpClientParameterWriterModule;
 import io.koraframework.http.client.common.request.mapper.HttpClientRequestMapperModule;
-import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapperModule;
 import io.koraframework.http.client.common.telemetry.HttpClientTelemetryFactory;
 import io.koraframework.http.client.common.telemetry.HttpClientTelemetry;
 import io.koraframework.http.client.common.telemetry.impl.DefaultHttpClientBodyConverter;

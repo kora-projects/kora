@@ -40,7 +40,7 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
             .map(ServiceLoader.Provider::get)
             .<KoraAspect>mapMulti((factory, sink) -> factory.create(processingEnv).ifPresent(sink))
             .toList();
-        this.aopProcessor = new AopProcessor(this.types, this.elements, this.aspects);
+        this.aopProcessor = new AopProcessor(this.types, this.aspects);
         this.annotations = this.aspects.stream()
             .flatMap(a -> a.getSupportedAnnotationClassNames().stream())
             .collect(Collectors.toSet());

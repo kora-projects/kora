@@ -2,9 +2,9 @@ package io.koraframework.database.jdbc;
 
 import io.koraframework.common.telemetry.Observation;
 import io.koraframework.common.telemetry.OpentelemetryContext;
-import io.koraframework.database.common.QueryContext;
 import io.koraframework.database.common.UpdateCount;
 import io.koraframework.database.common.telemetry.DatabaseTelemetry;
+import io.koraframework.database.common.telemetry.QueryContext;
 import io.koraframework.database.jdbc.ConnectionContext.PostCommitAction;
 import io.koraframework.database.jdbc.ConnectionContext.PostRollbackAction;
 import io.koraframework.database.jdbc.exception.UncheckedSqlException;

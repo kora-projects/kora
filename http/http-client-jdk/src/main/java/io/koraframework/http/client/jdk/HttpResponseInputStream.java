@@ -59,42 +59,55 @@ public final class HttpResponseInputStream extends InputStream implements HttpRe
             }
             if (currentBuffer == LAST_BUFFER) break;
 
-            try {
-                if (currentListItr == null || !currentListItr.hasNext()) {
-                    // Take a new list of buffers from the queue, blocking
-                    // if none is available yet...
+            if (currentListItr == null || !currentListItr.hasNext()) {
+                // Take a new list of buffers from the queue, blocking
+                // if none is available yet...
 
-                    List<ByteBuffer> lb = buffers.take();
-                    currentListItr = lb.iterator();
+                List<ByteBuffer> lb = takeBuffers();
+                currentListItr = lb.iterator();
 
-                    // Check whether an exception was encountered upstream
-                    if (closed || failed != null)
-                        throw new IOException("closed", failed);
+                // Check whether an exception was encountered upstream
+                if (closed || failed != null)
+                    throw new IOException("closed", failed);
 
-                    // Check whether we're done.
-                    if (lb == LAST_LIST) {
-                        currentListItr = null;
-                        currentBuffer = LAST_BUFFER;
-                        break;
-                    }
+                // Check whether we're done.
+                if (lb == LAST_LIST) {
+                    currentListItr = null;
+                    currentBuffer = LAST_BUFFER;
+                    break;
+                }
 
-                    // Request another upstream item ( list of buffers )
-                    Flow.Subscription s = subscription;
-                    if (s != null) {
-                        s.request(1);
-                    }
-                    assert currentListItr != null;
-                    if (lb.isEmpty()) continue;
+                // Request another upstream item ( list of buffers )
+                Flow.Subscription s = subscription;
+                if (s != null) {
+                    s.request(1);
                 }
                 assert currentListItr != null;
-                assert currentListItr.hasNext();
-                currentBuffer = currentListItr.next();
-            } catch (InterruptedException ex) {
-                // continue
+                if (lb.isEmpty()) continue;
             }
+            assert currentListItr != null;
+            assert currentListItr.hasNext();
+            currentBuffer = currentListItr.next();
         }
         assert currentBuffer == LAST_BUFFER || currentBuffer.hasRemaining();
         return currentBuffer;
+    }
+
+    private List<ByteBuffer> takeBuffers() {
+        var interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return buffers.take();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     @Override

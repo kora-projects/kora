@@ -1,6 +1,5 @@
 package io.koraframework.cache;
 
-import io.koraframework.cache.annotation.CacheMode;
 import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.common.annotation.Tag;
 

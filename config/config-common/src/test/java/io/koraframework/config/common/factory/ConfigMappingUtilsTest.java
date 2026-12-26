@@ -1,6 +1,6 @@
 package io.koraframework.config.common.factory;
 
-import io.koraframework.config.common.util.ConfigMappingUtils;
+import io.koraframework.config.common.ConfigMappingUtils;
 import org.assertj.core.api.Condition;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.data.Index;

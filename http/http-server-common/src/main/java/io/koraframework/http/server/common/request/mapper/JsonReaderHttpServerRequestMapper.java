@@ -2,7 +2,6 @@ package io.koraframework.http.server.common.request.mapper;
 
 import io.koraframework.common.util.ByteBufferInputStream;
 import io.koraframework.http.server.common.request.HttpServerRequest;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
 import io.koraframework.json.common.JsonReader;
 
 import java.io.IOException;

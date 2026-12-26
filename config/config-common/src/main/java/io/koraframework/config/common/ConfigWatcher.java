@@ -136,14 +136,11 @@ public class ConfigWatcher implements Lifecycle {
                     try {
                         this.graph.refresh(this.applicationConfigNode);
                         logger.info("Config refreshed");
-                        Thread.sleep(this.checkTime);
-                    } catch (InterruptedException ignore) {
                     } catch (Exception e) {
                         logger.warn("Error on checking config for changes", e);
-                        try {
-                            Thread.sleep(this.checkTime);
-                        } catch (InterruptedException ignore) {
-                        }
+                    }
+                    if (!this.awaitNextCheck()) {
+                        return;
                     }
                 }
                 continue;
@@ -179,18 +176,24 @@ public class ConfigWatcher implements Lifecycle {
                     logger.info("Config refreshed");
                     state.putAll(changed);
                 }
-                Thread.sleep(this.checkTime);
-            } catch (InterruptedException ignore) {
             } catch (Exception e) {
                 logger.warn("Error on checking config for changes", e);
-                try {
-                    Thread.sleep(this.checkTime);
-                } catch (InterruptedException ignore) {
-                }
+            }
+            if (!this.awaitNextCheck()) {
+                return;
             }
         }
     }
 
+    private boolean awaitNextCheck() {
+        try {
+            Thread.sleep(this.checkTime);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
 
     private List<FileConfigOrigin> parseOrigin(ConfigOrigin origin) {
         if (origin instanceof FileConfigOrigin o) {

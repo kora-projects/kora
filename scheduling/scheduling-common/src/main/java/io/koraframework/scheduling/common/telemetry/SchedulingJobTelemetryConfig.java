@@ -1,9 +1,8 @@
 package io.koraframework.scheduling.common.telemetry;
 
-import io.koraframework.scheduling.common.SchedulingJobConfig.JobTelemetryConfig;
-import io.koraframework.scheduling.common.SchedulingJobConfig.JobTelemetryConfig.JobLoggingConfig;
-import io.koraframework.scheduling.common.SchedulingJobConfig.JobTelemetryConfig.JobMetricsConfig;
-import io.koraframework.scheduling.common.SchedulingJobConfig.JobTelemetryConfig.JobTracingConfig;
+import io.koraframework.scheduling.common.telemetry.JobTelemetryConfig.JobLoggingConfig;
+import io.koraframework.scheduling.common.telemetry.JobTelemetryConfig.JobMetricsConfig;
+import io.koraframework.scheduling.common.telemetry.JobTelemetryConfig.JobTracingConfig;
 import io.koraframework.telemetry.common.TelemetryConfig;
 import org.jspecify.annotations.Nullable;
 

@@ -5,6 +5,8 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraNativeTypes;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
 import javax.annotation.processing.ProcessingEnvironment;

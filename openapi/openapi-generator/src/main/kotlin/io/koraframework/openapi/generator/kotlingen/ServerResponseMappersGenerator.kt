@@ -2,10 +2,11 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.MediaTypes
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.CodegenResponse
 import org.openapitools.codegen.model.OperationsMap
-import io.koraframework.openapi.generator.KoraCodegen
 
 
 class ServerResponseMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
@@ -32,12 +33,12 @@ class ServerResponseMappersGenerator : AbstractKotlinGenerator<OperationsMap>() 
 
         val constructor = FunSpec.constructorBuilder()
         for (response in operation.responses) {
-            if (!response.isBinary && response.dataType != null && customResponseContentType(response) == null) {
+            if (!response.isBinary && response.dataType != null && MediaTypes.customResponseContentType(response) == null) {
                 val mapperType = Classes.httpServerResponseMapper.asKt().parameterizedBy(Classes.httpResponseEntity.asKt().parameterizedBy(asType(response).asKt()))
                 val mapperName = "response" + response.code + "Delegate"
                 b.addProperty(PropertySpec.builder(mapperName, mapperType).initializer(mapperName).build())
                 val param = ParameterSpec.builder(mapperName, mapperType)
-                if (KoraCodegen.isContentJson(response.content) && requiresJsonMapper(response)) {
+                if (MediaTypes.isContentJson(response.content) && requiresJsonMapper(response)) {
                     param.addAnnotation(jsonAnnotation(AnnotationSpec.UseSiteTarget.PARAM))
                 }
                 constructor.addParameter(param.build())
@@ -74,7 +75,7 @@ class ServerResponseMappersGenerator : AbstractKotlinGenerator<OperationsMap>() 
             CodeBlock.of("rs.statusCode")
         else
             CodeBlock.of(rs.code)
-        val isEntity = !rs.isBinary && rs.dataType != null && customResponseContentType(rs) == null
+        val isEntity = !rs.isBinary && rs.dataType != null && MediaTypes.customResponseContentType(rs) == null
         if (rs.headers.isEmpty() && isEntity) {
             b.addStatement("val entity = %T.of(%L, rs.content)", Classes.httpResponseEntity.asKt(), responseCode)
             b.addStatement("return this.%N.apply(request, entity)", "response" + rs.code + "Delegate")
@@ -103,7 +104,7 @@ class ServerResponseMappersGenerator : AbstractKotlinGenerator<OperationsMap>() 
             b.addStatement("return %T.of(%L, headers)", Classes.httpServerResponse.asKt(), responseCode)
             return b.build()
         }
-        val customContentType = customResponseContentType(rs)
+        val customContentType = MediaTypes.customResponseContentType(rs)
         if (customContentType != null) {
             b.addStatement("return %T.of(%L, headers, %T.of(%S, rs.content.toByteArray(Charsets.UTF_8)))", Classes.httpServerResponse.asKt(), responseCode, Classes.httpBody.asKt(), customContentType)
             return b.build()

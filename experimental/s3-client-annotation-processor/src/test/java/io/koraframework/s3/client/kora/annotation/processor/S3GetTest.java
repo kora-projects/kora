@@ -1,9 +1,9 @@
 package io.koraframework.s3.client.kora.annotation.processor;
 
 
+import io.koraframework.config.common.ConfigMappingUtils;
 import io.koraframework.s3.client.kora.S3Credentials;
 import org.junit.jupiter.api.Test;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.s3.client.kora.model.request.GetObjectArgs;
 import io.koraframework.s3.client.kora.model.response.GetObjectResult;

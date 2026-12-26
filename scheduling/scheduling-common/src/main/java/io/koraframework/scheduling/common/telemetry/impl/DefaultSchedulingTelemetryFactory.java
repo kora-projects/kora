@@ -1,6 +1,6 @@
 package io.koraframework.scheduling.common.telemetry.impl;
 
-import io.koraframework.scheduling.common.SchedulingJobConfig;
+import io.koraframework.scheduling.common.telemetry.JobTelemetryConfig;
 import io.koraframework.scheduling.common.telemetry.SchedulingJobTelemetryConfig;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetry;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetryConfig;
@@ -39,7 +39,7 @@ public class DefaultSchedulingTelemetryFactory implements SchedulingTelemetryFac
     }
 
     @Override
-    public SchedulingTelemetry get(String schedulerType, @Nullable String jobConfigPath, SchedulingJobConfig.@Nullable JobTelemetryConfig jobTelemetryConfig, Class<?> jobClass, String jobMethod) {
+    public SchedulingTelemetry get(String schedulerType, @Nullable String jobConfigPath, @Nullable JobTelemetryConfig jobTelemetryConfig, Class<?> jobClass, String jobMethod) {
         var config = new SchedulingJobTelemetryConfig(this.config, jobTelemetryConfig);
 
         var traceEnabled = this.tracer != null && config.tracing().enabled();

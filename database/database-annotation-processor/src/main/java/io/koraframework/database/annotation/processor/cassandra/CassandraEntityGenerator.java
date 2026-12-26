@@ -4,9 +4,11 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.NameUtils;
-import io.koraframework.database.annotation.processor.DbEntityReadHelper;
 import io.koraframework.database.annotation.processor.cassandra.extension.CassandraTypesExtension;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraNativeTypes;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
+import io.koraframework.database.annotation.processor.entity.DbEntityReadHelper;
 
 import javax.annotation.processing.Filer;
 import javax.lang.model.element.Element;
@@ -17,7 +19,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import static io.koraframework.database.annotation.processor.cassandra.CassandraTypes.RESULT_SET;
+import static io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes.RESULT_SET;
 
 public class CassandraEntityGenerator {
     private final Elements elements;

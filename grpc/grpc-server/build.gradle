@@ -9,6 +9,7 @@ dependencies {
     compileOnly libs.grpc.kotlin.stub
     compileOnly libs.protobuf.java
 
+    api project(':grpc:grpc-common')
     api project(':logging:logging-common')
     api project(':telemetry:telemetry-common')
 

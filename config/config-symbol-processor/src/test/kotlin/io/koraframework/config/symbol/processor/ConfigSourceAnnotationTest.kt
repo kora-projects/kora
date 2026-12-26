@@ -1,10 +1,10 @@
 package io.koraframework.config.symbol.processor
 
+import io.koraframework.config.common.ConfigMappingUtils
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import io.koraframework.config.common.Config
 import io.koraframework.config.common.mapper.ConfigValueMapper
-import io.koraframework.config.common.util.ConfigMappingUtils
 import io.koraframework.validation.common.Validator
 import org.mockito.Mockito
 import org.mockito.Mockito.verify

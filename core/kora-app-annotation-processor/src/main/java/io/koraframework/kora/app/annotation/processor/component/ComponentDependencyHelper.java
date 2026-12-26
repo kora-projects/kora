@@ -3,11 +3,11 @@ package io.koraframework.kora.app.annotation.processor.component;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.*;
-import io.koraframework.kora.app.annotation.processor.ProcessingContext;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim.DependencyClaimType;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclaration;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.Element;

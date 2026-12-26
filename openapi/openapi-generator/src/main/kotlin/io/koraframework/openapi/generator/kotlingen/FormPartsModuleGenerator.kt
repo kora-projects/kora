@@ -2,9 +2,9 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.FormParts
 import io.koraframework.openapi.generator.javagen.FormPartsModuleGenerator.CLASS_NAME
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
 import java.util.TreeMap
 import java.util.TreeSet
 
@@ -18,34 +18,22 @@ class FormPartsModuleGenerator : AbstractKotlinGenerator<Map<String, Any>>() {
     private data class DefaultConverter(val tag: String, val valueType: TypeName)
 
     override fun generate(ctx: Map<String, Any>): FileSpec {
-        val className = ClassName(apiPackage, CLASS_NAME)
-        val b = TypeSpec.interfaceBuilder(className)
-            .addAnnotation(generated())
-            .addAnnotation(Classes.module.asKt())
-            .addType(
-                TypeSpec.companionObjectBuilder()
-                    .addProperty(
-                        PropertySpec.builder("log", Logger::class.asClassName())
-                            .initializer("%T.getLogger(%T::class.java)", LoggerFactory::class.asClassName(), className)
-                            .build()
-                    )
-                    .build()
-            )
+        val b = moduleWithLogger(ClassName(apiPackage, CLASS_NAME))
 
         val tags = TreeSet<String>()
         val defaultConverters = LinkedHashMap<DefaultConverter, MutableList<String>>()
         for (operations in TreeMap(operationsByClassName).values) {
             for (operation in operations.operations.operation) {
                 for (p in operation.formParams) {
-                    val tag = formPartTag(p) ?: continue
+                    val tag = FormParts.formPartTag(p) ?: continue
                     tags.add(tag)
-                    if (hasDefaultFormPartConverter(p)) {
+                    if (FormParts.hasDefaultFormPartConverter(p)) {
                         val paramType = asType(p).asKt()
                         // an array part is converted element by element
                         val valueType = (if (p.isArray) (paramType as ParameterizedTypeName).typeArguments.single() else paramType)
                             .copy(nullable = false, annotations = emptyList())
                         defaultConverters.computeIfAbsent(DefaultConverter(tag, valueType)) { ArrayList() }
-                            .add("${operation.operationId}.${p.baseName} (${formPartContentType(p)})")
+                            .add("${operation.operationId}.${p.baseName} (${FormParts.formPartContentType(p)})")
                     }
                 }
             }

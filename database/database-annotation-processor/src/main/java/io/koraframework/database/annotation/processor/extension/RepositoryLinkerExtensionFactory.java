@@ -1,7 +1,7 @@
 package io.koraframework.database.annotation.processor.extension;
 
 
-import io.koraframework.database.annotation.processor.DbUtils;
+import io.koraframework.database.annotation.processor.common.DbUtils;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionFactory;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 

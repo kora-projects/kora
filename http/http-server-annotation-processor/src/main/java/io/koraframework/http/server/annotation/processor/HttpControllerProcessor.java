@@ -30,13 +30,13 @@ public class HttpControllerProcessor extends AbstractKoraProcessor {
     @Override
     public void process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv, Map<ClassName, List<AnnotatedElement>> annotatedElements) {
         for (var controller : annotatedElements.getOrDefault(httpController, List.of())) {
-            this.processController(controller.element(), roundEnv);
+            this.processController(controller.element());
         }
     }
 
-    private void processController(Element controller, RoundEnvironment roundEnv) {
+    private void processController(Element controller) {
         var methodGenerator = new RequestHandlerGenerator(this.processingEnv);
-        var generator = new ControllerModuleGenerator(this.types, this.elements, roundEnv, methodGenerator);
+        var generator = new ControllerModuleGenerator(this.types, this.elements, methodGenerator);
         JavaFile file;
         try {
             var annotation = AnnotationUtils.findAnnotation(controller, httpController);

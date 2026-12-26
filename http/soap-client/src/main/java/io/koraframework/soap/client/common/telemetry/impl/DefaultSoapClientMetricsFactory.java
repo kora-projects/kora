@@ -1,8 +1,8 @@
 package io.koraframework.soap.client.common.telemetry.impl;
 
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.soap.client.common.SoapResult;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
+import io.koraframework.soap.client.common.model.SoapResult;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;

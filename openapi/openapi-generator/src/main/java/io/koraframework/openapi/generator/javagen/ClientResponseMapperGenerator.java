@@ -1,6 +1,7 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenResponse;
 import org.openapitools.codegen.model.OperationsMap;
@@ -11,8 +12,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import static io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL;
-import static io.koraframework.openapi.generator.KoraCodegen.isContentJson;
+import static io.koraframework.openapi.generator.common.CodegenParams.ClientResponseMode.SUCCESSFUL;
+import static io.koraframework.openapi.generator.common.MediaTypes.isContentJson;
 
 public class ClientResponseMapperGenerator extends AbstractJavaGenerator<OperationsMap> {
     @Override
@@ -26,7 +27,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
                 b.addType(responseMapper(ctx, className, operation, response));
             }
             var ranges = operation.responses.stream()
-                .filter(io.koraframework.openapi.generator.AbstractGenerator::isRangeCode)
+                .filter(io.koraframework.openapi.generator.common.AbstractGenerator::isRangeCode)
                 .sorted(Comparator.comparingInt(r -> rangeCodeLowerBound(r.code)))
                 .toList();
             if (!ranges.isEmpty() && !usesStreamingOperationMapper(operation)) {
@@ -213,7 +214,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         }
         apply.beginControlFlow("default ->");
         var ranges = operation.responses.stream()
-            .filter(io.koraframework.openapi.generator.AbstractGenerator::isRangeCode)
+            .filter(io.koraframework.openapi.generator.common.AbstractGenerator::isRangeCode)
             .sorted(Comparator.comparingInt(r -> rangeCodeLowerBound(r.code)))
             .toList();
         for (var range : ranges) {
@@ -223,7 +224,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         }
         var defaultResponse = operation.responses.stream().filter(response -> response.isDefault).findFirst();
         if (defaultResponse.isPresent()) {
-            if (operation.responses.stream().noneMatch(io.koraframework.openapi.generator.AbstractGenerator::isSuccessCode)) {
+            if (operation.responses.stream().noneMatch(io.koraframework.openapi.generator.common.AbstractGenerator::isSuccessCode)) {
                 // without a declared 2xx, the `default` response is the successful one too
                 apply.beginControlFlow("if (_code >= 200 && _code < 300)")
                     .addStatement("return this.$N.apply(response)", responseMapperFieldName(operation, defaultResponse.get()))
@@ -263,7 +264,7 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
             return;
         }
         var responseType = fullResponseType(ctx, operation);
-        var exceptionType = ClassName.get(apiPackage, ctx.get("classname").toString(), ClientApiGenerator.responseExceptionSimpleName(ctx, response));
+        var exceptionType = ClassName.get(apiPackage, ctx.get("classname").toString(), responseExceptionSimpleName(ctx, response));
         apply.addStatement("var _bufferedResponse = bufferedResponse(response)")
             .addStatement("$T _response", responseType)
             .beginControlFlow("try")
@@ -338,55 +339,10 @@ public class ClientResponseMapperGenerator extends AbstractJavaGenerator<Operati
         return operation.operationId + capitalize(response.isDefault ? "Default" : response.code) + "ResponseMapper";
     }
 
-    private boolean usesSuccessfulResponseMapper(OperationsMap ctx, CodegenOperation operation) {
-        return params.clientResponseMode == SUCCESSFUL && (hasErrorResponses(operation)
-            || rawResponseEntityType(operation) == null && !clientReturnType(ctx, operation).equals(fullResponseType(ctx, operation)));
-    }
-
-    private boolean hasErrorResponses(CodegenOperation operation) {
-        return operation.responses.stream().anyMatch(response -> !isSuccessCode(response));
-    }
-
-    private TypeName clientReturnType(OperationsMap ctx, CodegenOperation operation) {
-        var streamingType = streamingClientReturnType(operation, fullResponseType(ctx, operation));
-        if (streamingType != null) {
-            return streamingType;
-        }
-        var responseClassName = fullResponseType(ctx, operation);
-        if (params.clientResponseMode != SUCCESSFUL) {
-            return responseClassName;
-        }
-        var successfulResponses = operation.responses.stream()
-            .filter(io.koraframework.openapi.generator.AbstractGenerator::isSuccessCode)
-            .toList();
-        if (successfulResponses.size() == 1) {
-            var response = successfulResponses.getFirst();
-            return operation.responses.size() == 1
-                ? responseClassName
-                : responseClassName.nestedClass(capitalize(operation.operationId) + response.code + "ApiResponse");
-        }
-        if (successfulResponses.size() > 1) {
-            var dataType = successfulResponses.getFirst().dataType;
-            if (dataType != null && successfulResponses.stream().allMatch(response -> dataType.equals(response.dataType))) {
-                return responseClassName.nestedClass(responseClassName.simpleName().replaceAll("ApiResponse$", "") + sanitizeSharedResponseName(dataType) + "ApiResponse");
-            }
-        }
-        return responseClassName;
-    }
-
-    private ClassName fullResponseType(OperationsMap ctx, CodegenOperation operation) {
-        return ClassName.get(apiPackage, ctx.get("classname") + "Responses", capitalize(operation.operationId) + "ApiResponse");
-    }
-
     private ClassName responseWithCodeType(OperationsMap ctx, CodegenOperation operation, CodegenResponse response) {
         var responseType = fullResponseType(ctx, operation);
         return operation.responses.size() == 1
             ? responseType
             : responseType.nestedClass(capitalize(operation.operationId) + (response.isDefault ? "Default" : response.code) + "ApiResponse");
-    }
-
-    private static String sanitizeSharedResponseName(String dataType) {
-        var name = dataType.replaceAll("[^a-zA-Z0-9]", "");
-        return name.isBlank() ? "Content" : capitalize(name);
     }
 }

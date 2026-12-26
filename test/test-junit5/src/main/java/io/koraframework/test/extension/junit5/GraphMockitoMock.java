@@ -10,7 +10,6 @@ import io.koraframework.application.graph.Node;
 import io.koraframework.application.graph.Wrapped;
 
 import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.ParameterizedType;
 import java.util.Map;
 import java.util.Optional;
 
@@ -20,7 +19,7 @@ record GraphMockitoMock(GraphCandidate candidate,
                         Mock annotation,
                         GraphMockitoContext mockitoContext) implements GraphModification {
 
-    public static GraphModification ofAnnotated(GraphCandidate candidate,
+    static GraphModification ofAnnotated(GraphCandidate candidate,
                                                 GraphMockitoContext mockitoContext,
                                                 AnnotatedElement element,
                                                 String defaultName) {
@@ -29,7 +28,7 @@ record GraphMockitoMock(GraphCandidate candidate,
             .filter(n -> !n.isBlank())
             .orElse(defaultName);
 
-        return new GraphMockitoMock(candidate, getClassToMock(candidate), name, annotation, mockitoContext);
+        return new GraphMockitoMock(candidate, MockUtils.getClassToMock(candidate, "@Mock", "Mockito"), name, annotation, mockitoContext);
     }
 
     @Override
@@ -41,16 +40,6 @@ record GraphMockitoMock(GraphCandidate candidate,
         for (var nodeToMock : nodesToMock) {
             replaceNode(graphDraw, nodeToMock, mockClass());
         }
-    }
-
-    private static Class<?> getClassToMock(GraphCandidate candidate) {
-        if (candidate.type() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        if (candidate.type() instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        throw TestExtensionErrors.unsupportedMockType("@Mock", "Mockito", candidate);
     }
 
     @SuppressWarnings("unchecked")

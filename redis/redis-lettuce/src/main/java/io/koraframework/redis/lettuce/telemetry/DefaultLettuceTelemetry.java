@@ -107,30 +107,16 @@ public class DefaultLettuceTelemetry implements CommandLatencyRecorder {
     }
 
     protected Timer.Builder createMetricCompleteDuration(Key key) {
-        var builder = Timer.builder(METRIC_COMPLETION)
-            .description("Latency summary of Redis Lettuce commands completion")
-            .serviceLevelObjectives(this.config.metrics().slo())
-            .tag(DbAttributes.DB_SYSTEM_NAME.getKey(), "redis")
-            .tag(DbAttributes.DB_OPERATION_NAME.getKey(), key.command())
-            .tag(ServerAttributes.SERVER_ADDRESS.getKey(), key.serverAddress())
-            .tag(ServerAttributes.SERVER_PORT.getKey(), key.serverPort())
-            .tag(LABEL_TYPE, this.type);
-        for (var e : this.config.metrics().tags().entrySet()) {
-            builder.tag(e.getKey(), e.getValue());
-        }
-
-        if (key.error != null) {
-            builder.tag(ErrorAttributes.ERROR_TYPE.getKey(), key.error);
-        } else {
-            builder.tag(ErrorAttributes.ERROR_TYPE.getKey(), "");
-        }
-
-        return builder;
+        return this.createMetricDuration(METRIC_COMPLETION, "Latency summary of Redis Lettuce commands completion", key);
     }
 
     protected Timer.Builder createMetricFirstResponseDuration(Key key) {
-        var builder = Timer.builder(METRIC_FIRST_RESPONSE)
-            .description("Latency summary of Redis Lettuce commands first response interaction")
+        return this.createMetricDuration(METRIC_FIRST_RESPONSE, "Latency summary of Redis Lettuce commands first response interaction", key);
+    }
+
+    private Timer.Builder createMetricDuration(String name, String description, Key key) {
+        var builder = Timer.builder(name)
+            .description(description)
             .serviceLevelObjectives(this.config.metrics().slo())
             .tag(DbAttributes.DB_SYSTEM_NAME.getKey(), "redis")
             .tag(DbAttributes.DB_OPERATION_NAME.getKey(), key.command())

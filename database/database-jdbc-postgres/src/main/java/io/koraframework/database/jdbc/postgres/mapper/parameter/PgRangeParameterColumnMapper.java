@@ -1,7 +1,7 @@
 package io.koraframework.database.jdbc.postgres.mapper.parameter;
 
 import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper;
-import io.koraframework.database.jdbc.postgres.PgRange;
+import io.koraframework.database.jdbc.postgres.model.PgRange;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.util.PGobject;
 

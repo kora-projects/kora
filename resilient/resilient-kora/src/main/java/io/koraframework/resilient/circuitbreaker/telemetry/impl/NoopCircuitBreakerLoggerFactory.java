@@ -1,6 +1,6 @@
 package io.koraframework.resilient.circuitbreaker.telemetry.impl;
 
-import io.koraframework.resilient.circuitbreaker.CircuitBreaker;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.helpers.NOPLogger;
@@ -28,16 +28,16 @@ public final class NoopCircuitBreakerLoggerFactory extends DefaultCircuitBreaker
         public void logStartAcquire() {}
 
         @Override
-        public void logAcquire(CircuitBreaker.State state,
+        public void logAcquire(CircuitBreakerState state,
                                CircuitBreakerObservation.CallAcquireStatus callStatus,
                                long processingTimeNanos,
                                @Nullable Throwable exception) {}
 
         @Override
-        public void logStateChange(CircuitBreaker.State previousState, CircuitBreaker.State newState) {}
+        public void logStateChange(CircuitBreakerState previousState, CircuitBreakerState newState) {}
 
         @Override
-        public void logResult(CircuitBreaker.State state,
+        public void logResult(CircuitBreakerState state,
                               CircuitBreakerObservation.CallResult callResult,
                               long processingTimeNanos,
                               @Nullable Throwable exception) {}

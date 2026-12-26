@@ -77,7 +77,8 @@ public class JmsMessageListenerContainer implements Lifecycle {
             try {
                 this.executorService.awaitTermination(10, TimeUnit.SECONDS);
                 this.executorService = null;
-            } catch (InterruptedException ignore) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
 
             logger.info("JmsMessageListener stopped in {}", TimeUtils.tookForLogging(started));
@@ -104,7 +105,7 @@ public class JmsMessageListenerContainer implements Lifecycle {
                     log.trace("Jms thread interrupted");
                 }
             } catch (Exception e) {
-                log.trace("Unknown ex");
+                log.info("Unexpected exception caught while processing message: {}", e.toString(), e);
                 try {
                     Thread.sleep(60000);
                 } catch (InterruptedException ex) {

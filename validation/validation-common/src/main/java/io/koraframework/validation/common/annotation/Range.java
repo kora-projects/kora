@@ -1,6 +1,7 @@
 package io.koraframework.validation.common.annotation;
 
 import io.koraframework.common.annotation.AopAnnotation;
+import io.koraframework.validation.common.RangeBoundary;
 import io.koraframework.validation.common.constraint.factory.RangeValidatorFactory;
 
 import java.lang.annotation.*;
@@ -27,15 +28,8 @@ public @interface Range {
      */
     double to();
 
-    enum Boundary {
-        EXCLUSIVE_EXCLUSIVE,
-        INCLUSIVE_EXCLUSIVE,
-        EXCLUSIVE_INCLUSIVE,
-        INCLUSIVE_INCLUSIVE,
-    }
-
     /**
      * @return boundary to apply when validating corner cases for value
      */
-    Boundary boundary() default Boundary.INCLUSIVE_INCLUSIVE;
+    RangeBoundary boundary() default RangeBoundary.INCLUSIVE_INCLUSIVE;
 }

@@ -2,6 +2,7 @@ package io.koraframework.database.annotation.processor.cassandra;
 
 import com.palantir.javapoet.ClassName;
 import io.koraframework.annotation.processor.common.AbstractKoraProcessor;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
 import javax.annotation.processing.ProcessingEnvironment;

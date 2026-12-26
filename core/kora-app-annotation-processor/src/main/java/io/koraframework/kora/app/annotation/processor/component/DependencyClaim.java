@@ -4,7 +4,7 @@ import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.TagUtils;
 import io.koraframework.annotation.processor.common.TypeParameterUtils;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.Element;

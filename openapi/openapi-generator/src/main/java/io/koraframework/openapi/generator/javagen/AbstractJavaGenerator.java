@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
-import io.koraframework.openapi.generator.AbstractGenerator;
-import io.koraframework.openapi.generator.CodegenParams;
-import io.koraframework.openapi.generator.KoraCodegen;
+import io.koraframework.openapi.generator.common.AbstractGenerator;
+import io.koraframework.openapi.generator.common.Classes;
+import io.koraframework.openapi.generator.common.CodegenParams;
+import io.koraframework.openapi.generator.common.MediaTypes;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.openapitools.codegen.CodegenModel;
@@ -12,6 +13,8 @@ import org.openapitools.codegen.CodegenParameter;
 import org.openapitools.codegen.CodegenProperty;
 import org.openapitools.codegen.IJsonSchemaValidationProperties;
 import org.openapitools.codegen.model.OperationsMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
@@ -22,6 +25,43 @@ import java.util.function.Consumer;
 public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, JavaFile> {
     protected AnnotationSpec generated() {
         return AnnotationSpec.builder(Classes.generated).addMember("value", "$S", this.getClass().getCanonicalName()).build();
+    }
+
+    protected TypeSpec.Builder moduleWithLogger(ClassName className) {
+        return TypeSpec.interfaceBuilder(className)
+            .addAnnotation(generated())
+            .addModifiers(Modifier.PUBLIC)
+            .addAnnotation(Classes.module)
+            .addField(FieldSpec.builder(ClassName.get(Logger.class), "log")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                .initializer("$T.getLogger($T.class)", LoggerFactory.class, className)
+                .build());
+    }
+
+    protected List<ParameterSpec> buildOperationParameters(OperationsMap ctx, CodegenOperation operation) {
+        var parameters = new ArrayList<ParameterSpec>();
+        for (var param : declaredParameters(operation)) {
+            parameters.add(this.buildParameter(ctx, operation, param));
+        }
+        if (operation.getHasFormParams()) {
+            parameters.add(this.buildFormParameter(ctx, operation));
+        }
+        return parameters;
+    }
+
+    protected ParameterSpec buildFormParameter(OperationsMap ctx, CodegenOperation operation) {
+        var isClient = params.codegenMode.isClient();
+        var classname = ctx.get("classname").toString();
+        var type = ClassName.get(apiPackage, isClient ? classname : classname + "Controller", capitalize(operation.operationId) + "FormParam");
+        var mapper = ClassName.get(
+            apiPackage, classname + (isClient ? "ClientRequestMappers" : "ServerRequestMappers"), capitalize(operation.operationId) + "FormParamRequestMapper"
+        );
+        return ParameterSpec.builder(type, "form")
+            .addAnnotation(AnnotationSpec.builder(Classes.mapping)
+                .addMember("value", "$T.class", mapper)
+                .build()
+            )
+            .build();
     }
 
     protected TypeSpec buildFormParamsRecord(OperationsMap ctx, CodegenOperation operation) {
@@ -78,7 +118,7 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
     // the type a property of a form object is converted from or to: the element type of an array, the nested class of an inline enum
     protected TypeName formObjectPropertyValueType(CodegenModel model, CodegenProperty property) {
         var value = property.isArray ? property.items : property;
-        var inlineEnum = inlineEnum(model, property);
+        var inlineEnum = hierarchy.inlineEnum(model, property);
         if (inlineEnum != null) {
             return ClassName.get(modelPackage, inlineEnum.owner().classname, inlineEnum.source().enumName);
         }
@@ -157,9 +197,9 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
                 .addMember("value", "$S", param.baseName)
                 .build());
         }
-        if (param.isBodyParam && KoraCodegen.isContentJson(param) && requiresJsonMapper(param)) {
+        if (param.isBodyParam && MediaTypes.isContentJson(param) && requiresJsonMapper(param)) {
             b.addAnnotation(jsonAnnotation());
-        } else if (param.isBodyParam && params.codegenMode.isClient() && customBodyContentType(param) != null) {
+        } else if (param.isBodyParam && params.codegenMode.isClient() && MediaTypes.customBodyContentType(param) != null) {
             var mapper = ClassName.get(apiPackage, ctx.get("classname") + "ClientRequestMappers", capitalize(operation.operationId) + "BodyParamRequestMapper");
             b.addAnnotation(AnnotationSpec.builder(Classes.mapping)
                 .addMember("value", "$T.class", mapper)
@@ -297,7 +337,7 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
                 return AnnotationSpec.builder(Classes.negativeOrZero).build();
             }
             return AnnotationSpec.builder(Classes.max).addMember("value", "$LL", value).build();
-        } catch (ArithmeticException e) {
+        } catch (ArithmeticException ignored) {
             return null;
         }
     }
@@ -369,7 +409,7 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
     protected List<AnnotationSpec> buildAdditionalMethodAnnotations(OperationsMap ctx, CodegenOperation operation) {
         var result = new ArrayList<AnnotationSpec>();
         var configPath = params.codegenMode.isClient()
-            ? clientConfigPath(ctx.get("classname").toString())
+            ? params.clientConfigPath(ctx.get("classname").toString())
             : serverConfigPath(ctx.get("classname") + "Controller");
         for (var extension : resolveExtensions(ctx, operation)) {
             addAnnotations(result, extension.additionalMethodAnnotations(), configPath);
@@ -471,13 +511,6 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
         }
         result.add(arguments.substring(start));
         return result;
-    }
-
-    private String clientConfigPath(String clientName) {
-        if (params.clientConfigPrefix != null && !params.clientConfigPrefix.isBlank()) {
-            return params.clientConfigPrefix + "." + StringUtils.uncapitalize(clientName);
-        }
-        return params.clientConfig;
     }
 
     private String serverConfigPath(String controllerTypeName) {

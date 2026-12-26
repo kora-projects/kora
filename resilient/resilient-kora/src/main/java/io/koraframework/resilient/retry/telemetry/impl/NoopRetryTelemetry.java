@@ -1,6 +1,5 @@
 package io.koraframework.resilient.retry.telemetry.impl;
 
-import io.koraframework.resilient.retry.*;
 import io.koraframework.resilient.retry.telemetry.*;
 
 public final class NoopRetryTelemetry implements RetryTelemetry {

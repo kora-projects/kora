@@ -1,6 +1,6 @@
 package io.koraframework.json.annotation.processor.reader;
 
-import io.koraframework.json.annotation.processor.KnownType;
+import io.koraframework.json.annotation.processor.common.KnownType;
 
 import javax.lang.model.type.TypeMirror;
 

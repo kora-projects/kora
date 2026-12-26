@@ -94,6 +94,46 @@ public class CacheOptionalTests extends AbstractCacheAnnotationProcessorTests im
     }
 
     @Test
+    public void cacheTripleWithSameKeyType() {
+        var compileResult = compile(List.of(new CacheAnnotationProcessor(), new AopAnnotationProcessor()),
+            """
+                @Cache("dummy1")
+                public interface DummyCache1 extends CaffeineCache<String, String> { }
+                """, """
+                @Cache("dummy2")
+                public interface DummyCache2 extends CaffeineCache<String, String> { }
+                """, """
+                @Cache("dummy3")
+                public interface DummyCache3 extends CaffeineCache<String, String> { }
+                """, """
+                public class CacheableSync {
+
+                    @Cacheable(DummyCache1.class)
+                    @Cacheable(DummyCache2.class)
+                    @Cacheable(DummyCache3.class)
+                    public String getValue(String arg1) {
+                        return arg1;
+                    }
+
+                    @CachePut(DummyCache1.class)
+                    @CachePut(DummyCache2.class)
+                    @CachePut(DummyCache3.class)
+                    public String putValue(String arg1) {
+                        return arg1;
+                    }
+
+                    @CacheInvalidate(DummyCache1.class)
+                    @CacheInvalidate(DummyCache2.class)
+                    @CacheInvalidate(DummyCache3.class)
+                    public void evictValue(String arg1) {
+
+                    }
+                }
+                """);
+        compileResult.assertSuccess();
+    }
+
+    @Test
     public void cacheSingleWithOptionalSignature() {
         var compileResult = compile(List.of(new CacheAnnotationProcessor(), new AopAnnotationProcessor()),
             """

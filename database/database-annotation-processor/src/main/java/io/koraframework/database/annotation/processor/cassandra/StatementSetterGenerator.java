@@ -5,8 +5,10 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.FieldFactory;
-import io.koraframework.database.annotation.processor.QueryWithParameters;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraNativeTypes;
+import io.koraframework.database.annotation.processor.cassandra.type.CassandraTypes;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
+import io.koraframework.database.annotation.processor.model.QueryWithParameters;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.ExecutableElement;

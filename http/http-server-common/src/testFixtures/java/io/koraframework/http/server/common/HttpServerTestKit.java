@@ -16,7 +16,7 @@ import io.koraframework.http.server.common.$HttpServerConfig_ConfigValueMapper.H
 import io.koraframework.http.server.common.interceptor.HttpServerInterceptor;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.request.HttpServerRequestHandler;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
+import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper;
 import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapperModule;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
@@ -92,11 +92,12 @@ public abstract class HttpServerTestKit {
             new MetricsHandler($SystemHttpServerConfig_ConfigValueMapper.DEFAULTS, valueOf(Optional.of(registry)))
         ),
         List.of(),
-        $HttpServerConfig_ConfigValueMapper.DEFAULTS
+        $HttpServerConfig_ConfigValueMapper.DEFAULTS.ignoreTrailingSlash()
     );
 
     private volatile HttpServer httpServer = null;
     private volatile HttpServer privateHttpServer = null;
+    private final List<TrackingBody> trackingBodies = new ArrayList<>();
 
     protected final OkHttpClient client = new OkHttpClient.Builder()
         .connectionPool(new ConnectionPool(0, 1, TimeUnit.MICROSECONDS))
@@ -676,11 +677,7 @@ public abstract class HttpServerTestKit {
                 var head = raw.readHead();
 
                 // the client stops reading: the producer has to stall once socket and server buffers are full
-                Thread.sleep(250);
-                var stalledAt = produced.get();
-                Thread.sleep(250);
-                assertThat(stalledAt).isLessThan(total);
-                assertThat(produced.get() - stalledAt).isLessThanOrEqualTo(1024 * 1024);
+                assertThat(awaitStalled(produced)).isLessThan(total);
 
                 var received = raw.readBody(head);
                 assertThat(received).hasSize((int) total);
@@ -763,21 +760,26 @@ public abstract class HttpServerTestKit {
     /**
      * Response body that counts writes and closes, see {@link ResponseBodyTest}.
      */
-    protected static final class TrackingBody implements HttpBodyOutput {
+    protected final class TrackingBody implements HttpBodyOutput {
 
         private final long contentLength;
         private final HttpBodyOutput.HttpBodyWriter writer;
         private final AtomicInteger closes = new AtomicInteger();
         private final CountDownLatch closed = new CountDownLatch(1);
         public final AtomicInteger writes = new AtomicInteger();
+        private volatile @Nullable Thread requestThread;
 
         public TrackingBody(long contentLength, HttpBodyOutput.HttpBodyWriter writer) {
             this.contentLength = contentLength;
             this.writer = writer;
+            HttpServerTestKit.this.trackingBodies.add(this);
         }
 
         @Override
         public long contentLength() {
+            if (this.requestThread == null) {
+                this.requestThread = Thread.currentThread();
+            }
             return this.contentLength;
         }
 
@@ -788,6 +790,7 @@ public abstract class HttpServerTestKit {
 
         @Override
         public void write(OutputStream os) throws IOException {
+            this.requestThread = Thread.currentThread();
             this.writes.incrementAndGet();
             this.writer.write(os);
         }
@@ -800,9 +803,15 @@ public abstract class HttpServerTestKit {
 
         public void assertClosedOnce() throws InterruptedException {
             assertThat(this.closed.await(5, TimeUnit.SECONDS)).as("body closed").isTrue();
-            // a second close would come from another completion path shortly after the first one
-            Thread.sleep(20);
             assertThat(this.closes).as("body close count").hasValue(1);
+        }
+
+        private void assertClosedOnceAfterRelease() throws InterruptedException {
+            var thread = this.requestThread;
+            if (thread != null) {
+                assertThat(thread.join(Duration.ofSeconds(5))).as("request thread finished").isTrue();
+            }
+            this.assertClosedOnce();
         }
     }
 
@@ -823,6 +832,19 @@ public abstract class HttpServerTestKit {
             Thread.sleep(10);
         }
         assertThat(counter).hasValue(expected);
+    }
+
+    protected static long awaitStalled(AtomicLong produced) throws InterruptedException {
+        var deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        var previous = -1L;
+        var current = produced.get();
+        while (current != previous && System.nanoTime() < deadline) {
+            Thread.sleep(250);
+            previous = current;
+            current = produced.get();
+        }
+        assertThat(current).as("bytes produced while the client does not read").isEqualTo(previous);
+        return current;
     }
 
     private static ByteBuffer buffer(byte[] data, ResponseBodyTest.BufferKind kind) {
@@ -888,8 +910,32 @@ public abstract class HttpServerTestKit {
             assertThat(response.code()).isEqualTo(200);
             assertThat(response.body().string()).isEqualTo("hello world");
         }
-        Thread.sleep(1000);
+        verify(this.observation, timeout(1000)).end();
         verifyResponse("GET", "/", 200, null);
+    }
+
+    @Test
+    void releaseKeepsInterruptStatusWhenGracefulShutdownIsInterrupted() throws Exception {
+        var received = new CountDownLatch(1);
+        var respond = new CountDownLatch(1);
+        this.startServer(handler(GET, "/", (_) -> {
+            received.countDown();
+            respond.await();
+            return HttpServerResponse.of(200);
+        }));
+
+        try (var raw = new RawHttpClient(port())) {
+            raw.send(RawHttpClient.request("GET", "/"));
+            assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+
+            Thread.currentThread().interrupt();
+            this.httpServer.release();
+            this.httpServer = null;
+            assertThat(Thread.interrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+            respond.countDown();
+        }
     }
 
     @Test
@@ -1550,7 +1596,7 @@ public abstract class HttpServerTestKit {
                 new $HttpServerTelemetryConfig_HttpServerTracingConfig_ConfigValueMapper.HttpServerTracingConfig_Defaults()
             )
         );
-        var publicApiHandler = new HttpServerRouter(List.of(handlers), interceptors, config);
+        var publicApiHandler = new HttpServerRouter(List.of(handlers), interceptors, config.ignoreTrailingSlash());
         this.httpServer = this.httpServer(valueOf(config), publicApiHandler, this.telemetry);
         try {
             this.httpServer.init();
@@ -1580,6 +1626,9 @@ public abstract class HttpServerTestKit {
         }
         this.readinessProbePromise.setValue(readinessProbe);
         this.livenessProbePromise.setValue(livenessProbe);
+        for (var body : this.trackingBodies) {
+            body.assertClosedOnceAfterRelease();
+        }
     }
 
     protected static <T> ValueOf<T> valueOf(T instance) {

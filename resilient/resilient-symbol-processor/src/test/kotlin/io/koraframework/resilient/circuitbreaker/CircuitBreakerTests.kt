@@ -2,6 +2,7 @@ package io.koraframework.resilient.circuitbreaker
 
 import com.google.devtools.ksp.KspExperimental
 import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState
 import io.koraframework.resilient.circuitbreaker.telemetry.impl.NoopCircuitBreakerTelemetry
 import io.koraframework.resilient.common.ThrowableCallable
 import org.awaitility.Awaitility.await
@@ -42,24 +43,24 @@ class CircuitBreakerTests {
         }
 
         // when
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.state)
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.state)
         assertThrows<IllegalStateException> { circuitBreaker.accept(failSupplier) }
         assertThrows<IllegalStateException> { circuitBreaker.accept(failSupplier) }
 
         assertThrows<CallNotPermittedException> { circuitBreaker.accept(failSupplier) } // closed switched to open
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.state)
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.state)
 
         awaitily().until(successCallable) // open switched to half open + 1 acquire
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.state)
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.state)
 
         assertThrows<IllegalStateException> { circuitBreaker.accept(failSupplier) } // half open switched to open
-        assertEquals(CircuitBreaker.State.OPEN, circuitBreaker.state)
+        assertEquals(CircuitBreakerState.OPEN, circuitBreaker.state)
 
         // then
         awaitily().until(successCallable) // open switched to half open + 1 acquire
-        assertEquals(CircuitBreaker.State.HALF_OPEN, circuitBreaker.state)
+        assertEquals(CircuitBreakerState.HALF_OPEN, circuitBreaker.state)
         awaitily().until(successCallable) // half open switched to CLOSED
-        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker.state)
+        assertEquals(CircuitBreakerState.CLOSED, circuitBreaker.state)
     }
 
     private fun config(

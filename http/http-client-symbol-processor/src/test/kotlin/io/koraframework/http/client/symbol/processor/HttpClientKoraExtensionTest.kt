@@ -13,7 +13,7 @@ class HttpClientKoraExtensionTest : AbstractSymbolProcessorTest() {
           import io.koraframework.common.Either
           import io.koraframework.http.client.common.HttpClient
           import io.koraframework.http.client.common.telemetry.HttpClientTelemetryFactory
-          import io.koraframework.http.client.common.response.HttpClientResponseMapper
+          import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper
           import io.koraframework.http.common.HttpResponseEntity
           import io.koraframework.json.common.JsonReader
           import io.koraframework.json.common.annotation.Json
@@ -44,7 +44,7 @@ class HttpClientKoraExtensionTest : AbstractSymbolProcessorTest() {
                 fun telemetry(): HttpClientTelemetryFactory = org.mockito.Mockito.mock(HttpClientTelemetryFactory::class.java)
                 fun config(): io.koraframework.config.common.Config = org.mockito.Mockito.mock(io.koraframework.config.common.Config::class.java)
                 fun extractor(): ConfigValueMapper<`${'$'}TestClient_Config`> = error("unused")
-                fun <T> requestMapper(): io.koraframework.http.client.common.request.HttpClientRequestMapper<T> = error("unused")
+                fun <T> requestMapper(): io.koraframework.http.client.common.request.mapper.HttpClientRequestMapper<T> = error("unused")
                 fun <T> responseMapper(): HttpClientResponseMapper<T> = error("unused")
 
                 @Root

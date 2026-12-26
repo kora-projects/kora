@@ -10,7 +10,8 @@ import com.google.devtools.ksp.symbol.KSValueParameter
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.DbUtils
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.entity.DbEntity
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.CommonClassNames.isList
 import io.koraframework.ksp.common.exception.ProcessingErrorException
@@ -58,19 +59,7 @@ object QueryParameterParser {
             return type
         }
 
-        return findGenericArgument(repositoryType, typeParameter.name.asString()) ?: type
-    }
-
-    private fun findGenericArgument(type: KSType, targetName: String): KSType? {
-        val declaration = type.declaration as? KSClassDeclaration ?: return null
-        val index = declaration.typeParameters.indexOfFirst { it.name.asString() == targetName }
-        if (index >= 0) {
-            return type.arguments.getOrNull(index)?.type?.resolve()
-        }
-
-        return declaration.superTypes
-            .map { it.resolve() }
-            .firstNotNullOfOrNull { findGenericArgument(it, targetName) }
+        return DbUtils.findGenericArgument(repositoryType, typeParameter.name.asString()) ?: type
     }
 
     private fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, parameter: KSValueParameter, type: KSType): QueryParameter {

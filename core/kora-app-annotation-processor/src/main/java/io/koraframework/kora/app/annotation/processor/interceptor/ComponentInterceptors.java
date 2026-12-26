@@ -1,8 +1,8 @@
 package io.koraframework.kora.app.annotation.processor.interceptor;
 
 import io.koraframework.annotation.processor.common.TagUtils;
-import io.koraframework.kora.app.annotation.processor.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.component.ResolvedComponent;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;

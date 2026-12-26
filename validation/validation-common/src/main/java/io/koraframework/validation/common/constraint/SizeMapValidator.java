@@ -13,7 +13,7 @@ final class SizeMapValidator<K, V> implements Validator<Map<K, V>> {
     private final int from;
     private final int to;
 
-    public SizeMapValidator(int from, int to) {
+    SizeMapValidator(int from, int to) {
         if (from < 0)
             throw new IllegalArgumentException("Invalid size range: from must be >= 0, got " + from);
         if (to < from)

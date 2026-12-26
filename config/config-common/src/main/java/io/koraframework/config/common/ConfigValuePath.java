@@ -1,7 +1,5 @@
 package io.koraframework.config.common;
 
-import io.koraframework.config.common.impl.SimpleConfigValuePath;
-
 import java.util.Objects;
 import java.util.regex.Pattern;
 

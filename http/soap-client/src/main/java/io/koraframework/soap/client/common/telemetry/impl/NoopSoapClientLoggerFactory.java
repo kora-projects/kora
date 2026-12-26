@@ -1,6 +1,6 @@
 package io.koraframework.soap.client.common.telemetry.impl;
 
-import io.koraframework.soap.client.common.SoapResult;
+import io.koraframework.soap.client.common.model.SoapResult;
 import org.slf4j.helpers.NOPLogger;
 
 public final class NoopSoapClientLoggerFactory extends DefaultSoapClientLoggerFactory {

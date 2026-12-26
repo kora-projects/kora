@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.Function;
 
 public interface RedisCacheMapperModule {
 
@@ -447,58 +448,37 @@ public interface RedisCacheMapperModule {
 
     @DefaultComponent
     default RedisCacheKeyMapper<Character> characterRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<Short> shortRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<Integer> intRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<Long> longRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<BigInteger> bigIntegerRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<BigDecimal> bigDecimalRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.stripTrailingZeros().toPlainString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(value -> value.stripTrailingZeros().toPlainString());
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<UUID> uuidRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
@@ -512,50 +492,32 @@ public interface RedisCacheMapperModule {
 
     @DefaultComponent
     default RedisCacheKeyMapper<Instant> instantRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_INSTANT.format(value).getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(DateTimeFormatter.ISO_INSTANT::format);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<LocalDateTime> localDateTimeRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(value).getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(DateTimeFormatter.ISO_LOCAL_DATE_TIME::format);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<LocalDate> localDateRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_LOCAL_DATE.format(value).getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(DateTimeFormatter.ISO_LOCAL_DATE::format);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<ZonedDateTime> zonedDateTimeRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : DateTimeFormatter.ISO_INSTANT.format(value.toInstant()).getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(value -> DateTimeFormatter.ISO_INSTANT.format(value.toInstant()));
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<Duration> durationRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
     default RedisCacheKeyMapper<Period> periodRedisCacheKeyMapper() {
-        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
-        return value -> (value == null)
-            ? NULL_KEY_VALUE
-            : value.toString().getBytes(StandardCharsets.UTF_8);
+        return toStringRedisCacheKeyMapper(Object::toString);
     }
 
     @DefaultComponent
@@ -608,5 +570,12 @@ public interface RedisCacheMapperModule {
             }
             return result;
         };
+    }
+
+    private static <T> RedisCacheKeyMapper<T> toStringRedisCacheKeyMapper(Function<T, String> toString) {
+        var NULL_KEY_VALUE = "NUL".getBytes(StandardCharsets.UTF_8);
+        return value -> (value == null)
+            ? NULL_KEY_VALUE
+            : toString.apply(value).getBytes(StandardCharsets.UTF_8);
     }
 }

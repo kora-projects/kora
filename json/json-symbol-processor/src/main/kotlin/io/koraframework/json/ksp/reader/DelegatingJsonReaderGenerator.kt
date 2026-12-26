@@ -1,15 +1,15 @@
 package io.koraframework.json.ksp.reader
 
 import com.google.devtools.ksp.getConstructors
-import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.jsonReaderName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.findAnnotatedFunction
+import io.koraframework.json.ksp.common.jsonReaderName
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
@@ -64,30 +64,8 @@ class DelegatingJsonReaderGenerator {
     }
 
     fun detectReaderFactory(declaration: KSClassDeclaration): ReaderFactory? {
-        val companion = declaration.declarations
-            .filterIsInstance<KSClassDeclaration>()
-            .firstOrNull { it.isCompanionObject }
-        val companionFactories = companion
-            ?.getAllFunctions()
-            ?.filter { it.isAnnotationPresent(JsonTypes.jsonReaderAnnotation) }
-            ?.toList()
-            .orEmpty()
-        val bodyFactories = declaration.getAllFunctions()
-            .filter { !it.isConstructor() }
-            .filter { it.isAnnotationPresent(JsonTypes.jsonReaderAnnotation) }
-            .toList()
-        val factories = companionFactories + bodyFactories
-        if (factories.isEmpty()) {
-            return null
-        }
-        if (factories.size > 1) {
-            throw ProcessingErrorException(
-                "Type ${declaration.simpleName.asString()} has multiple @JsonReader factory methods, only one is allowed",
-                factories[1]
-            )
-        }
-        val factory = factories[0]
-        if (factory !in companionFactories) {
+        val (factory, isStatic) = declaration.findAnnotatedFunction(JsonTypes.jsonReaderAnnotation, "@JsonReader factory methods") ?: return null
+        if (!isStatic) {
             throw ProcessingErrorException(
                 "@JsonReader factory method must be static (declared in the companion object)",
                 factory

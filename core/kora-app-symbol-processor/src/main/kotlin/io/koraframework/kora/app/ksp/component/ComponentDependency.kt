@@ -8,7 +8,7 @@ import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
-import io.koraframework.kora.app.ksp.ProcessingContext
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.ksp.common.CommonClassNames
 

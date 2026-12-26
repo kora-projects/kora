@@ -2,12 +2,15 @@ package io.koraframework.database.annotation.processor.jdbc;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
-import io.koraframework.database.annotation.processor.DbUtils;
-import io.koraframework.database.annotation.processor.DbUtils.Mapper;
-import io.koraframework.database.annotation.processor.QueryWithParameters;
-import io.koraframework.database.annotation.processor.RepositoryGenerator;
+import io.koraframework.database.annotation.processor.common.DbUtils;
+import io.koraframework.database.annotation.processor.common.DbUtils.Mapper;
+import io.koraframework.database.annotation.processor.common.RepositoryGenerator;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcNativeTypes;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcTypes;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
+import io.koraframework.database.annotation.processor.model.QueryParameterMappers;
 import io.koraframework.database.annotation.processor.model.QueryParameterParser;
+import io.koraframework.database.annotation.processor.model.QueryWithParameters;
 import org.jspecify.annotations.Nullable;
 
 import javax.annotation.processing.Filer;
@@ -58,7 +61,7 @@ public final class JdbcRepositoryGenerator implements RepositoryGenerator {
                 .map(rm -> DbUtils.addMapper(resultMappers, rm))
                 .orElse(null);
 
-            DbUtils.addMappers(parameterMappers, DbUtils.parseParameterMappers(
+            DbUtils.addMappers(parameterMappers, QueryParameterMappers.parse(
                 parameters,
                 query,
                 tn -> JdbcNativeTypes.findNativeType(tn) != null,

@@ -4,9 +4,10 @@ import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.ProcessingError;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.kora.app.annotation.processor.DependencyModuleHintProvider;
-import io.koraframework.kora.app.annotation.processor.GraphBuilder;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
+import io.koraframework.kora.app.annotation.processor.component.ResolutionFrame;
+import io.koraframework.kora.app.annotation.processor.context.DependencyModuleHintProvider;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 
 import javax.lang.model.element.TypeElement;
@@ -19,7 +20,7 @@ import java.util.List;
 public class UnresolvedDependencyException extends ProcessingErrorException {
     private final ComponentDeclaration component;
     private final DependencyClaim dependencyClaim;
-    private final Deque<GraphBuilder.ResolutionFrame> stack;
+    private final Deque<ResolutionFrame> stack;
 
     private static final int MAX_CANDIDATES = 5;
 
@@ -27,14 +28,14 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
                                          TypeElement koraApp,
                                          ComponentDeclaration component,
                                          DependencyClaim dependencyClaim,
-                                         Deque<GraphBuilder.ResolutionFrame> stack,
+                                         Deque<ResolutionFrame> stack,
                                          List<DependencyModuleHintProvider.Hint> hints,
                                          List<ComponentDeclaration> sameTypeDifferentTag) {
 
         this(component, dependencyClaim, List.of(getError(elements, koraApp, component, dependencyClaim, stack, hints, sameTypeDifferentTag)), stack);
     }
 
-    private static ProcessingError getError(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<GraphBuilder.ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag) {
+    private static ProcessingError getError(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag) {
         var errorSource = dependencyClaim.source() == null ? component.source() : dependencyClaim.source();
         return new ProcessingError(constructErrorMessage(elements, koraApp, component, dependencyClaim, stack, hints, sameTypeDifferentTag), errorSource);
     }
@@ -43,7 +44,7 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
     public UnresolvedDependencyException(ComponentDeclaration component,
                                          DependencyClaim dependencyClaim,
                                          List<ProcessingError> errors,
-                                         Deque<GraphBuilder.ResolutionFrame> stack) {
+                                         Deque<ResolutionFrame> stack) {
         super(errors);
         this.component = component;
         this.dependencyClaim = dependencyClaim;
@@ -58,17 +59,17 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
         return dependencyClaim;
     }
 
-    public Deque<GraphBuilder.ResolutionFrame> getStack() {
+    public Deque<ResolutionFrame> getStack() {
         return stack;
     }
 
-    private static String constructErrorMessage(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<GraphBuilder.ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag) {
+    private static String constructErrorMessage(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag) {
         var msg = new StringBuilder();
         msg.append("No component found for dependency:\n  ");
         msg.append(TypeName.get(dependencyClaim.type()));
         msg.append(DependencySourceFormatter.tagSuffix(elements, dependencyClaim.tag()));
 
-        msg.append(DependencySourceFormatter.requiredAtSection(component, dependencyClaim.source()));
+        msg.append(ComponentDeclarationFormatter.requiredAtSection(component, dependencyClaim.source()));
 
         var treeMsg = getDependencyTreeSimpleMessage(elements, koraApp, stack, component, dependencyClaim);
         msg.append("\n\n").append(treeMsg);
@@ -133,17 +134,17 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
 
     private static String getDependencyTreeSimpleMessage(Elements elements,
                                                          TypeElement koraApp,
-                                                         Deque<GraphBuilder.ResolutionFrame> stack,
+                                                         Deque<ResolutionFrame> stack,
                                                          ComponentDeclaration declaration,
                                                          DependencyClaim dependencyClaim) {
         var msg = new StringBuilder();
         msg.append("Dependency resolution path:");
 
-        var stackFrames = new ArrayList<GraphBuilder.ResolutionFrame>();
+        var stackFrames = new ArrayList<ResolutionFrame>();
         var i = stack.descendingIterator();
         while (i.hasNext()) {
             var iFrame = i.next();
-            if (iFrame instanceof GraphBuilder.ResolutionFrame.Root root) {
+            if (iFrame instanceof ResolutionFrame.Root root) {
                 stackFrames.add(root);
                 break;
             }
@@ -155,7 +156,7 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
         var delimiter = "\n  ^--- ";
         for (int i1 = stackFrames.size() - 1; i1 >= 0; i1--) {
             var iFrame = stackFrames.get(i1);
-            if (iFrame instanceof GraphBuilder.ResolutionFrame.Root root) {
+            if (iFrame instanceof ResolutionFrame.Root root) {
                 var rootDeclaration = root.componentDeclaration();
                 var rootDeclarationAsStr = rootDeclaration.declarationString();
                 var koraAppName = koraApp.getQualifiedName().toString();
@@ -167,7 +168,7 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
                     msg.append(delimiterRoot).append(rootDeclarationAsStr);
                 }
             } else {
-                var c = (GraphBuilder.ResolutionFrame.Component) iFrame;
+                var c = (ResolutionFrame.Component) iFrame;
                 msg.append(delimiter).append(c.declaration().declarationString());
             }
         }

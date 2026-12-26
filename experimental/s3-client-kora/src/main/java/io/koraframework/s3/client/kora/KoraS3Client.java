@@ -1,0 +1,770 @@
+package io.koraframework.s3.client.kora;
+
+import io.koraframework.common.telemetry.Observation;
+import io.koraframework.http.client.common.HttpClient;
+import io.koraframework.http.client.common.request.HttpClientRequest;
+import io.koraframework.http.common.body.HttpBody;
+import io.koraframework.http.common.header.HttpHeaders;
+import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.exception.*;
+import io.koraframework.s3.client.kora.impl.xml.*;
+import io.koraframework.s3.client.kora.model.request.*;
+import io.koraframework.s3.client.kora.model.response.*;
+import io.koraframework.s3.client.kora.model.response.ListBucketResult;
+import io.koraframework.s3.client.kora.model.response.ListMultipartUploadsResult;
+import io.koraframework.s3.client.kora.model.response.ListPartsResult;
+import io.koraframework.s3.client.kora.telemetry.S3ClientTelemetry;
+import org.jspecify.annotations.Nullable;
+
+import java.io.ByteArrayInputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.util.*;
+
+public class KoraS3Client implements S3Client {
+
+    private final S3ClientTelemetry telemetry;
+    private final HttpClient httpClient;
+    private final S3ClientConfig config;
+    private final UriHelper uriHelper;
+
+    public KoraS3Client(HttpClient httpClient, S3ClientConfig config, S3ClientTelemetry telemetry) {
+        this.httpClient = httpClient;
+        this.config = config;
+        this.telemetry = telemetry;
+        this.uriHelper = new UriHelper(config);
+    }
+
+    @Nullable
+    @Override
+    public HeadObjectResult headObject(S3Credentials credentials, String bucket, String key, @Nullable HeadObjectArgs args, boolean required) throws S3ClientException {
+        var observation = this.telemetry.observe("HeadObject", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                var queryString = (CharSequence) "";
+                var queryMap = Collections.<String, String>emptySortedMap();
+                if (args != null) {
+                    queryString = args.toQueryString();
+                    queryMap = args.toQueryMap();
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var uri = this.uriHelper.uri(bucket, key, queryString);
+                this.signRequest(signer(credentials), "HEAD", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("HEAD", uri, "/{bucket}/{object}", headers, HttpBody.empty(), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request)) {
+                    var amxRequestId = rs.headers().getFirst("X-Amz-Request-Id");
+                    observation.observeAwsRequestId(amxRequestId);
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var contentLength = rs.headers().getFirst("content-length");
+                        var contentLengthLong = contentLength == null
+                            ? 0L
+                            : Long.parseLong(contentLength);
+                        return new HeadObjectResult(bucket, key, contentLengthLong, rs.headers());
+                    }
+                    if (rs.code() == HttpURLConnection.HTTP_NOT_FOUND) {
+                        if (required) {
+                            throw new S3ClientNoSuchKeyException(rs.code(), "NoSuchKey", "Object does not exist", amxRequestId);
+                        } else {
+                            return null;
+                        }
+                    }
+                    // HEAD response cannot have body
+                    try (var _ = rs.body()) {
+                        throw new S3ClientResponseException("Unexpected response from s3: code=%s".formatted(rs.code()), rs.code());
+                    }
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Exception e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Nullable
+    @Override
+    public GetObjectResult getObject(S3Credentials credentials, String bucket, String key, @Nullable GetObjectArgs args, boolean required) {
+        var observation = this.telemetry.observe("GetObject", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                var queryString = (CharSequence) "";
+                var queryMap = Collections.<String, String>emptySortedMap();
+                if (args != null) {
+                    queryString = args.toQueryString();
+                    queryMap = args.toQueryMap();
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var uri = this.uriHelper.uri(bucket, key, queryString);
+                this.signRequest(signer(credentials), "GET", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("GET", uri, "/{bucket}/{object}", headers, HttpBody.empty(), this.config.requestTimeout());
+                try {
+                    var rs = this.httpClient.execute(request);
+                    var amxRequestId = rs.headers().getFirst("X-Amz-Request-Id");
+                    observation.observeAwsRequestId(amxRequestId);
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        return new GetObjectResultImpl(rs);
+                    }
+                    if (rs.code() == HttpURLConnection.HTTP_PARTIAL && args != null && args.range != null) {
+                        return new GetObjectResultImpl(rs);
+                    }
+                    try (rs) {
+                        if (rs.code() == HttpURLConnection.HTTP_NOT_FOUND && !required) {
+                            return null;
+                        }
+                        try (var body = rs.body()) {
+                            throw S3ErrorParser.parse(rs, body);
+                        }
+                    }
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Exception e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+
+    @Override
+    public void deleteObject(S3Credentials credentials, String bucket, String key, @Nullable DeleteObjectArgs args) throws S3ClientException {
+        var observation = this.telemetry.observe("DeleteObject", bucket);
+        observation.observeKey(key);
+        Observation.scoped(observation)
+            .run(() -> {
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                var queryString = (CharSequence) "";
+                var queryMap = Collections.<String, String>emptySortedMap();
+                if (args != null) {
+                    queryString = args.toQueryString();
+                    queryMap = args.toQueryMap();
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var uri = this.uriHelper.uri(bucket, key, queryString);
+                this.signRequest(signer(credentials), "DELETE", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("DELETE", uri, "/{bucket}/{key}", headers, HttpBody.empty(), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == 204) {
+                        return;
+                    }
+                    if (rs.code() == 404) { // no such bucket
+                        return;
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public void deleteObjects(S3Credentials credentials, String bucket, List<String> keys) throws S3ClientException {
+        var observation = this.telemetry.observe("DeleteObjects", bucket);
+        Observation.scoped(observation)
+            .run(() -> {
+                var xml = DeleteObjectsRequest.toXml(keys.stream().map(DeleteObjectsRequest.S3Object::new)::iterator);
+                var payloadSha256 = DigestUtils.sha256(xml, 0, xml.length).hex();
+                var bodyMd5 = DigestUtils.md5(xml, 0, xml.length).base64();
+                var headers = HttpHeaders.of(
+                    "content-md5", bodyMd5
+                );
+                var uri = this.uriHelper.uri(bucket, "", "delete=");
+                this.signRequest(signer(credentials), "POST", uri, new TreeMap<>(Map.of("delete", "")), Map.of("content-md5", bodyMd5), payloadSha256, headers);
+
+                var request = HttpClientRequest.of("POST", uri, "/{bucket}", headers, HttpBody.of(xml), this.config.requestTimeout());
+
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var result = DeleteObjectsResult.fromXml(body.asInputStream());
+                        if (!result.errors().isEmpty()) {
+                            throw new S3ClientDeleteException(result.errors());
+                        }
+                        return;
+                    }
+                    if (rs.code() == HttpURLConnection.HTTP_NOT_FOUND) { // no such bucket
+                        return;
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public String putObject(S3Credentials credentials, String bucket, String key, @Nullable PutObjectArgs args, byte[] data, int off, int len) throws S3ClientException {
+        var observation = this.telemetry.observe("PutObject", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var sha256 = DigestUtils.sha256(data, off, len);
+                var sha256Hex = sha256.hex();
+                var sha256Base64 = sha256.base64();
+                var md5 = DigestUtils.md5(data, off, len).base64();
+                var headersMap = new HashMap<String, String>();
+                headersMap.put("content-length", Integer.toString(len));
+                headersMap.put("content-md5", md5);
+                headersMap.put("x-amz-checksum-sha256", sha256Base64);
+                var headers = HttpHeaders.of();
+                if (args != null) {
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var uri = this.uriHelper.uri(bucket, key, null);
+                var httpBody = HttpBody.of(ByteBuffer.wrap(data, off, len));
+                this.signRequest(signer(credentials), "PUT", uri, S3RequestSigner.EMPTY_QUERY, headersMap, sha256Hex, headers);
+                headers.set("content-md5", md5);
+                headers.set("x-amz-checksum-sha256", sha256Base64);
+
+                var request = HttpClientRequest.of("PUT", uri, "/{bucket}/{key}", headers, httpBody, this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        return rs.headers().getFirst("ETag");
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public String putObject(S3Credentials credentials, String bucket, String key, @Nullable PutObjectArgs args, ContentWriter contentWriter) throws S3ClientException {
+        var observation = this.telemetry.observe("PutObject", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var length = contentWriter.length();
+                var payloadSha256Hex = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER";
+                var headersMap = chunkedUploadHeaders(length);
+                var headers = HttpHeaders.of();
+                headersMap.forEach(headers::set);
+                if (args != null) {
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var uri = this.uriHelper.uri(bucket, key, null);
+                var signer = signer(credentials);
+                var signature = this.signRequest(signer, "PUT", uri, S3RequestSigner.EMPTY_QUERY, headersMap, payloadSha256Hex, headers);
+
+                var httpBody = new KnownSizeAwsChunkedHttpBody(
+                    signer,
+                    this.config.region(),
+                    (int) this.config.upload().chunkSize().toBytes(),
+                    args != null && args.contentType != null ? args.contentType : "application/octet-stream",
+                    signature.signature(),
+                    contentWriter
+                );
+                var request = HttpClientRequest.of("PUT", uri, "/{bucket}/{key}", headers, httpBody, this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        return rs.headers().getFirst("ETag");
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public ListBucketResult listObjectsV2(S3Credentials credentials, String bucket, @Nullable ListObjectsArgs args) {
+        return this.listInternal(credentials, bucket, args);
+    }
+
+    @Override
+    public Iterator<ListBucketResult.ListBucketItem> listObjectsV2Iterator(S3Credentials credentials, String bucket, @Nullable ListObjectsArgs args) {
+        if (args == null) {
+            args = new ListObjectsArgs();
+            args.maxKeys = 1000;
+        }
+        var finalArgs = args.clone();
+        if (finalArgs.maxKeys == null || finalArgs.maxKeys > 1000 || finalArgs.maxKeys < 0) {
+            finalArgs.maxKeys = 1000;
+        }
+        var first = this.listInternal(credentials, bucket, finalArgs);
+        if (first.nextContinuationToken() == null) {
+            return first.items().iterator();
+        }
+        return new Iterator<>() {
+            private final ListObjectsArgs args = finalArgs;
+            private ListBucketResult currentList = first;
+            private Iterator<ListBucketResult.ListBucketItem> currentIterator = first.items().iterator();
+
+            @Override
+            public boolean hasNext() {
+                if (currentIterator.hasNext()) {
+                    return true;
+                }
+                if (currentList.nextContinuationToken() == null) {
+                    return false;
+                }
+                args.continuationToken = currentList.nextContinuationToken();
+                currentList = listInternal(credentials, bucket, args);
+                currentIterator = currentList.items().iterator();
+                return currentIterator.hasNext();
+            }
+
+            @Override
+            public ListBucketResult.ListBucketItem next() {
+                if (hasNext()) {
+                    return currentIterator.next();
+                }
+                throw new NoSuchElementException();
+            }
+        };
+    }
+
+
+    private ListBucketResult listInternal(S3Credentials credentials, String bucket, @Nullable ListObjectsArgs args) {
+        var observation = this.telemetry.observe("ListObjectsV2", bucket);
+        return Observation.scoped(observation)
+            .call(() -> {
+                try {
+                    var pathBuilder = new StringBuilder("list-type=2");
+                    var queryParameters = new TreeMap<String, String>();
+                    queryParameters.put("list-type", "2");
+                    var headers = HttpHeaders.of();
+                    var headersMap = new HashMap<String, String>();
+                    if (args != null) {
+                        args.writeHeadersMap(headersMap);
+                        args.writeHeaders(headers);
+                        queryParameters.putAll(args.toQueryMap());
+                        var query = args.toQueryString();
+                        if (!query.isEmpty()) {
+                            pathBuilder.append('&').append(query);
+                        }
+                    }
+
+                    var uri = this.uriHelper.uri(bucket, "", pathBuilder.toString());
+                    this.signRequest(signer(credentials), "GET", uri, queryParameters, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                    var request = HttpClientRequest.of("GET", uri, "/{bucket}?list", headers, HttpBody.empty(), this.config.requestTimeout());
+
+                    try (var rs = this.httpClient.execute(request);
+                         var body = rs.body()) {
+                        observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                        observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                        if (rs.code() == 200) {
+                            try (var is = body.asInputStream()) {
+                                var bytes = is.readAllBytes();
+                                var listResult = io.koraframework.s3.client.kora.impl.xml.ListBucketResult.fromXml(new ByteArrayInputStream(bytes));
+                                return S3XmlMapper.toListBucketResult(bucket, listResult);
+                            }
+                        }
+                        throw S3ErrorParser.parse(rs, body);
+                    }
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+
+    @Override
+    public String createMultipartUpload(S3Credentials credentials, String bucket, String key, @Nullable CreateMultipartUploadArgs args) throws S3ClientException {
+        var observation = this.telemetry.observe("CreateMultipartUpload", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                if (args != null) {
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var uri = this.uriHelper.uri(bucket, key, "uploads=true");
+                headersMap.put("x-amz-checksum-algorithm", "SHA256");
+                headersMap.put("x-amz-checksum-type", "COMPOSITE");
+                headers.add("x-amz-checksum-algorithm", "SHA256");
+                headers.add("x-amz-checksum-type", "COMPOSITE");
+
+                this.signRequest(signer(credentials), "POST", uri, new TreeMap<>(Map.of("uploads", "true")), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("POST", uri, "/{bucket}?uploads=true", headers, HttpBody.empty(), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var result = InitiateMultipartUploadResult.fromXml(body.asInputStream());
+                        observation.observeUploadId(result.uploadId());
+                        return result.uploadId();
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public void abortMultipartUpload(S3Credentials credentials, String bucket, String key, String uploadId, @Nullable AbortMultipartUploadArgs args) throws S3ClientException {
+        var observation = this.telemetry.observe("AbortMultipartUpload", bucket);
+        observation.observeKey(key);
+        Observation.scoped(observation)
+            .run(() -> {
+                var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
+
+                var headersMap = new HashMap<String, String>();
+                var headers = HttpHeaders.of();
+                if (args != null) {
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                this.signRequest(signer(credentials), "DELETE", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("DELETE", uri, "/{bucket}/{key}?uploadId={uploadId}", headers, HttpBody.empty(), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_NO_CONTENT) {
+                        return;
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public String completeMultipartUpload(S3Credentials credentials, String bucket, String key, String uploadId, List<UploadedPart> parts, @Nullable CompleteMultipartUploadArgs args) throws S3ClientException {
+        var observation = this.telemetry.observe("CompleteMultipartUpload", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var xml = S3XmlMapper.toCompleteMultipartUploadRequest(parts).toXml();
+                var sha256 = DigestUtils.sha256(xml, 0, xml.length).hex();
+                var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
+                var completeSize = Long.toString(parts.stream().mapToLong(UploadedPart::size).sum());
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                headersMap.put("x-amz-mp-object-size", completeSize);
+                if (args != null) {
+                    args.writeHeaders(headers);
+                    args.writeHeadersMap(headersMap);
+                }
+
+                this.signRequest(signer(credentials), "POST", uri, new TreeMap<>(Map.of("uploadId", uploadId)), headersMap, sha256, headers);
+                headers.set("x-amz-mp-object-size", completeSize);
+
+                var request = HttpClientRequest.of("POST", uri, "/{bucket}/{key}?uploadId={uploadId}", headers, HttpBody.of("text/xml", xml), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var result = CompleteMultipartUploadResult.fromXml(body.asInputStream());
+                        return result.etag();
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public ListMultipartUploadsResult listMultipartUploads(S3Credentials credentials, String bucket, @Nullable ListMultipartUploadsArgs args) throws S3ClientException {
+        var observation = this.telemetry.observe("ListMultipartUploads", bucket);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                var query = new StringBuilder("uploads=true");
+                var queryMap = new TreeMap<String, String>();
+                queryMap.put("uploads", "true");
+                if (args != null) {
+                    args.writeHeaders(headers);
+                    args.writeHeadersMap(headersMap);
+                    var argsQuery = args.toQueryString();
+                    if (!argsQuery.isEmpty()) {
+                        query.append("&").append(argsQuery);
+                    }
+                    queryMap.putAll(args.toQueryMap());
+                }
+                var uri = this.uriHelper.uri(bucket, "", query.toString());
+                this.signRequest(signer(credentials), "GET", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("GET", uri, "/{bucket}/{object}", headers, HttpBody.empty(), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request)) {
+                    var amxRequestId = rs.headers().getFirst("X-Amz-Request-Id");
+                    observation.observeAwsRequestId(amxRequestId);
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var xml = io.koraframework.s3.client.kora.impl.xml.ListMultipartUploadsResult.fromXml(rs.body().asInputStream());
+                        return S3XmlMapper.toListMultipartUploadsResult(xml);
+                    }
+                    try (var body = rs.body()) {
+                        throw S3ErrorParser.parse(rs, body);
+                    }
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Exception e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+
+    }
+
+    @Override
+    public UploadedPart uploadPart(S3Credentials credentials, String bucket, String key, String uploadId, int partNumber, UploadPartArgs args, byte[] data, int off, int len) throws S3ClientException {
+        var observation = this.telemetry.observe("UploadPart", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var sha256 = DigestUtils.sha256(data, off, len);
+                var sha256Hex = sha256.hex();
+                var sha256Base64 = sha256.base64();
+                var md5 = DigestUtils.md5(data, off, len).base64();
+                var headersMap = new HashMap<String, String>();
+                headersMap.put("content-length", Integer.toString(len));
+                headersMap.put("content-md5", md5);
+                headersMap.put("x-amz-checksum-sha256", sha256Base64);
+                var headers = HttpHeaders.of();
+                if (args != null) {
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var queryParams = new TreeMap<String, String>();
+                queryParams.put("partNumber", Integer.toString(partNumber));
+                queryParams.put("uploadId", uploadId);
+                var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + uploadId);
+                var httpBody = HttpBody.of(ByteBuffer.wrap(data, off, len));
+                this.signRequest(signer(credentials), "PUT", uri, queryParams, headersMap, sha256Hex, headers);
+                headers.set("content-md5", md5);
+                headers.set("x-amz-checksum-sha256", sha256Base64);
+
+                var request = HttpClientRequest.of("PUT", uri, "/{bucket}/{key}?partNumber={partNumber}&uploadId={uploadId}", headers, httpBody, this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var etag = rs.headers().getFirst("ETag");
+                        return new UploadedPart(
+                            null, null, null, null, sha256Base64, etag, partNumber, len
+                        );
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public UploadedPart uploadPart(S3Credentials credentials, String bucket, String key, String uploadId, int partNumber, UploadPartArgs args, ContentWriter contentWriter) throws S3ClientException {
+        var observation = this.telemetry.observe("UploadPart", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var len = contentWriter.length();
+                var payloadSha256Hex = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER";
+                var headersMap = chunkedUploadHeaders(len);
+                var headers = HttpHeaders.of();
+                headersMap.forEach(headers::set);
+                if (args != null) {
+                    args.writeHeadersMap(headersMap);
+                    args.writeHeaders(headers);
+                }
+                var queryParams = new TreeMap<String, String>();
+                queryParams.put("partNumber", Integer.toString(partNumber));
+                queryParams.put("uploadId", uploadId);
+                var uri = this.uriHelper.uri(bucket, key, "partNumber=" + partNumber + "&uploadId=" + uploadId);
+                var signer = signer(credentials);
+                var signature = this.signRequest(signer, "PUT", uri, queryParams, headersMap, payloadSha256Hex, headers);
+
+                var httpBody = new KnownSizeAwsChunkedHttpBody(
+                    signer,
+                    this.config.region(),
+                    (int) this.config.upload().chunkSize().toBytes(),
+                    "application/octet-stream",
+                    signature.signature(),
+                    contentWriter
+                );
+                var request = HttpClientRequest.of("PUT", uri, "/{bucket}/{key}?partNumber={partNumber}&uploadId={uploadId}", headers, httpBody, this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var etag = rs.headers().getFirst("ETag");
+                        return new UploadedPart(
+                            null, null, null, null, httpBody.sha256(), etag, partNumber, len
+                        );
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    @Override
+    public ListPartsResult listParts(S3Credentials credentials, String bucket, String key, String uploadId, @Nullable ListPartsArgs args) throws S3ClientException {
+        var observation = this.telemetry.observe("ListParts", bucket);
+        observation.observeKey(key);
+        return Observation.scoped(observation)
+            .call(() -> {
+                var headers = HttpHeaders.of();
+                var headersMap = new HashMap<String, String>();
+                var queryParams = new TreeMap<String, String>();
+                queryParams.put("uploadId", uploadId);
+                var query = new StringBuilder("uploadId=").append(uploadId);
+                if (args != null) {
+                    args.writeHeaders(headers);
+                    args.writeHeadersMap(headersMap);
+                    query.append("&");
+                    query.append(args.toQueryString());
+                    queryParams.putAll(args.toQueryMap());
+                }
+                var uri = this.uriHelper.uri(bucket, key, query.toString());
+                this.signRequest(signer(credentials), "GET", uri, queryParams, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX, headers);
+
+                var request = HttpClientRequest.of("GET", uri, "/{bucket}/{key}?uploadId={uploadId}", headers, HttpBody.empty(), this.config.requestTimeout());
+                try (var rs = this.httpClient.execute(request);
+                     var body = rs.body()) {
+                    observation.observeAwsRequestId(rs.headers().getFirst("X-Amz-Request-Id"));
+                    observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
+                    if (rs.code() == HttpURLConnection.HTTP_OK) {
+                        var listPartsResult = io.koraframework.s3.client.kora.impl.xml.ListPartsResult.fromXml(body.asInputStream());
+                        observation.observeUploadId(listPartsResult.uploadId());
+                        return S3XmlMapper.toListPartsResult(listPartsResult);
+                    }
+                    throw S3ErrorParser.parse(rs, body);
+                } catch (S3ClientException e) {
+                    observation.observeError(e);
+                    throw e;
+                } catch (Throwable e) {
+                    observation.observeError(e);
+                    throw new S3ClientUnknownException(e);
+                } finally {
+                    observation.end();
+                }
+            });
+    }
+
+    private static Map<String, String> chunkedUploadHeaders(long decodedContentLength) {
+        var headers = new HashMap<String, String>();
+        headers.put("x-amz-trailer", "x-amz-checksum-sha256");
+        headers.put("x-amz-decoded-content-length", Long.toString(decodedContentLength));
+        headers.put("expect", "100-continue");
+        headers.put("content-encoding", "aws-chunked");
+        return headers;
+    }
+
+    private S3RequestSigner.SignRequestResult signRequest(S3RequestSigner signer, String method, URI uri, SortedMap<String, String> queryParameters, Map<String, String> signedHeaders, String payloadSha256Hex, MutableHttpHeaders headers) {
+        var signature = signer.processRequest(this.config.region(), "s3", method, uri, queryParameters, signedHeaders, payloadSha256Hex);
+        headers.set("x-amz-date", signature.amzDate());
+        headers.set("authorization", signature.authorization());
+        headers.set("host", uri.getAuthority());
+        headers.set("x-amz-content-sha256", payloadSha256Hex);
+        return signature;
+    }
+
+    private static S3RequestSigner signer(S3Credentials credentials) {
+        return credentials instanceof S3RequestSigner s
+            ? s
+            : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
+    }
+}

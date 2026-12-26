@@ -3,14 +3,13 @@ package io.koraframework.json.annotation.processor.writer;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
-import io.koraframework.json.annotation.processor.JsonTypes;
-import io.koraframework.json.annotation.processor.JsonUtils;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.List;
 
@@ -18,11 +17,9 @@ import static io.koraframework.annotation.processor.common.CommonUtils.decapital
 
 public class SealedInterfaceWriterGenerator {
     private final Types types;
-    private final Elements elements;
 
     public SealedInterfaceWriterGenerator(ProcessingEnvironment processingEnvironment) {
         this.types = processingEnvironment.getTypeUtils();
-        this.elements = processingEnvironment.getElementUtils();
     }
 
     public TypeSpec generateSealedWriter(TypeElement jsonElement, List<? extends Element> jsonElements) {
@@ -31,7 +28,7 @@ public class SealedInterfaceWriterGenerator {
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonWriter, TypeName.get(jsonElement.asType())))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(jsonElement);
-        this.addWriters(typeBuilder, jsonElements);
+        JsonUtils.addSubtypeDelegates(typeBuilder, jsonElements, JsonTypes.jsonWriter, this::getWriterFieldName);
 
 
         for (var typeParameter : jsonElement.getTypeParameters()) {
@@ -57,20 +54,6 @@ public class SealedInterfaceWriterGenerator {
             .endControlFlow();
         typeBuilder.addMethod(method.build());
         return typeBuilder.build();
-    }
-
-    private void addWriters(TypeSpec.Builder typeBuilder, List<? extends Element> jsonElements) {
-        var constructor = MethodSpec.constructorBuilder()
-            .addModifiers(Modifier.PUBLIC);
-        jsonElements.forEach(elem -> {
-            var fieldName = getWriterFieldName(elem);
-            var fieldType = ParameterizedTypeName.get(JsonTypes.jsonWriter, TypeName.get(elem.asType()));
-            var readerField = FieldSpec.builder(fieldType, fieldName, Modifier.PRIVATE, Modifier.FINAL);
-            constructor.addParameter(fieldType, fieldName);
-            constructor.addStatement("this.$L = $L", fieldName, fieldName);
-            typeBuilder.addField(readerField.build());
-        });
-        typeBuilder.addMethod(constructor.build());
     }
 
     private String getWriterFieldName(Element elem) {

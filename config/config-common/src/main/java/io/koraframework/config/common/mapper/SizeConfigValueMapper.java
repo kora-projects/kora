@@ -1,9 +1,9 @@
 package io.koraframework.config.common.mapper;
 
-import io.koraframework.config.common.exception.ConfigValueException;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.common.util.Size;
 import io.koraframework.config.common.ConfigValue;
+import io.koraframework.config.common.ConfigValueException;
 
 public final class SizeConfigValueMapper implements ConfigValueMapper<Size> {
 

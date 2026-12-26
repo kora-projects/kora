@@ -8,6 +8,7 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kora.app.ksp.component.ComponentDependency
 import io.koraframework.kora.app.ksp.component.DependencyClaim
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ModuleDeclaration
 import io.koraframework.kora.app.ksp.interceptor.ComponentInterceptors
@@ -61,16 +62,16 @@ class GraphFileGenerator(
         var holders = 0
 
         for ((i, component) in components.withIndex()) {
-            val componentNumber = i % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS
+            val componentNumber = i % ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS
             if (componentNumber == 0) {
                 if (currentClass != null) {
                     currentClass.primaryConstructor(currentConstructor!!.build())
                     classBuilder.addType(currentClass.build())
-                    val prevNumber = i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS - 1
+                    val prevNumber = i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS - 1
                     companion.addProperty("holder$prevNumber", graphTypeName.nestedClass("ComponentHolder$prevNumber"))
                 }
                 holders++
-                val className = graphTypeName.nestedClass("ComponentHolder" + i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS)
+                val className = graphTypeName.nestedClass("ComponentHolder" + i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS)
                 currentClass = TypeSpec.classBuilder(className)
                     .generated(KoraAppProcessor::class)
                 currentConstructor = FunSpec.constructorBuilder()
@@ -82,7 +83,7 @@ class GraphFileGenerator(
                         controlFlow("if (!field.name.startsWith(%S))", "component") { addStatement("continue") }
                         addStatement("map[field.name] = (field.genericType as %T).actualTypeArguments[0]", ParameterizedType::class.asClassName())
                     }
-                for (j in 0 until i / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS) {
+                for (j in 0 until i / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS) {
                     currentConstructor.addParameter("ComponentHolder$j", graphTypeName.nestedClass("ComponentHolder$j"))
                 }
             }
@@ -94,8 +95,8 @@ class GraphFileGenerator(
             currentConstructor!!.addCode(statement).addCode("\n")
         }
         if (components.size > 0) {
-            var lastComponentNumber = components.size / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS
-            if (components.size % KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS == 0) {
+            var lastComponentNumber = components.size / ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS
+            if (components.size % ResolvedComponent.COMPONENTS_PER_HOLDER_CLASS == 0) {
                 lastComponentNumber--
             }
             currentClass!!.addFunction(currentConstructor!!.build())
@@ -263,15 +264,7 @@ class GraphFileGenerator(
     }
 
     private fun getCreateDependencies(componentHolder: String, component: ResolvedComponent): CodeBlock {
-        val result = mutableListOf<ResolvedComponent>()
-        if (component.declaration.condition != null) {
-            val condition = this.conditions[component.declaration.condition]!!
-            result.add(condition);
-        }
-        for (parentConditionTag in component.getParentConditions()) {
-            val condition = this.conditions[parentConditionTag]!!
-            result.add(condition);
-        }
+        val result = getConditions(component)
 
         for (dependency in component.dependencies) {
             when (dependency) {
@@ -295,32 +288,12 @@ class GraphFileGenerator(
                     }
                 }
 
-                is ComponentDependency.OneOfDependency -> {
-                    for (singleDependency in dependency.dependencies) {
-                        when (singleDependency) {
-                            is ComponentDependency.PromiseOfDependency -> {}
-                            is ComponentDependency.TargetDependency -> result.add(singleDependency.component)
-                            is ComponentDependency.ValueOfDependency -> result.add(singleDependency.component)
-                            is ComponentDependency.WrappedTargetDependency -> result.add(singleDependency.component)
-                            is ComponentDependency.NullDependency -> throw IllegalStateException("Kora internal error: OneOf<T> dependency unexpectedly contains a NullDependency while collecting initialization dependencies: ${dependency.claim}")
-                        }
-                    }
-
-                }
+                is ComponentDependency.OneOfDependency -> result.addAll(getOneOfComponents(dependency))
 
                 is ComponentDependency.GraphDependency -> {}
             }
         }
-        val b = CodeBlock.builder()
-        b.add("%M(", MemberName("kotlin.collections", "listOf"))
-        for (i in result.indices) {
-            if (i > 0) {
-                b.add(", ")
-            }
-            b.add("%L", result[i].nodeRef(componentHolder))
-        }
-        b.add(")")
-        return b.build()
+        return nodeRefs(componentHolder, result)
     }
 
 
@@ -328,15 +301,7 @@ class GraphFileGenerator(
         componentHolder: String,
         component: ResolvedComponent
     ): CodeBlock {
-        val result = mutableListOf<ResolvedComponent>()
-        if (component.declaration.condition != null) {
-            val condition = this.conditions[component.declaration.condition]!!
-            result.add(condition);
-        }
-        for (parentConditionTag in component.getParentConditions()) {
-            val condition = this.conditions[parentConditionTag]!!
-            result.add(condition);
-        }
+        val result = getConditions(component)
 
         for (dependency in component.dependencies) {
             when (dependency) {
@@ -357,32 +322,50 @@ class GraphFileGenerator(
                     }
                 }
 
-                is ComponentDependency.OneOfDependency -> {
-                    for (singleDependency in dependency.dependencies) {
-                        when (singleDependency) {
-                            is ComponentDependency.PromiseOfDependency -> {}
-                            is ComponentDependency.TargetDependency -> result.add(singleDependency.component)
-                            is ComponentDependency.ValueOfDependency -> result.add(singleDependency.component)
-                            is ComponentDependency.WrappedTargetDependency -> result.add(singleDependency.component)
-                            else -> throw IllegalStateException("Kora internal error: OneOf<T> dependency unexpectedly contains unsupported dependency while collecting refresh dependencies: $singleDependency")
-                        }
-                    }
-                }
+                is ComponentDependency.OneOfDependency -> result.addAll(getOneOfComponents(dependency))
                 is ComponentDependency.GraphDependency -> {}
             }
         }
+        return nodeRefs(componentHolder, result)
+    }
+
+    private fun getConditions(component: ResolvedComponent): MutableList<ResolvedComponent> {
+        val result = mutableListOf<ResolvedComponent>()
+        if (component.declaration.condition != null) {
+            val condition = this.conditions[component.declaration.condition]!!
+            result.add(condition);
+        }
+        for (parentConditionTag in component.getParentConditions()) {
+            val condition = this.conditions[parentConditionTag]!!
+            result.add(condition);
+        }
+        return result
+    }
+
+    private fun getOneOfComponents(dependency: ComponentDependency.OneOfDependency): List<ResolvedComponent> {
+        return dependency.dependencies.mapNotNull {
+            when (it) {
+                is ComponentDependency.PromiseOfDependency -> null
+                is ComponentDependency.TargetDependency -> it.component
+                is ComponentDependency.ValueOfDependency -> it.component
+                is ComponentDependency.WrappedTargetDependency -> it.component
+                is ComponentDependency.NullDependency -> throw IllegalStateException("Kora internal error: OneOf<T> dependency unexpectedly contains a NullDependency while collecting graph dependencies: ${dependency.claim}")
+            }
+        }
+    }
+
+    private fun nodeRefs(componentHolder: String, components: List<ResolvedComponent>): CodeBlock {
         val b = CodeBlock.builder()
         b.add("%M(", MemberName("kotlin.collections", "listOf"))
-        for (i in result.indices) {
+        for (i in components.indices) {
             if (i > 0) {
                 b.add(", ")
             }
-            b.add("%L", result[i].nodeRef(componentHolder))
+            b.add("%L", components[i].nodeRef(componentHolder))
         }
         b.add(")")
         return b.build()
     }
-
 
     private fun getDependenciesCode(component: ResolvedComponent, startIndex: Int = 0): CodeBlock {
         val deps = component.dependencies.drop(startIndex)

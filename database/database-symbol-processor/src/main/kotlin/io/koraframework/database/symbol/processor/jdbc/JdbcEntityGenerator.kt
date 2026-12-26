@@ -6,9 +6,11 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.writeTo
-import io.koraframework.database.symbol.processor.DbEntityReader
+import io.koraframework.database.symbol.processor.entity.DbEntityReader
 import io.koraframework.database.symbol.processor.jdbc.extension.JdbcTypesExtension
-import io.koraframework.database.symbol.processor.model.DbEntity
+import io.koraframework.database.symbol.processor.entity.DbEntity
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcNativeTypes
+import io.koraframework.database.symbol.processor.jdbc.type.JdbcTypes
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated

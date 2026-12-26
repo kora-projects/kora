@@ -12,7 +12,6 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
-import javax.lang.model.util.Types;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
@@ -27,12 +26,10 @@ import static io.koraframework.kafka.annotation.processor.KafkaClassNames.*;
 
 final class KafkaPublisherGenerator {
 
-    private final Types types;
     private final Elements elements;
     private final ProcessingEnvironment processingEnv;
 
-    KafkaPublisherGenerator(Types types, Elements elements, ProcessingEnvironment processingEnv) {
-        this.types = types;
+    KafkaPublisherGenerator(Elements elements, ProcessingEnvironment processingEnv) {
         this.elements = elements;
         this.processingEnv = processingEnv;
     }
@@ -171,7 +168,7 @@ final class KafkaPublisherGenerator {
         return builder.build();
     }
 
-    public void generatePublisherImplementation(TypeElement publisher, List<ExecutableElement> publishMethods, AnnotationMirror publisherAnnotation) throws IOException {
+    void generatePublisherImplementation(TypeElement publisher, List<ExecutableElement> publishMethods, AnnotationMirror publisherAnnotation) throws IOException {
         var packageName = this.elements.getPackageOf(publisher).getQualifiedName().toString();
         var implementationName = NameUtils.generatedType(publisher, "Impl");
         var topicConfigName = NameUtils.generatedType(publisher, "TopicConfig");

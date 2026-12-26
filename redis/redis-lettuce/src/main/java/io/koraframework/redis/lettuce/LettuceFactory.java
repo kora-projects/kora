@@ -8,6 +8,7 @@ import io.lettuce.core.cluster.RedisClusterClient;
 import io.lettuce.core.cluster.RedisClusterURIUtil;
 import io.lettuce.core.metrics.CommandLatencyRecorder;
 import io.lettuce.core.protocol.ProtocolVersion;
+import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
 import io.lettuce.core.resource.EventLoopGroupProvider;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -90,52 +91,7 @@ public class LettuceFactory {
 
     public RedisClient buildStandalone(LettuceConfig config) {
         final List<RedisURI> redisURIs = buildRedisURI(config);
-        final CommandLatencyRecorder recorder;
-        if (config.telemetry().metrics().enabled()) {
-            if (this.commandLatencyRecorder != null) {
-                recorder = this.commandLatencyRecorder;
-            } else if (this.meterRegistry != null) {
-                recorder = new DefaultLettuceTelemetry("standalone", meterRegistry, config.telemetry());
-            } else {
-                recorder = CommandLatencyRecorder.disabled();
-            }
-        } else {
-            recorder = CommandLatencyRecorder.disabled();
-        }
-
-        var clientResourcesBuilder = DefaultClientResources.builder()
-            .commandLatencyRecorder(recorder);
-
-        if (eventLoopGroup != null) {
-            clientResourcesBuilder = clientResourcesBuilder
-                .eventExecutorGroup(eventLoopGroup)
-                .eventLoopGroupProvider(new EventLoopGroupProvider() {
-                    @Override
-                    public <T extends EventLoopGroup> T allocate(Class<T> type) {
-                        return (T) eventLoopGroup;
-                    }
-
-                    @Override
-                    public int threadPoolSize() {
-                        return Runtime.getRuntime().availableProcessors() * 2;
-                    }
-
-                    @Override
-                    public Future<Boolean> release(EventExecutorGroup eventLoopGroup, long quietPeriod, long timeout, TimeUnit unit) {
-                        return new SucceededFuture<>(GlobalEventExecutor.INSTANCE, true);
-                    }
-
-                    @Override
-                    public Future<Boolean> shutdown(long quietPeriod, long timeout, TimeUnit timeUnit) {
-                        return new SucceededFuture<>(GlobalEventExecutor.INSTANCE, true);
-                    }
-                });
-        }
-        if (resourcesConfigurer != null) {
-            clientResourcesBuilder = resourcesConfigurer.configure(clientResourcesBuilder);
-        }
-
-        final RedisClient client = RedisClient.create(clientResourcesBuilder.build(), redisURIs.getFirst());
+        final RedisClient client = RedisClient.create(buildClientResources("standalone", config), redisURIs.getFirst());
         var clientBuilder = buildStandaloneConfig(config);
         if (standaloneOptionsConfigurer != null) {
             clientBuilder = standaloneOptionsConfigurer.configure(clientBuilder);
@@ -176,12 +132,23 @@ public class LettuceFactory {
 
     public RedisClusterClient buildCluster(LettuceConfig config) {
         final List<RedisURI> redisURIs = buildRedisURI(config);
+        final RedisClusterClient client = RedisClusterClient.create(buildClientResources("cluster", config), redisURIs);
+        var clusterBuilder = buildClusterConfig(config);
+        if (clusterOptionsConfigurer != null) {
+            clusterBuilder = clusterOptionsConfigurer.configure(clusterBuilder);
+        }
+
+        client.setOptions(clusterBuilder.build());
+        return client;
+    }
+
+    private ClientResources buildClientResources(String type, LettuceConfig config) {
         final CommandLatencyRecorder recorder;
         if (config.telemetry().metrics().enabled()) {
             if (this.commandLatencyRecorder != null) {
                 recorder = this.commandLatencyRecorder;
             } else if (this.meterRegistry != null) {
-                recorder = new DefaultLettuceTelemetry("cluster", meterRegistry, config.telemetry());
+                recorder = new DefaultLettuceTelemetry(type, meterRegistry, config.telemetry());
             } else {
                 recorder = CommandLatencyRecorder.disabled();
             }
@@ -220,15 +187,7 @@ public class LettuceFactory {
         if (resourcesConfigurer != null) {
             clientResourcesBuilder = resourcesConfigurer.configure(clientResourcesBuilder);
         }
-
-        final RedisClusterClient client = RedisClusterClient.create(clientResourcesBuilder.build(), redisURIs);
-        var clusterBuilder = buildClusterConfig(config);
-        if (clusterOptionsConfigurer != null) {
-            clusterBuilder = clusterOptionsConfigurer.configure(clusterBuilder);
-        }
-
-        client.setOptions(clusterBuilder.build());
-        return client;
+        return clientResourcesBuilder.build();
     }
 
     public List<RedisURI> buildRedisURI(LettuceConfig config) {

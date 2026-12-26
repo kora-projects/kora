@@ -350,7 +350,7 @@ public class HttpServerJavaOpenapiTest extends BaseJavaOpenapiTest {
 
         // a BigDecimal with a single bound used to fail the generation
         assertTrue(model.contains("@PositiveOrZero BigDecimal amount"), model);
-        assertTrue(model.contains("@Range(from = 0.5, to = Double.MAX_VALUE, boundary = Range.Boundary.INCLUSIVE_INCLUSIVE)"), model);
+        assertTrue(model.contains("@Range(from = 0.5, to = Double.MAX_VALUE, boundary = RangeBoundary.INCLUSIVE_INCLUSIVE)"), model);
         assertTrue(delegate.contains("@PositiveOrZero"), delegate);
         // a missing lower bound of a double is the most negative double, not the smallest positive one
         assertTrue(model.contains("@Range(from = -Double.MAX_VALUE, to = 10.0"), model);

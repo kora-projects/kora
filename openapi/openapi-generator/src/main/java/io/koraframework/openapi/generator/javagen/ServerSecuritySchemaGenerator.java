@@ -1,12 +1,13 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
 import org.openapitools.codegen.CodegenSecurity;
 
 import javax.lang.model.element.Modifier;
 import java.util.*;
 
-import static io.koraframework.openapi.generator.SecurityData.hasAnonymousRequirement;
+import static io.koraframework.openapi.generator.common.SecurityData.hasAnonymousRequirement;
 
 public class ServerSecuritySchemaGenerator extends AbstractJavaGenerator<Map<String, Object>> {
 
@@ -248,7 +249,7 @@ public class ServerSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
         return b.build();
     }
 
-    private static String securityCredentialVariableName(CodegenSecurity securitySchema) {
+    private String securityCredentialVariableName(CodegenSecurity securitySchema) {
         var name = securitySchemeVarName(securitySchema.name);
         if (securitySchema.isApiKey) {
             if (securitySchema.isKeyInHeader) {

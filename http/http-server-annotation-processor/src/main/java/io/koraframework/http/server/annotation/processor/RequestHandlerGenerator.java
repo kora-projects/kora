@@ -362,29 +362,13 @@ public class RequestHandlerGenerator {
 
             default -> {
                 if (CommonUtils.isOptional(parameter.type)) {
-                    var optionalParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(optionalParameter)
-                    );
-
-                    var parameterReaderName = "_" + parameter.variableElement.getSimpleName().toString() + "Reader";
-
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
+                    var parameterReaderName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     code.add("$L = $T.ofNullable($T.parseHeaderStringNullable($N, $S)).map($L::read);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
                     return code.build();
                 }
 
                 if (CommonUtils.isList(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
-
-                    final String parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
+                    var parameterReaderName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     if (isNullable(parameter)) {
                         code.add("$L = $T.parseHeaderSomeListNullable($N, $S, $L);",
                             parameter.variableElement, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
@@ -397,15 +381,7 @@ public class RequestHandlerGenerator {
                 }
 
                 if (CommonUtils.isSet(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
-
-                    final String parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
+                    var parameterReaderName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     if (isNullable(parameter)) {
                         code.add("$L = $T.parseHeaderSomeSetNullable($N, $S, $L);",
                             parameter.variableElement, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
@@ -417,24 +393,28 @@ public class RequestHandlerGenerator {
                     return code.build();
                 }
 
-                var parameterReaderType = ParameterizedTypeName.get(
-                    HttpServerClassNames.stringParameterReader,
-                    TypeName.get(parameter.type).box()
-                );
-                var parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
-                if (isNullable(parameter)) {
-                    var transitParameterName = "_" + parameter.variableElement.getSimpleName() + "RawValue";
-                    code.add("var $N = $T.parseHeaderStringNullable($N, $S);\n", transitParameterName, requestHandlerUtils, requestName, parameter.name);
-                    code.add("$L = $L == null ? null : $L.read($L);", parameter.variableElement, transitParameterName, parameterReaderName, transitParameterName);
-                } else {
-                    code.add("$L = $L.read($T.parseHeaderString($N, $S));", parameter.variableElement, parameterReaderName, requestHandlerUtils, requestName, parameter.name);
-                }
-                return code.build();
+                return this.readParameter(parameter, methodBuilder, requestName, "parseHeaderString");
             }
         }
         return code.build();
+    }
+
+    private String addReaderParameter(Parameter parameter, TypeMirror valueType, MethodSpec.Builder methodBuilder) {
+        var parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
+        methodBuilder.addParameter(ParameterizedTypeName.get(HttpServerClassNames.stringParameterReader, TypeName.get(valueType).box()), parameterReaderName);
+        return parameterReaderName;
+    }
+
+    private CodeBlock readParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName, String parseMethod) {
+        var parameterReaderName = this.addReaderParameter(parameter, parameter.type, methodBuilder);
+        if (!isNullable(parameter)) {
+            return CodeBlock.of("$L = $L.read($T.$N($N, $S));", parameter.variableElement, parameterReaderName, requestHandlerUtils, parseMethod, requestName, parameter.name);
+        }
+        var transitParameterName = "_" + parameter.variableElement.getSimpleName() + "RawValue";
+        return CodeBlock.builder()
+            .add("var $N = $T.$N($N, $S);\n", transitParameterName, requestHandlerUtils, parseMethod + "Nullable", requestName, parameter.name)
+            .add("$L = $L == null ? null : $L.read($L);", parameter.variableElement, transitParameterName, parameterReaderName, transitParameterName)
+            .build();
     }
 
     private CodeBlock defineCookieParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName) {
@@ -464,35 +444,13 @@ public class RequestHandlerGenerator {
 
             default -> {
                 if (CommonUtils.isOptional(parameter.type)) {
-                    var optionalParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(optionalParameter)
-                    );
-
-                    var parameterReaderName = "_" + parameter.variableElement.getSimpleName().toString() + "Reader";
-
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
+                    var parameterReaderName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     code.add("var $L_cookie = $T.parseCookieStringNullable($N, $S);\n", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
                     code.add("$L = $T.ofNullable($L_cookie).map($L::read);", parameter.variableElement, Optional.class, parameter.variableElement, parameterReaderName);
                     return code.build();
                 }
 
-                var parameterReaderType = ParameterizedTypeName.get(
-                    HttpServerClassNames.stringParameterReader,
-                    TypeName.get(parameter.type).box()
-                );
-                var parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
-                if (isNullable(parameter)) {
-                    var transitParameterName = "_" + parameter.variableElement.getSimpleName() + "RawValue";
-                    code.add("var $N = $T.parseCookieStringNullable($N, $S);\n", transitParameterName, requestHandlerUtils, requestName, parameter.name);
-                    code.add("$L = $L == null ? null : $L.read($L);", parameter.variableElement, transitParameterName, parameterReaderName, transitParameterName);
-                } else {
-                    code.add("$L = $L.read($T.parseCookieString($N, $S));", parameter.variableElement, parameterReaderName, requestHandlerUtils, requestName, parameter.name);
-                }
-                return code.build();
+                return this.readParameter(parameter, methodBuilder, requestName, "parseCookieString");
             }
         }
         return code.build();
@@ -651,32 +609,18 @@ public class RequestHandlerGenerator {
             }
 
             default -> {
-                final String readerParameterName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-
                 if (CommonUtils.isOptional(parameter.type)) {
-                    var optionalParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(optionalParameter)
-                    );
-
-                    methodBuilder.addParameter(parameterReaderType, readerParameterName);
+                    var readerParameterName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     code.add("$L = $T.ofNullable($T.parseQueryStringNullable($N, $S)).map($L::read);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, readerParameterName);
                     return code.build();
                 }
 
                 if (CommonUtils.isList(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
+                    var readerParameterName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     if (isNullable(parameter)) {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
                         code.add("$L = $T.parseQuerySomeListNullable($N, $S, $L);",
                             parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
                     } else {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
                         code.add("$L = $T.parseQuerySomeList($N, $S, $L);",
                             parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
                     }
@@ -685,17 +629,11 @@ public class RequestHandlerGenerator {
                 }
 
                 if (CommonUtils.isSet(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
+                    var readerParameterName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     if (isNullable(parameter)) {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
                         code.add("$L = $T.parseQuerySomeSetNullable($N, $S, $L);",
                             parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
                     } else {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
                         code.add("$L = $T.parseQuerySomeSet($N, $S, $L);",
                             parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
                     }
@@ -703,12 +641,7 @@ public class RequestHandlerGenerator {
                     return code.build();
                 }
 
-                var parameterReaderType = ParameterizedTypeName.get(
-                    HttpServerClassNames.stringParameterReader,
-                    TypeName.get(parameter.type).box()
-                );
-                methodBuilder.addParameter(parameterReaderType, readerParameterName);
-
+                var readerParameterName = this.addReaderParameter(parameter, parameter.type, methodBuilder);
                 if (isNullable(parameter)) {
                     code.add("$L = $T.ofNullable($T.parseQueryStringNullable($N, $S)).map($L::read).orElse(null);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, readerParameterName);
                 } else {

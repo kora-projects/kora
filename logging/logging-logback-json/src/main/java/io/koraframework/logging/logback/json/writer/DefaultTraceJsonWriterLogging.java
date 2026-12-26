@@ -2,7 +2,6 @@ package io.koraframework.logging.logback.json.writer;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import io.koraframework.logging.logback.KoraLoggingEvent;
-import io.koraframework.logging.logback.json.JsonFieldConstants;
 import io.opentelemetry.api.trace.SpanContext;
 import tools.jackson.core.JsonGenerator;
 

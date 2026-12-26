@@ -2,9 +2,10 @@ package io.koraframework.kora.app.ksp.exception
 
 import com.google.devtools.ksp.processing.Resolver
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.kora.app.ksp.DependencyModuleHintProvider
-import io.koraframework.kora.app.ksp.GraphBuilder
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.component.DependencyClaim
+import io.koraframework.kora.app.ksp.component.ResolutionFrame
+import io.koraframework.kora.app.ksp.context.DependencyModuleHintProvider
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.exception.ProcessingError
@@ -14,7 +15,7 @@ import javax.tools.Diagnostic
 
 class UnresolvedDependencyException(
     resolver: Resolver,
-    val stack: Deque<GraphBuilder.ResolutionFrame>,
+    val stack: Deque<ResolutionFrame>,
     val declaration: ComponentDeclaration,
     val dependencyClaim: DependencyClaim,
     hints: List<DependencyModuleHintProvider.Hint>,
@@ -28,7 +29,7 @@ class UnresolvedDependencyException(
 
         private fun getMessage(
             resolver: Resolver,
-            stack: Deque<GraphBuilder.ResolutionFrame>,
+            stack: Deque<ResolutionFrame>,
             declaration: ComponentDeclaration,
             dependencyClaim: DependencyClaim,
             hints: List<DependencyModuleHintProvider.Hint>,
@@ -40,7 +41,7 @@ class UnresolvedDependencyException(
             msg.append(dependencyClaim.type.toTypeName())
             msg.append(DependencySourceFormatter.tagSuffix(resolver, dependencyClaim.tag))
 
-            msg.append(DependencySourceFormatter.requiredAtSection(declaration, dependencyClaim.source))
+            msg.append(ComponentDeclarationFormatter.requiredAtSection(declaration, dependencyClaim.source))
 
             val treeMsg = getDependencyTreeSimpleMessage(resolver, stack, declaration, dependencyClaim)
             msg.append("\n\n").append(treeMsg)
@@ -74,9 +75,7 @@ class UnresolvedDependencyException(
 
         private fun appendCandidates(resolver: Resolver, msg: StringBuilder, candidates: List<ComponentDeclaration>) {
             for (candidate in candidates.take(MAX_CANDIDATES)) {
-                msg.append("\n  - ").append(candidate.type.toTypeName())
-                    .append(DependencySourceFormatter.tagSuffix(resolver, candidate.tag))
-                    .append(" from ").append(candidate.declarationString())
+                msg.append(ComponentDeclarationFormatter.candidate(resolver, candidate))
             }
             if (candidates.size > MAX_CANDIDATES) {
                 msg.append("\n  - ... and ").append(candidates.size - MAX_CANDIDATES).append(" more")
@@ -108,18 +107,18 @@ class UnresolvedDependencyException(
 
         private fun getDependencyTreeSimpleMessage(
             resolver: Resolver,
-            stack: Deque<GraphBuilder.ResolutionFrame>,
+            stack: Deque<ResolutionFrame>,
             declaration: ComponentDeclaration,
             dependencyClaim: DependencyClaim,
         ): String {
             val msg = StringBuilder()
             msg.append("Dependency resolution path:")
 
-            val stackFrames = mutableListOf<GraphBuilder.ResolutionFrame>()
+            val stackFrames = mutableListOf<ResolutionFrame>()
             val i = stack.descendingIterator()
             while (i.hasNext()) {
-                val iFrame: GraphBuilder.ResolutionFrame = i.next()
-                if (iFrame is GraphBuilder.ResolutionFrame.Root) {
+                val iFrame: ResolutionFrame = i.next()
+                if (iFrame is ResolutionFrame.Root) {
                     stackFrames.add(iFrame)
                     break
                 }
@@ -132,7 +131,7 @@ class UnresolvedDependencyException(
             val delimiter = "\n  ^--- "
             for (i1 in stackFrames.indices.reversed()) {
                 val iFrame = stackFrames[i1]
-                if (iFrame is GraphBuilder.ResolutionFrame.Root) {
+                if (iFrame is ResolutionFrame.Root) {
                     val rootDeclaration = iFrame.declaration
                     val rootDeclarationAsStr = rootDeclaration.declarationString()
                     if (rootDeclaration is ComponentDeclaration.FromModuleComponent) {
@@ -153,7 +152,7 @@ class UnresolvedDependencyException(
                         msg.append(delimiterRoot).append(rootDeclarationAsStr)
                     }
                 } else {
-                    val c = iFrame as GraphBuilder.ResolutionFrame.Component
+                    val c = iFrame as ResolutionFrame.Component
                     if (c.declaration is ComponentDeclaration.FromModuleComponent && c.declaration.isOverriden()) {
                         msg.append(delimiterOverriden).append(c.declaration.declarationString())
                     } else {

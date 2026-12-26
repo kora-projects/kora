@@ -1,7 +1,7 @@
 package io.koraframework.http.client.symbol.processor
 
+import io.koraframework.config.common.ConfigMappingUtils
 import io.koraframework.config.common.mapper.*
-import io.koraframework.config.common.util.ConfigMappingUtils
 import io.koraframework.config.ksp.processor.ConfigParserSymbolProcessorProvider
 import io.koraframework.config.ksp.processor.ConfigSourceSymbolProcessorProvider
 import io.koraframework.http.client.common.HttpClient
@@ -42,7 +42,9 @@ abstract class AbstractHttpClientTest : AbstractSymbolProcessorTest() {
         return super.commonImports() + """
             import io.koraframework.http.client.common.annotation.*
             import io.koraframework.http.client.common.request.*
+            import io.koraframework.http.client.common.request.mapper.*
             import io.koraframework.http.client.common.response.*
+            import io.koraframework.http.client.common.response.mapper.*
             import io.koraframework.http.client.common.*
             import io.koraframework.http.common.annotation.*
             import io.koraframework.http.client.common.annotation.HttpClient

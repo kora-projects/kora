@@ -1,9 +1,8 @@
 package io.koraframework.config.common.mapper;
 
-import io.koraframework.config.common.exception.ConfigValueException;
-import io.koraframework.config.common.util.ConfigValueMapperUtils;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.config.common.ConfigValue;
+import io.koraframework.config.common.ConfigValueException;
 
 import java.time.DateTimeException;
 import java.time.Period;
@@ -33,7 +32,7 @@ public class PeriodConfigValueMapper implements ConfigValueMapper<Period> {
 
     public static Period parsePeriod(ConfigValue<String> configValue) {
         var s = ConfigValueMapperUtils.unicodeTrim(configValue.value());
-        var originalUnitString = getUnits(s);
+        var originalUnitString = DurationConfigValueMapper.getUnits(s);
         var unitString = originalUnitString;
         var numberString = ConfigValueMapperUtils.unicodeTrim(s.substring(0, s.length() - unitString.length()));
 
@@ -78,16 +77,5 @@ public class PeriodConfigValueMapper implements ConfigValueMapper<Period> {
             case YEARS -> Period.ofYears(n);
             default -> throw new DateTimeException(unit + " cannot be converted to a java.time.Period");
         };
-    }
-
-    private static String getUnits(String s) {
-        int i = s.length() - 1;
-        while (i >= 0) {
-            char c = s.charAt(i);
-            if (!Character.isLetter(c))
-                break;
-            i -= 1;
-        }
-        return s.substring(i + 1);
     }
 }

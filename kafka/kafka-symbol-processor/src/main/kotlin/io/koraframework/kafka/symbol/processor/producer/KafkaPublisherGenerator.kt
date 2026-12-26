@@ -292,6 +292,7 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
         b.addStatement("val _observation = this.telemetry.observeSend(_topic)")
         b.addCode("return ")
         val observeType = if (publishMethod.isSuspend()) CommonClassNames.completableFuture.parameterizedBy(returnType) else returnType
+        val hasFuture = publishMethod.isFuture() || publishMethod.isCompletionStage() || publishMethod.isSuspend() || publishMethod.isDeferred()
         b.observe("_observation", observeType) {
             if (publishData.recordVar != null) {
                 val record = publishData.recordVar.name?.asString().toString()
@@ -322,7 +323,7 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
                 addStatement("val _record = %T(_topic, _partition, null, _key, _value, _headers)", producerRecord)
             }
             addStatement("_observation.observeRecord(_record)")
-            if (publishMethod.isFuture() || publishMethod.isCompletionStage() || publishMethod.isSuspend() || publishMethod.isDeferred()) {
+            if (hasFuture) {
                 addStatement("val _future = %T<%T>()", CommonClassNames.completableFuture, KafkaClassNames.producerRecordMetadata)
             }
             controlFlow("val _kafkaFuture = this.delegate!!.send(_record) { _meta, _ex ->") {
@@ -330,7 +331,7 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
                 if (publishData.callback != null) {
                     addStatement("%N.onCompletion(_meta, _ex)", publishData.callback.name?.asString().toString())
                 }
-                if (publishMethod.isFuture() || publishMethod.isCompletionStage() || publishMethod.isSuspend() || publishMethod.isDeferred()) {
+                if (hasFuture) {
                     controlFlow("if (_ex != null)") {
                         addStatement("_future.completeExceptionally(_ex)")
                         nextControlFlow("else") {

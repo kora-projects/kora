@@ -3,9 +3,7 @@ package io.koraframework.resilient.annotation.processor.aop;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -17,7 +15,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class FallbackKoraAspect implements KoraAspect {
 
@@ -39,11 +36,7 @@ public class FallbackKoraAspect implements KoraAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@Fallback", method, CommonClassNames.publisher), method);
-        } else if (MethodUtils.isFuture(method) && !MethodUtils.isCompletionStage(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@Fallback", method, method.getReturnType()), method);
-        }
+        ResilientAopUtils.checkReturnTypeSupported(method, ANNOTATION_TYPE);
 
         final Optional<? extends AnnotationMirror> mirror = method.getAnnotationMirrors().stream()
             .filter(a -> a.getAnnotationType().toString().equals(ANNOTATION_TYPE.canonicalName()))
@@ -77,7 +70,7 @@ public class FallbackKoraAspect implements KoraAspect {
         var reasonGuard = fallbackCall.hasReason()
             ? CodeBlock.of("if (!(_e instanceof $T)) {\n  throw _e;\n}\n", TypeName.get(fallbackCall.reasonType()))
             : CodeBlock.of("");
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         if (MethodUtils.isVoid(method)) {
             return CodeBlock.builder().add("""
                 try {
@@ -117,7 +110,7 @@ public class FallbackKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodyCompletableStage(ExecutableElement method, FallbackMeta fallbackCall, String superCall, String fieldTelemetry) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         var reasonGuard = fallbackCall.hasReason()
             ? CodeBlock.of("if (!(_cause instanceof $T)) {\n  return $T.failedFuture(_cause);\n}\n", TypeName.get(fallbackCall.reasonType()), CompletableFuture.class)
             : CodeBlock.of("");
@@ -141,11 +134,5 @@ public class FallbackKoraAspect implements KoraAspect {
                     }
                 });""", superMethod, CompletionException.class, reasonGuard, fieldTelemetry, fallbackCall.call("_cause"), CompletableFuture.class)
             .build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream()
-            .map(p -> CodeBlock.of("$L", p))
-            .collect(joining(", ", call + "(", ")"));
     }
 }

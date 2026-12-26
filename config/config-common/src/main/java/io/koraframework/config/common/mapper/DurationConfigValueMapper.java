@@ -1,9 +1,8 @@
 package io.koraframework.config.common.mapper;
 
-import io.koraframework.config.common.exception.ConfigValueException;
-import io.koraframework.config.common.util.ConfigValueMapperUtils;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.config.common.ConfigValue;
+import io.koraframework.config.common.ConfigValueException;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -96,7 +95,7 @@ public class DurationConfigValueMapper implements ConfigValueMapper<Duration> {
         }
     }
 
-    private static String getUnits(String s) {
+    static String getUnits(String s) {
         int i = s.length() - 1;
         while (i >= 0) {
             char c = s.charAt(i);

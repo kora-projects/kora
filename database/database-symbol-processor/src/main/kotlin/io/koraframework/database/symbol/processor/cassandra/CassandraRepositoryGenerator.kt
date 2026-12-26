@@ -7,19 +7,22 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.DbUtils
-import io.koraframework.database.symbol.processor.DbUtils.addMapper
-import io.koraframework.database.symbol.processor.DbUtils.findQueryMethods
-import io.koraframework.database.symbol.processor.DbUtils.operationName
-import io.koraframework.database.symbol.processor.DbUtils.parseExecutorTag
-import io.koraframework.database.symbol.processor.DbUtils.queryMethodBuilder
-import io.koraframework.database.symbol.processor.DbUtils.resultMapperName
-import io.koraframework.database.symbol.processor.Mapper
-import io.koraframework.database.symbol.processor.QueryWithParameters
-import io.koraframework.database.symbol.processor.RepositoryGenerator
 import io.koraframework.database.symbol.processor.cassandra.StatementSetterGenerator.setPreparedStatementParams
+import io.koraframework.database.symbol.processor.cassandra.type.CassandraNativeTypes
+import io.koraframework.database.symbol.processor.cassandra.type.CassandraTypes
+import io.koraframework.database.symbol.processor.common.DbUtils
+import io.koraframework.database.symbol.processor.common.DbUtils.addMapper
+import io.koraframework.database.symbol.processor.common.DbUtils.findQueryMethods
+import io.koraframework.database.symbol.processor.common.DbUtils.parseExecutorTag
+import io.koraframework.database.symbol.processor.common.DbUtils.queryMethodBuilder
+import io.koraframework.database.symbol.processor.common.DbUtils.resultMapperName
+import io.koraframework.database.symbol.processor.common.Mapper
+import io.koraframework.database.symbol.processor.common.RepositoryGenerator
 import io.koraframework.database.symbol.processor.model.QueryParameter
+import io.koraframework.database.symbol.processor.model.QueryParameterMappers
 import io.koraframework.database.symbol.processor.model.QueryParameterParser
+import io.koraframework.database.symbol.processor.model.QueryWithParameters
+import io.koraframework.database.symbol.processor.model.addQueryContext
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames.isFlow
@@ -48,7 +51,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
             val queryString = queryAnnotation.findValue<String>("value")!!
             val query = QueryWithParameters.parse(queryString, parameters, method, methodType, repositoryResolvedType)
             val resultMapper = this.parseResultMapper(method, parameters, methodType)?.let { resultMappers.addMapper(it) }
-            DbUtils.parseParameterMappers(method, parameters, query, CassandraTypes.parameterColumnMapper) { CassandraNativeTypes.findNativeType(it.toTypeName()) != null }
+            QueryParameterMappers.parse(method, parameters, query, CassandraTypes.parameterColumnMapper) { CassandraNativeTypes.findNativeType(it.toTypeName()) != null }
                 .forEach { parameterMappers.addMapper(it) }
             val methodSpec = this.generate(typeBuilder, methodCounter, method, methodType, query, parameters, resultMapper, parameterMappers)
             typeBuilder.addFunction(methodSpec)
@@ -57,8 +60,6 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
 
         return typeBuilder.primaryConstructor(constructorBuilder.build()).build()
     }
-
-    private data class QueryReplace(val index: Int, val name: String)
 
     private fun generate(
         typeBuilder: TypeSpec.Builder,
@@ -70,35 +71,9 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         resultMapper: String?,
         parameterMappers: FieldFactory
     ): FunSpec {
-        var sql = query.rawQuery
-
-        val replaceParams = query.parameters
-            .flatMap { p -> p.queryIndexes.map { i -> QueryReplace(i.start, p.sqlParameterName) } }
-            .sortedBy { it.index }
-            .toList()
-        var sqlIndexDiff = 0
-        for (parameter in replaceParams) {
-            val queryIndexAdjusted: Int = parameter.index - sqlIndexDiff
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name.length + 1)
-            sqlIndexDiff += parameter.name.length
-        }
-
         val b = funDeclaration.queryMethodBuilder(resolver)
 
-        val queryContextFieldName = "_queryContext_$methodNumber"
-        typeBuilder.addProperty(
-            PropertySpec.builder(queryContextFieldName, DbUtils.queryContext, KModifier.PRIVATE)
-                .initializer(
-                    """
-                    %T(
-                      %S,
-                      %S,
-                      %S
-                    )
-                    """.trimIndent(), DbUtils.queryContext, query.rawQuery, sql, funDeclaration.operationName()
-                )
-                .build()
-        )
+        val queryContextFieldName = typeBuilder.addQueryContext(query, methodNumber, funDeclaration)
         b.addStatement("val _query = %L", queryContextFieldName)
 
         val batchParam = parameters.firstOrNull { it is QueryParameter.BatchParameter }

@@ -127,7 +127,7 @@ public class ListMultipartUploadsResultSaxHandler extends DefaultHandler {
         private String uploadId;
         private Instant initiated;
 
-        public UploadSaxHandler(StringBuilder buf) {
+        private UploadSaxHandler(StringBuilder buf) {
             this.buf = buf;
         }
 
@@ -165,7 +165,7 @@ public class ListMultipartUploadsResultSaxHandler extends DefaultHandler {
             buf.append(ch, start, length);
         }
 
-        public ListMultipartUploadsResult.Upload toResult() {
+        private ListMultipartUploadsResult.Upload toResult() {
             return new ListMultipartUploadsResult.Upload(key, uploadId, initiated);
         }
 

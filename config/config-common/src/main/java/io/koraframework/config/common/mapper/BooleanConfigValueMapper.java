@@ -1,7 +1,7 @@
 package io.koraframework.config.common.mapper;
 
 import io.koraframework.config.common.ConfigValue;
-import io.koraframework.config.common.exception.ConfigValueException;
+import io.koraframework.config.common.ConfigValueException;
 import org.jspecify.annotations.Nullable;
 
 public final class BooleanConfigValueMapper implements ConfigValueMapper<Boolean> {

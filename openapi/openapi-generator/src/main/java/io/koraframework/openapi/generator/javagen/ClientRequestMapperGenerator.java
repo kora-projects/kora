@@ -1,6 +1,9 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
+import io.koraframework.openapi.generator.common.FormParts;
+import io.koraframework.openapi.generator.common.MediaTypes;
 import org.openapitools.codegen.CodegenOperation;
 import org.openapitools.codegen.CodegenParameter;
 import org.openapitools.codegen.model.OperationsMap;
@@ -10,7 +13,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Objects;
 
-import static io.koraframework.openapi.generator.KoraCodegen.isContentJson;
+import static io.koraframework.openapi.generator.common.MediaTypes.isContentJson;
 
 public class ClientRequestMapperGenerator extends AbstractJavaGenerator<OperationsMap> {
 
@@ -23,7 +26,7 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(generated());
         for (var operation : ctx.getOperations().getOperation()) {
-            if (customBodyContentType(operation.bodyParam) != null) {
+            if (MediaTypes.customBodyContentType(operation.bodyParam) != null) {
                 b.addType(buildBodyParamMapper(className, operation));
             }
             if (!operation.getHasFormParams()) {
@@ -37,7 +40,7 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
 
     private TypeSpec buildBodyParamMapper(ClassName rootName, CodegenOperation operation) {
         var bodyParam = operation.bodyParam;
-        var contentType = customBodyContentType(bodyParam);
+        var contentType = MediaTypes.customBodyContentType(bodyParam);
         var className = rootName.nestedClass(capitalize(operation.operationId) + "BodyParamRequestMapper");
         var valueType = asType(bodyParam);
         if (!bodyParam.required) {
@@ -120,8 +123,8 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
                 var mapperType = ParameterizedTypeName.get(Classes.stringParameterConverter, valueType.box());
                 var param = ParameterSpec.builder(mapperType, p.paramName + "Converter");
                 // a JSON part uses the @Json writer, any other declared media type has a tag of its own in ApiFormPartsModule
-                var tag = formPartTag(p);
-                if (isJsonFormPart(p)) {
+                var tag = FormParts.formPartTag(p);
+                if (FormParts.isJsonFormPart(p)) {
                     param.addAnnotation(Classes.json);
                 } else if (tag != null) {
                     param.addAnnotation(formPartTagAnnotation(tag));
@@ -173,7 +176,7 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
                     var item = needsConverter(formParam)
                         ? CodeBlock.of("$N.convert(item)", formParam.paramName + "Converter")
                         : CodeBlock.of("item");
-                    var delimiter = urlEncodedArrayDelimiter(formParam);
+                    var delimiter = FormParts.urlEncodedArrayDelimiter(formParam);
                     if (delimiter == null) {
                         // multiple values are sent as repeated same-named fields, one per element
                         apply.beginControlFlow("for (var item : value.$N())", formParam.paramName)
@@ -256,14 +259,14 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
     private boolean needsConverter(CodegenParameter p) {
         if (isConvertibleArray(p)) {
             // string elements are written directly; every other element type and a JSON string go through a converter
-            return isJsonTypedFormPart(p) || !elementType(p).equals(ClassName.get(String.class));
+            return FormParts.isJsonTypedFormPart(p) || !elementType(p).equals(ClassName.get(String.class));
         }
         return requiresMapper(p);
     }
 
     // a multipart part carries its media type, a part without one is plain text
     private CodeBlock dataPart(CodegenParameter p, CodeBlock value) {
-        var contentType = formPartContentType(p);
+        var contentType = FormParts.formPartContentType(p);
         if (contentType == null) {
             return CodeBlock.of("$T.data($S, $L)", Classes.formMultipart, p.baseName, value);
         }
@@ -275,19 +278,8 @@ public class ClientRequestMapperGenerator extends AbstractJavaGenerator<Operatio
         return p.required && !p.isFile && !p.isArray && asType(p).isPrimitive();
     }
 
-    private boolean isByteArrayType(CodegenParameter p) {
-        return "byte[]".equals(p.dataType) || "ByteArray".equals(p.dataType);
-    }
-
-    private boolean isByteArrayArrayType(CodegenParameter p) {
-        return Boolean.TRUE.equals(p.isArray)
-            && ("byte[]".equals(p.baseType)
-                || "ByteArray".equals(p.baseType)
-                || (p.dataType != null && (p.dataType.contains("byte[]") || p.dataType.contains("ByteArray"))));
-    }
-
     private boolean requiresMapper(CodegenParameter p) {
-        if (isContentJson(p) || isJsonTypedFormPart(p)) {
+        if (isContentJson(p) || FormParts.isJsonTypedFormPart(p)) {
             return true;
         }
         if (p.isEnum || (p.allowableValues != null && !p.allowableValues.isEmpty())) {

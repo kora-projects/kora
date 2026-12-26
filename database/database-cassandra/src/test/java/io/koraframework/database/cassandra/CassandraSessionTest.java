@@ -1,6 +1,6 @@
 package io.koraframework.database.cassandra;
 
-import io.koraframework.database.common.QueryContext;
+import io.koraframework.database.common.telemetry.QueryContext;
 import io.koraframework.test.cassandra.CassandraParams;
 import io.koraframework.test.cassandra.CassandraTestContainer;
 import org.assertj.core.api.Assertions;

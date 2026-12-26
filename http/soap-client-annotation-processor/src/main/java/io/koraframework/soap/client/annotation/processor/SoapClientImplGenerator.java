@@ -16,11 +16,10 @@ import java.util.function.Function;
 
 public class SoapClientImplGenerator {
 
-    private static final ClassName SYNCHRONOUS_SINK = ClassName.get("reactor.core.publisher", "SynchronousSink");
     private static final ClassName SOAP_CONFIG = ClassName.get("io.koraframework.soap.client.common", "SoapServiceConfig");
     private static final ClassName HTTP_CLIENT = ClassName.get("io.koraframework.http.client.common", "HttpClient");
     private static final ClassName SOAP_TELEMETRY = ClassName.get("io.koraframework.soap.client.common.telemetry", "SoapClientTelemetryFactory");
-    private static final ClassName SOAP_METHOD_DESCRIPTOR = ClassName.get("io.koraframework.soap.client.common", "SoapMethodDescriptor");
+    private static final ClassName SOAP_METHOD_DESCRIPTOR = ClassName.get("io.koraframework.soap.client.common.model", "SoapMethodDescriptor");
     private static final ClassName SOAP_ENVELOPE = ClassName.get("io.koraframework.soap.client.common.envelope", "SoapEnvelope");
 
     private final ProcessingEnvironment processingEnv;
@@ -31,16 +30,7 @@ public class SoapClientImplGenerator {
 
     public TypeSpec generateModule(Element element, SoapClasses soapClasses) {
         var webService = findAnnotation(element, soapClasses.webServiceType());
-        var serviceName = findAnnotationValue(webService, "name").toString();
-        if (serviceName.isEmpty()) {
-            serviceName = findAnnotationValue(webService, "serviceName").toString();
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = findAnnotationValue(webService, "portName").toString();
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = element.getSimpleName().toString();
-        }
+        var serviceName = serviceName(element, webService);
 
         var configPath = "soapClient." + serviceName;
 
@@ -83,8 +73,18 @@ public class SoapClientImplGenerator {
         return type.build();
     }
 
+    private String serviceName(Element service, AnnotationMirror webService) {
+        for (var attribute : List.of("name", "serviceName", "portName")) {
+            var value = findAnnotationValue(webService, attribute).toString();
+            if (!value.isEmpty()) {
+                return value;
+            }
+        }
+        return service.getSimpleName().toString();
+    }
+
     record ObjectFactory(ClassName className, String fieldName, DeclaredType typeMirror, TypeElement typeElement) {
-        public TypeMirror findWrappedResponseType(ProcessingEnvironment processingEnv, String wrapperClass) {
+        private TypeMirror findWrappedResponseType(ProcessingEnvironment processingEnv, String wrapperClass) {
             var objectFactoryMethods = CommonUtils.findMethods(typeElement, modifiers -> modifiers.contains(Modifier.PUBLIC));
             for (var executableElement : objectFactoryMethods) {
                 if (executableElement.getParameters().isEmpty() && executableElement.getReturnType().toString().equals(wrapperClass)) {
@@ -144,16 +144,7 @@ public class SoapClientImplGenerator {
         }
 
         var webService = findAnnotation(service, soapClasses.webServiceType());
-        var serviceName = findAnnotationValue(webService, "name").toString();
-        if (serviceName.isEmpty()) {
-            serviceName = findAnnotationValue(webService, "serviceName").toString();
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = findAnnotationValue(webService, "portName").toString();
-        }
-        if (serviceName.isEmpty()) {
-            serviceName = service.getSimpleName().toString();
-        }
+        var serviceName = serviceName(service, webService);
         var configPath = "soapClient." + serviceName;
         var targetNamespace = findAnnotationValue(webService, "targetNamespace").toString();
         var builder = TypeSpec.classBuilder(NameUtils.generatedType(service, "SoapClientImpl"))

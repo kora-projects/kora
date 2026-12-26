@@ -2,7 +2,6 @@ package io.koraframework.http.server.common.request.mapper;
 
 import io.koraframework.http.common.form.FormMultipart;
 import io.koraframework.http.server.common.request.HttpServerRequest;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
 import io.koraframework.http.server.common.request.form.MultipartReaderUtils;
 
 public final class FormMultipartServerRequestMapper implements HttpServerRequestMapper<FormMultipart> {

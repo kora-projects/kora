@@ -4,12 +4,14 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.GZIPOutputStream;
 
 @NullMarked
-final class ResourceUtils {
+public final class ResourceUtils {
 
     private ResourceUtils() {}
 
@@ -27,7 +29,7 @@ final class ResourceUtils {
     }
 
     @Nullable
-    public static String getFileAsString(String path) {
+    static String getFileAsString(String path) {
         var is = ResourceUtils.getFileAsStream(path);
         if (is == null) {
             return null;
@@ -52,5 +54,17 @@ final class ResourceUtils {
         }
 
         return fileName;
+    }
+
+    public static byte[] gzip(byte[] content) {
+        try {
+            var out = new ByteArrayOutputStream(content.length);
+            try (var gzip = new GZIPOutputStream(out)) {
+                gzip.write(content);
+            }
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Can't gzip OpenAPI resource", e);
+        }
     }
 }

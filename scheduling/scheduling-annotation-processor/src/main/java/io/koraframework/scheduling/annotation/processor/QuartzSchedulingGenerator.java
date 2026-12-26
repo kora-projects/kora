@@ -10,7 +10,6 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -23,10 +22,7 @@ public class QuartzSchedulingGenerator {
     private static final ClassName koraQuartzJobClassName = ClassName.get("io.koraframework.scheduling.quartz", "KoraQuartzJob");
     private static final ClassName schedulingTelemetryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetry");
     private static final ClassName schedulingTelemetryFactoryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory");
-    private static final ClassName schedulingJobConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig");
-    private static final ClassName jobTelemetryConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig");
     private static final ClassName triggerClassName = ClassName.get("org.quartz", "Trigger");
-    private static final ClassName schedulerClassName = ClassName.get("org.quartz", "Scheduler");
     private static final ClassName triggerBuilderClassName = ClassName.get("org.quartz", "TriggerBuilder");
     private static final ClassName quartzCronUtilsClassName = ClassName.get("io.koraframework.scheduling.quartz.util", "QuartzCronUtils");
     private final Elements elements;
@@ -66,34 +62,7 @@ public class QuartzSchedulingGenerator {
             var configPath = AnnotationUtils.<String>parseAnnotationValue(elements, trigger.triggerAnnotation(), "config");
             if (configPath != null && !configPath.isBlank()) {
                 var configClassName = this.generateCronConfigRecord(type, method, cron);
-                var b = MethodSpec.methodBuilder(configClassName.simpleName())
-                    .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .returns(configClassName)
-                    .addParameter(CommonClassNames.config, "config")
-                    .addParameter(ParameterizedTypeName.get(CommonClassNames.configValueMapper, configClassName), "mapper");
-
-                if (cron != null && !cron.isBlank()) {
-                    b.addStatement("var value = config.get($S)", configPath);
-                    b.beginControlFlow("if (value instanceof $T.NullValue)", CommonClassNames.configValue)
-                        .addCode("return mapper.mapOrThrow($>\n")
-                        .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), $S)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue, cron)
-                        .addCode("$<\n);\n")
-                        .endControlFlow();
-                } else {
-                    b.addStatement("var value = config.get($S)", configPath);
-                }
-                b.beginControlFlow("if (value instanceof $T.StringValue str)", CommonClassNames.configValue)
-                    .addStatement("var cron = str.value()")
-                    .addCode("return mapper.mapOrThrow($>\n")
-                    .addCode("new $T.ObjectValue(value.origin(), $T.of($S, new $T.StringValue(value.origin(), cron)))", CommonClassNames.configValue, Map.class, "cron", CommonClassNames.configValue)
-                    .addCode("$<\n);\n")
-                    .nextControlFlow("else if (value instanceof $T.ObjectValue obj)", CommonClassNames.configValue)
-                    .addStatement("return mapper.mapOrThrow(obj)")
-                    .nextControlFlow("else")
-                    .addStatement("throw io.koraframework.config.common.exception.ConfigValueException.unexpectedValueType(value, $T.StringValue.class)", CommonClassNames.configValue)
-                    .endControlFlow();
-
-                module.addMethod(b.build());
+                module.addMethod(SchedulingConfigs.cronConfigComponent(configClassName.packageName(), configClassName.simpleName(), configPath, cron));
                 component.addParameter(configClassName, "config");
                 cronSchedule = CodeBlock.of("config.cron()");
             } else {
@@ -136,27 +105,8 @@ public class QuartzSchedulingGenerator {
         var configRecordName = NameUtils.generatedType(type, method.getSimpleName() + "_CronConfig");
         var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
 
-        var config = TypeSpec.interfaceBuilder(configRecordName)
-            .addOriginatingElement(method)
-            .addAnnotation(AnnotationUtils.generated(QuartzSchedulingGenerator.class))
-            .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(CommonClassNames.configMapperAnnotation)
-            .addSuperinterface(schedulingJobConfigClassName);
-
-        if (defaultCron != null && !defaultCron.isBlank()) {
-            config.addMethod(MethodSpec.methodBuilder("cron")
-                .returns(String.class)
-                .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addStatement("return $S", defaultCron)
-                .build()
-            );
-        } else {
-            config.addMethod(MethodSpec.methodBuilder("cron")
-                .returns(String.class)
-                .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
-                .build()
-            );
-        }
+        var config = SchedulingConfigs.configType(QuartzSchedulingGenerator.class, method, configRecordName)
+            .addMethod(SchedulingConfigs.cronMethod(defaultCron));
         CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageName, config.build()).build());
 
         return ClassName.get(packageName, configRecordName);

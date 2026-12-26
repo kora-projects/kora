@@ -4,7 +4,6 @@ import io.koraframework.http.common.HttpResultCode;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.logging.common.masking.MaskingStrategy;
 import io.koraframework.http.common.telemetry.MaskingUtils;
-import io.koraframework.http.server.common.HttpServer;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.logging.common.arg.StructuredArgumentWriter;
@@ -30,8 +29,8 @@ public class DefaultHttpServerLoggerFactory {
     }
 
     public DefaultHttpServerLogger create(DefaultHttpServerTelemetry.TelemetryContext context) {
-        var requestLog = LoggerFactory.getLogger(HttpServer.class.getCanonicalName() + ".request");
-        var responseLog = LoggerFactory.getLogger(HttpServer.class.getCanonicalName() + ".response");
+        var requestLog = LoggerFactory.getLogger("io.koraframework.http.server.common.HttpServer.request");
+        var responseLog = LoggerFactory.getLogger("io.koraframework.http.server.common.HttpServer.response");
         var maskedQueryParams = context.config().logging().maskQueries().stream()
             .map(e -> e.toLowerCase(Locale.ROOT))
             .collect(Collectors.toSet());

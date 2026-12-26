@@ -4,7 +4,7 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import io.koraframework.database.symbol.processor.cassandra.CassandraTypes.udt
+import io.koraframework.database.symbol.processor.cassandra.type.CassandraTypes.udt
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.visitClass
 

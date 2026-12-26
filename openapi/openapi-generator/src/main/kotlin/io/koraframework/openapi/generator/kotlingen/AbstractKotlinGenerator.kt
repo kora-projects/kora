@@ -6,9 +6,10 @@ import com.palantir.javapoet.TypeVariableName
 import com.palantir.javapoet.WildcardTypeName
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import io.koraframework.openapi.generator.AbstractGenerator
-import io.koraframework.openapi.generator.CodegenParams
-import io.koraframework.openapi.generator.KoraCodegen
+import io.koraframework.openapi.generator.common.AbstractGenerator
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.CodegenParams
+import io.koraframework.openapi.generator.common.MediaTypes
 import org.apache.commons.lang3.StringUtils
 import org.openapitools.codegen.CodegenModel
 import org.openapitools.codegen.CodegenOperation
@@ -16,12 +17,14 @@ import org.openapitools.codegen.CodegenParameter
 import org.openapitools.codegen.CodegenProperty
 import org.openapitools.codegen.IJsonSchemaValidationProperties
 import org.openapitools.codegen.model.OperationsMap
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 
 abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>() {
     protected fun buildAdditionalMethodAnnotations(ctx: OperationsMap, operation: CodegenOperation): List<AnnotationSpec> {
         val configPath = if (params.codegenMode.isClient) {
-            clientConfigPath(ctx["classname"].toString())
+            params.clientConfigPath(ctx["classname"].toString())
         } else {
             serverConfigPath(ctx["classname"].toString() + "Controller")
         }
@@ -66,7 +69,44 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
         .addMember("path = %S", operation.path)
         .build()
 
-    protected fun buildFormParamsRecord(ctx: OperationsMap, operation: CodegenOperation, validate: Boolean = false): TypeSpec {
+    protected fun moduleWithLogger(className: ClassName) = TypeSpec.interfaceBuilder(className)
+        .addAnnotation(generated())
+        .addAnnotation(Classes.module.asKt())
+        .addType(
+            TypeSpec.companionObjectBuilder()
+                .addProperty(
+                    PropertySpec.builder("log", Logger::class.asClassName())
+                        .initializer("%T.getLogger(%T::class.java)", LoggerFactory::class.asClassName(), className)
+                        .build()
+                )
+                .build()
+        )
+
+    protected fun buildOperationParameters(ctx: OperationsMap, operation: CodegenOperation): List<ParameterSpec> {
+        val parameters = declaredParameters(operation).map { buildParameter(ctx, operation, it) }
+        return if (operation.hasFormParams) parameters + buildFormParameter(ctx, operation) else parameters
+    }
+
+    protected fun buildFormParameter(ctx: OperationsMap, operation: CodegenOperation): ParameterSpec {
+        val isClient = params.codegenMode.isClient
+        val classname = ctx["classname"].toString()
+        val type = ClassName(apiPackage, if (isClient) classname else "${classname}Controller", capitalize(operation.operationId) + "FormParam")
+        val mapper = ClassName(
+            apiPackage, classname + (if (isClient) "ClientRequestMappers" else "ServerRequestMappers"), capitalize(operation.operationId) + "FormParamRequestMapper"
+        )
+        return ParameterSpec.builder("form", type)
+            .addAnnotation(
+                AnnotationSpec.builder(Classes.mapping.asKt())
+                    .addMember("value = %T::class", mapper)
+                    .build()
+            )
+            .build()
+    }
+
+    protected fun buildFormParamsRecords(ctx: OperationsMap, validate: Boolean = false): List<TypeSpec> =
+        ctx.operations.operation.filter { it.hasFormParams }.map { buildFormParamsRecord(ctx, it, validate) }
+
+    private fun buildFormParamsRecord(ctx: OperationsMap, operation: CodegenOperation, validate: Boolean): TypeSpec {
         val t = TypeSpec.classBuilder(StringUtils.capitalize(operation.operationId) + "FormParam")
             .addModifiers(KModifier.DATA)
             .addAnnotation(generated())
@@ -121,7 +161,7 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
     // the type a property of a form object is converted from or to: the element type of an array, the nested class of an inline enum
     protected fun formObjectPropertyValueType(model: CodegenModel, property: CodegenProperty): TypeName {
         val value = if (property.isArray) property.items else property
-        val inlineEnum = inlineEnum(model, property)
+        val inlineEnum = hierarchy.inlineEnum(model, property)
         if (inlineEnum != null) {
             return ClassName(modelPackage, inlineEnum.owner.classname, inlineEnum.source().enumName)
         }
@@ -231,13 +271,6 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
         return result
     }
 
-    private fun clientConfigPath(clientName: String): String? {
-        params.clientConfigPrefix?.takeIf { it.isNotBlank() }?.let {
-            return it + "." + StringUtils.uncapitalize(clientName)
-        }
-        return params.clientConfig
-    }
-
     private fun serverConfigPath(controllerTypeName: String): String {
         return params.serverConfigPrefix.replace("%{ControllerTypeNameInCamelCase}", StringUtils.uncapitalize(controllerTypeName))
     }
@@ -278,12 +311,12 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
                     .build()
             )
 
-            param.isBodyParam && KoraCodegen.isContentJson(param) && requiresJsonMapper(param) -> b.addAnnotation(
+            param.isBodyParam && MediaTypes.isContentJson(param) && requiresJsonMapper(param) -> b.addAnnotation(
                 AnnotationSpec.builder(Classes.json.asKt())
                     .build()
             )
 
-            param.isBodyParam && params.codegenMode.isClient && customBodyContentType(param) != null -> {
+            param.isBodyParam && params.codegenMode.isClient && MediaTypes.customBodyContentType(param) != null -> {
                 val mapper = ClassName(apiPackage, ctx["classname"].toString() + "ClientRequestMappers", capitalize(operation.operationId) + "BodyParamRequestMapper")
                 b.addAnnotation(
                     AnnotationSpec.builder(Classes.mapping.asKt())

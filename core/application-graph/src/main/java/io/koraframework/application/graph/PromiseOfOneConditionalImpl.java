@@ -1,0 +1,21 @@
+package io.koraframework.application.graph;
+
+import java.util.Optional;
+
+class PromiseOfOneConditionalImpl<N, V> extends BasePromiseOf<V> {
+    private final NodeWithMapper<N, V>[] nodes;
+
+    PromiseOfOneConditionalImpl(NodeWithMapper<N, V>[] nodes) {
+        this.nodes = nodes;
+    }
+
+    @Override
+    public Optional<V> get() {
+        var graph = this.graph;
+        if (graph == null) {
+            return Optional.empty();
+        } else {
+            return Optional.of(graph.getOneOf(nodes));
+        }
+    }
+}

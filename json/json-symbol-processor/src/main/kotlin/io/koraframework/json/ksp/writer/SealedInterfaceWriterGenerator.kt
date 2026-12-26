@@ -1,21 +1,19 @@
 package io.koraframework.json.ksp.writer
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toTypeVariableName
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.detectSealedHierarchyTypeVariables
-import io.koraframework.json.ksp.jsonWriterName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.addSubtypeDelegates
+import io.koraframework.json.ksp.common.detectSealedHierarchyTypeVariables
+import io.koraframework.json.ksp.common.jsonWriterName
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.collectFinalSealedSubtypes
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
-import java.util.*
-import kotlin.text.get
 
 class SealedInterfaceWriterGenerator {
 
@@ -35,7 +33,7 @@ class SealedInterfaceWriterGenerator {
             typeBuilder.addTypeVariable(TypeVariableName.invoke(typeVariableName.name, typeVariableName.bounds, null))
         }
 
-        addWriters(typeBuilder, subclasses, typeArgMap)
+        typeBuilder.addSubtypeDelegates(subclasses, typeArgMap, JsonTypes.jsonWriter, ::getWriterFieldName)
 
         val function = FunSpec.builder("write")
             .addModifiers(KModifier.PUBLIC, KModifier.OVERRIDE)
@@ -51,20 +49,6 @@ class SealedInterfaceWriterGenerator {
         }
         typeBuilder.addFunction(function.build())
         return typeBuilder.build()
-    }
-
-    private fun addWriters(typeBuilder: TypeSpec.Builder, jsonElements: List<KSClassDeclaration>, typeArgMap: IdentityHashMap<KSTypeParameter, TypeName>) {
-        val constructor = FunSpec.constructorBuilder()
-        jsonElements.forEach { sealedSub ->
-            val fieldName = getWriterFieldName(sealedSub)
-            val subtypeTypeName = sealedSub.toTypeName(sealedSub.typeParameters.map { typeArgMap[it] ?: STAR })
-            val fieldType = JsonTypes.jsonWriter.parameterizedBy(subtypeTypeName)
-            val readerField = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-            constructor.addParameter(fieldName, fieldType)
-            constructor.addStatement("this.%L = %L", fieldName, fieldName)
-            typeBuilder.addProperty(readerField.build())
-        }
-        typeBuilder.primaryConstructor(constructor.build())
     }
 
     private fun getWriterFieldName(elem: KSClassDeclaration): String {

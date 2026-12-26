@@ -29,15 +29,15 @@ public interface SoapClasses {
     }
 
     default TypeName soapResult() {
-        return ClassName.get("io.koraframework.soap.client.common", "SoapResult");
+        return ClassName.get("io.koraframework.soap.client.common.model", "SoapResult");
     }
 
     default TypeName soapResultFailure() {
-        return ClassName.get("io.koraframework.soap.client.common", "SoapResult", "Failure");
+        return ClassName.get("io.koraframework.soap.client.common.model", "SoapResult", "Failure");
     }
 
     default TypeName soapResultSuccess() {
-        return ClassName.get("io.koraframework.soap.client.common", "SoapResult", "Success");
+        return ClassName.get("io.koraframework.soap.client.common.model", "SoapResult", "Success");
     }
 
     default TypeName soapFaultException() {

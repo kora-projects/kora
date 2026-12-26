@@ -5,6 +5,10 @@ pluginManagement {
     }
 }
 
+plugins {
+    id 'io.pfaulabs.jakiri' version '0.10.1'
+    id 'io.pfaulabs.kotachi' version '0.13.3'
+}
 
 rootProject.name = 'kora'
 
@@ -41,6 +45,7 @@ include(
     'logging:logging-logback-json',
     'logging:logging-annotation-processor',
     'logging:logging-symbol-processor',
+    'grpc:grpc-common',
     'grpc:grpc-server',
     'grpc:grpc-client',
     'grpc:grpc-client-annotation-processor',

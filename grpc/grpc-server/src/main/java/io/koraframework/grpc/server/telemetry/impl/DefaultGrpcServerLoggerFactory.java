@@ -2,14 +2,14 @@ package io.koraframework.grpc.server.telemetry.impl;
 
 import io.grpc.Metadata;
 import io.grpc.Status;
-import io.koraframework.grpc.server.GrpcServer;
+import io.koraframework.grpc.common.telemetry.MaskingUtils;
 import io.koraframework.logging.common.arg.StructuredArgument;
 import io.koraframework.logging.common.masking.MaskingStrategy;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JsonGenerator;
 
-import java.util.Base64;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -29,8 +29,8 @@ public class DefaultGrpcServerLoggerFactory {
     }
 
     public DefaultGrpcServerLogger create(DefaultGrpcServerTelemetry.TelemetryContext context) {
-        var requestLog = LoggerFactory.getLogger(GrpcServer.class.getCanonicalName() + ".request");
-        var responseLog = LoggerFactory.getLogger(GrpcServer.class.getCanonicalName() + ".response");
+        var requestLog = LoggerFactory.getLogger("io.koraframework.grpc.server.GrpcServer.request");
+        var responseLog = LoggerFactory.getLogger("io.koraframework.grpc.server.GrpcServer.response");
         return new DefaultGrpcServerLogger(context, requestLog, responseLog, this.maskingStrategy);
     }
 
@@ -71,17 +71,14 @@ public class DefaultGrpcServerLoggerFactory {
             if (!this.requestLog.isInfoEnabled()) {
                 return;
             }
-            var headers = this.requestLog.isDebugEnabled() ? metadataToString(requestHeaders, this.maskedHeaders, this.maskingStrategy) : null;
+            var headers = this.requestLog.isDebugEnabled() ? MaskingUtils.toMaskedString(this.maskedHeaders, this.maskingStrategy, requestHeaders) : null;
             var body = this.requestLog.isTraceEnabled()
                 ? this.context.bodyConverter().convertRequestMessage(service, method, requestHeaders, requestMessage)
                 : null;
             this.requestLog.atInfo()
                 .addKeyValue("grpcRequest", StructuredArgument.value(gen -> {
                     gen.writeStartObject();
-                    gen.writeStringProperty("serverName", this.context.name());
-                    gen.writeNumberProperty("serverPort", this.context.port());
-                    gen.writeStringProperty("serviceName", service);
-                    gen.writeStringProperty("operation", service + "/" + method);
+                    this.writeCall(gen, service, method);
                     if (headers != null) {
                         gen.writeStringProperty("headers", headers);
                     }
@@ -112,10 +109,7 @@ public class DefaultGrpcServerLoggerFactory {
                 : null;
             var arg = StructuredArgument.value(gen -> {
                 gen.writeStartObject();
-                gen.writeStringProperty("serverName", this.context.name());
-                gen.writeNumberProperty("serverPort", this.context.port());
-                gen.writeStringProperty("serviceName", service);
-                gen.writeStringProperty("operation", service + "/" + method);
+                this.writeCall(gen, service, method);
                 gen.writeNumberProperty("processingTime", processingTimeNanos / 1_000_000);
                 gen.writeStringProperty("status", statusCode.name());
                 if (exceptionType != null) {
@@ -138,37 +132,11 @@ public class DefaultGrpcServerLoggerFactory {
             }
         }
 
-        static String metadataToString(Metadata metadata, Set<String> maskedHeaders, MaskingStrategy maskingStrategy) {
-            var result = new StringBuilder();
-            for (var key : metadata.keys()) {
-                if (key.endsWith(Metadata.BINARY_HEADER_SUFFIX)) {
-                    var values = metadata.getAll(Metadata.Key.of(key, Metadata.BINARY_BYTE_MARSHALLER));
-                    if (values != null) {
-                        for (var value : values) {
-                            appendMetadata(result, key, maskedHeaders.contains(key)
-                                ? maskingStrategy.mask(value)
-                                : Base64.getEncoder().encodeToString(value));
-                        }
-                    }
-                } else {
-                    var values = metadata.getAll(Metadata.Key.of(key, Metadata.ASCII_STRING_MARSHALLER));
-                    if (values != null) {
-                        for (var value : values) {
-                            appendMetadata(result, key, maskedHeaders.contains(key)
-                                ? maskingStrategy.mask(value)
-                                : value);
-                        }
-                    }
-                }
-            }
-            return result.toString();
-        }
-
-        private static void appendMetadata(StringBuilder result, String key, String value) {
-            if (!result.isEmpty()) {
-                result.append('\n');
-            }
-            result.append(key).append(": ").append(value);
+        private void writeCall(JsonGenerator gen, String service, String method) {
+            gen.writeStringProperty("serverName", this.context.name());
+            gen.writeNumberProperty("serverPort", this.context.port());
+            gen.writeStringProperty("serviceName", service);
+            gen.writeStringProperty("operation", service + "/" + method);
         }
     }
 }

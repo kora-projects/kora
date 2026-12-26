@@ -14,6 +14,6 @@ object ConfigClassNames {
     val pathElementKey = pathElement.nestedClass("Key")
 
     val configValueMapper = CommonClassNames.configValueMapper
-    val configValueException = ClassName("io.koraframework.config.common.exception", "ConfigValueException")
+    val configValueException = ClassName("io.koraframework.config.common", "ConfigValueException")
     val objectValue = ClassName("io.koraframework.config.common", "ConfigValue", "ObjectValue")
 }

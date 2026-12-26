@@ -7,6 +7,7 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.BaseSymbolProcessor
+import io.koraframework.s3.client.kora.symbol.processor.common.S3ClassNames
 import io.koraframework.s3.client.kora.symbol.processor.gen.BucketsConfigGenerator
 import io.koraframework.s3.client.kora.symbol.processor.gen.ClientGenerator
 import io.koraframework.s3.client.kora.symbol.processor.gen.ModuleGenerator

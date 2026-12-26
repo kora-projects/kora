@@ -12,7 +12,7 @@ final class ProxyAuthenticator implements Authenticator {
     private final String proxyUser;
     private final String proxyPassword;
 
-    public ProxyAuthenticator(String proxyUser, String proxyPassword) {
+    ProxyAuthenticator(String proxyUser, String proxyPassword) {
         this.proxyUser = proxyUser;
         this.proxyPassword = proxyPassword;
     }

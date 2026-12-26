@@ -45,7 +45,7 @@ class HttpServerRequestMapperModuleTest {
         assertThat(stringMapper().apply(request)).isEqualTo("Привет");
     }
 
-    private io.koraframework.http.server.common.request.HttpServerRequestMapper<String> stringMapper() {
+    private HttpServerRequestMapper<String> stringMapper() {
         return module.stringHttpServerRequestMapper(module.byteArrayHttpServerRequestMapper());
     }
 

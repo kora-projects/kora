@@ -4,6 +4,8 @@ import com.palantir.javapoet.JavaFile;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ComparableTypeMirror;
 import io.koraframework.annotation.processor.common.SealedTypeUtils;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
+import io.koraframework.json.annotation.processor.common.KnownType;
 import io.koraframework.json.annotation.processor.reader.DelegatingReaderGenerator;
 import io.koraframework.json.annotation.processor.reader.EnumReaderGenerator;
 import io.koraframework.json.annotation.processor.reader.JsonReaderGenerator;
@@ -44,7 +46,7 @@ public class JsonProcessor {
         this.elements = processingEnv.getElementUtils();
         this.types = processingEnv.getTypeUtils();
         var knownTypes = new KnownType();
-        this.readerTypeMetaParser = new ReaderTypeMetaParser(this.processingEnv, knownTypes);
+        this.readerTypeMetaParser = new ReaderTypeMetaParser(knownTypes);
         this.writerTypeMetaParser = new WriterTypeMetaParser(processingEnv, knownTypes);
         this.writerGenerator = new JsonWriterGenerator(this.processingEnv);
         this.readerGenerator = new JsonReaderGenerator(this.processingEnv);

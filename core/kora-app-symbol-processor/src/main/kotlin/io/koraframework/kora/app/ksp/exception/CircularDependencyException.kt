@@ -2,6 +2,7 @@ package io.koraframework.kora.app.ksp.exception
 
 import com.google.devtools.ksp.processing.Resolver
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.component.DependencyClaim
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.ksp.common.CommonClassNames
@@ -45,7 +46,7 @@ class CircularDependencyException(
                 msg.append(if (i == 0) "\n  @--- " else "\n  ^--- ").append(component.declarationString())
             }
             msg.append(" [CYCLE]")
-            msg.append(DependencySourceFormatter.requiredAtSection(requester, claim.source))
+            msg.append(ComponentDeclarationFormatter.requiredAtSection(requester, claim.source))
             if (note != null) {
                 msg.append("\n\nNote:\n  ").append(note)
             }

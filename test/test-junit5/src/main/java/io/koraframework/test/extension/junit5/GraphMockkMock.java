@@ -10,7 +10,6 @@ import io.koraframework.application.graph.Wrapped;
 import org.junit.jupiter.api.extension.ExtensionConfigurationException;
 
 import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.ParameterizedType;
 import java.util.Optional;
 
 record GraphMockkMock(GraphCandidate candidate,
@@ -19,7 +18,7 @@ record GraphMockkMock(GraphCandidate candidate,
                       boolean relaxed,
                       boolean relaxUnitFun) implements GraphModification {
 
-    public static GraphModification ofAnnotated(GraphCandidate candidate, AnnotatedElement element, String defaultName) {
+    static GraphModification ofAnnotated(GraphCandidate candidate, AnnotatedElement element, String defaultName) {
         var annotation = MockUtils.getAnnotation(element, MockK.class);
 
         if (annotation == null) {
@@ -27,7 +26,7 @@ record GraphMockkMock(GraphCandidate candidate,
                 .formatted(element));
         }
 
-        var classToMock = getClassToMock(candidate);
+        var classToMock = MockUtils.getClassToMock(candidate, "@MockK", "MockK");
         var name = Optional.of(annotation.name())
             .filter(n -> !n.isBlank())
             .orElse(defaultName);
@@ -44,16 +43,6 @@ record GraphMockkMock(GraphCandidate candidate,
         for (var nodeToMock : nodesToMock) {
             replaceNode(graphDraw, nodeToMock, mockClass());
         }
-    }
-
-    private static Class<?> getClassToMock(GraphCandidate candidate) {
-        if (candidate.type() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        if (candidate.type() instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> clazz) {
-            return clazz;
-        }
-        throw TestExtensionErrors.unsupportedMockType("@MockK", "MockK", candidate);
     }
 
     @SuppressWarnings("unchecked")

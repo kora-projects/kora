@@ -29,10 +29,10 @@ object HttpClientClassNames {
 
     val uriQueryBuilder = ClassName("io.koraframework.http.client.common.request", "UriQueryBuilder");
     val httpClientRequest = ClassName("io.koraframework.http.client.common.request", "HttpClientRequest")
-    val httpClientRequestMapper = ClassName("io.koraframework.http.client.common.request", "HttpClientRequestMapper")
+    val httpClientRequestMapper = ClassName("io.koraframework.http.client.common.request.mapper", "HttpClientRequestMapper")
     val httpClientEncoderUtils = ClassName("io.koraframework.http.client.common.util", "EncoderUtils")
     val httpClientResponse = ClassName("io.koraframework.http.client.common.response", "HttpClientResponse")
-    val httpClientResponseMapper = ClassName("io.koraframework.http.client.common.response", "HttpClientResponseMapper")
+    val httpClientResponseMapper = ClassName("io.koraframework.http.client.common.response.mapper", "HttpClientResponseMapper")
     val httpClientResponseEntityMapper = ClassName("io.koraframework.http.client.common.response.mapper", "HttpClientResponseEntityMapper");
     val httpClientEitherResponseMapper = ClassName("io.koraframework.http.client.common.response.mapper", "HttpClientEitherResponseMapper")
     val jsonHttpClientResponseMapper = ClassName("io.koraframework.http.client.common.response.mapper", "JsonHttpClientResponseMapper")

@@ -112,13 +112,5 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
         return result;
     }
 
-    private static String sanitizeSharedResponseName(String dataType) {
-        var name = dataType.replaceAll("[^a-zA-Z0-9]", "");
-        if (name.isBlank()) {
-            return "Content";
-        }
-        return capitalize(name);
-    }
-
     private record SharedResponse(ClassName className, TypeSpec type, String statusCodeMethod) {}
 }

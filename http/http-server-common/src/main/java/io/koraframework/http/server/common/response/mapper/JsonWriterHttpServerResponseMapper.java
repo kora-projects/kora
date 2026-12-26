@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.http.common.body.JsonHttpBodyOutput;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
-import io.koraframework.http.server.common.response.HttpServerResponseMapper;
 import io.koraframework.json.common.JsonWriter;
 
 public class JsonWriterHttpServerResponseMapper<T> implements HttpServerResponseMapper<T> {

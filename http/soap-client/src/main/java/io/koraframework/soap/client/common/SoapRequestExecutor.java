@@ -12,6 +12,8 @@ import io.koraframework.http.client.common.request.HttpClientRequest;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
 import io.koraframework.soap.client.common.envelope.SoapFault;
+import io.koraframework.soap.client.common.model.SoapMethodDescriptor;
+import io.koraframework.soap.client.common.model.SoapResult;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetry;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetryFactory;
 import org.jspecify.annotations.Nullable;
@@ -154,7 +156,7 @@ public class SoapRequestExecutor {
         }
         try {
             return Charset.forName(matcher.group(1));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException ignored) {
             return null;
         }
     }

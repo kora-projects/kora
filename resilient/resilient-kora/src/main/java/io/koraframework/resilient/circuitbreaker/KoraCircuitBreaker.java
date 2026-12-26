@@ -1,6 +1,7 @@
 package io.koraframework.resilient.circuitbreaker;
 
 import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
 import io.koraframework.resilient.common.ThrowableCallable;
 import io.koraframework.resilient.common.ThrowableRunnable;
@@ -8,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 public class KoraCircuitBreaker implements CircuitBreaker {
 
-    private final CircuitBreaker delegate;
+    private final AbstractKoraCircuitBreaker delegate;
 
     public KoraCircuitBreaker(String name,
                               CircuitBreakerConfig config,
@@ -59,14 +60,8 @@ public class KoraCircuitBreaker implements CircuitBreaker {
         this.delegate.releaseOnError(throwable);
     }
 
-    State getState() {
-        return switch (this.delegate) {
-            case FixedWindowKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            case StripedApproxKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            case RingBufferKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            case TimeBasedKoraCircuitBreaker circuitBreaker -> circuitBreaker.getState();
-            default -> throw new IllegalStateException("Unknown CircuitBreaker implementation: " + this.delegate.getClass());
-        };
+    CircuitBreakerState getState() {
+        return this.delegate.getState();
     }
 
     CircuitBreaker delegate() {

@@ -1,7 +1,8 @@
 package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
-import io.koraframework.openapi.generator.SecurityData
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.SecurityData
 import org.apache.commons.lang3.StringUtils
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.model.OperationsMap
@@ -27,12 +28,8 @@ class ServerApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
                 .addParameter("delegate", delegate)
                 .build()
         )
-        for (operation in ctx.operations.operation) {
-            b.addFunction(buildFunction(ctx, operation))
-            if (operation.hasFormParams) {
-                b.addType(buildFormParamsRecord(ctx, operation, params.enableValidation))
-            }
-        }
+        b.addFunctions(ctx.operations.operation.map { buildFunction(ctx, it) })
+        b.addTypes(buildFormParamsRecords(ctx, params.enableValidation))
         return FileSpec.get(apiPackage, b.build())
     }
 
@@ -86,13 +83,7 @@ class ServerApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
             b.addParameter("_headers", Classes.httpHeaders.asKt())
             hasParams = true
         }
-        for (param in operation.allParams) {
-            if (param.isFormParam) {
-                continue // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.any { it.paramName.equals(param.paramName) }) {
-                continue
-            }
+        for (param in declaredParameters(operation)) {
             b.addParameter(this.buildParameter(ctx, operation, param))
             if (hasParams) {
                 b.addCode(", ")
@@ -101,19 +92,7 @@ class ServerApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
             hasParams = true
         }
         if (operation.hasFormParams) {
-            val className = ClassName(
-                apiPackage, ctx.get("classname") as String + "Controller", StringUtils.capitalize(operation.operationId) + "FormParam"
-            )
-            val mapper = ClassName(
-                apiPackage, ctx.get("classname") as String + "ServerRequestMappers", StringUtils.capitalize(operation.operationId) + "FormParamRequestMapper"
-            )
-            var parameter = ParameterSpec.builder("form", className)
-                .addAnnotation(
-                    AnnotationSpec.builder(Classes.mapping.asKt())
-                        .addMember("value = %T::class", mapper)
-                        .build()
-                )
-                .build()
+            var parameter = buildFormParameter(ctx, operation)
             if (params.enableValidation) {
                 parameter = parameter.toBuilder().addAnnotation(Classes.valid.asKt()).build()
             }

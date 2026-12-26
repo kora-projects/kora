@@ -7,12 +7,9 @@ import io.koraframework.common.util.TimeUtils;
 import org.camunda.bpm.engine.ProcessEngine;
 import org.camunda.bpm.engine.ProcessEngineConfiguration;
 import org.camunda.bpm.engine.ProcessEngines;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.concurrent.CompletableFuture;
 
 public final class KoraProcessEngine implements Lifecycle, Wrapped<ProcessEngine> {
 
@@ -59,25 +56,7 @@ public final class KoraProcessEngine implements Lifecycle, Wrapped<ProcessEngine
                 logger.debug("Camunda BPMN Engine configuring...");
                 final long startedConfiguring = TimeUtils.started();
 
-                var camundaConfigurators = new ArrayList<ProcessEngineConfigurator>();
-                for (var configurator : this.camundaConfigurators) {
-                    camundaConfigurators.add(configurator);
-                }
-                var setups = new CompletableFuture<?>[camundaConfigurators.size()];
-                for (var i = 0; i < camundaConfigurators.size(); i++) {
-                    var camundaConfigurator = camundaConfigurators.get(i);
-                    var future = new CompletableFuture<@Nullable Void>();
-                    Thread.ofVirtual().name("camunda-process-engine-config-" + i).start(() -> {
-                        try {
-                            camundaConfigurator.setup(processEngine);
-                            future.complete(null);
-                        } catch (Throwable t) {
-                            future.completeExceptionally(t);
-                        }
-                    });
-                    setups[i] = future;
-                }
-                CompletableFuture.allOf(setups).join();
+                KoraProcessEngineParallelInitializer.setup(processEngine, camundaConfigurators);
                 logger.info("Camunda BPMN Engine configured in {}", TimeUtils.tookForLogging(startedConfiguring));
             }
         } catch (Exception e) {

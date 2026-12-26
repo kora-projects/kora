@@ -36,7 +36,7 @@ final class FacadeCacheBuilder<K, V> implements Cache.Builder<K, V> {
 
         private final List<Cache<K, V>> facades;
 
-        public FacadeCache(List<Cache<K, V>> facades) {
+        private FacadeCache(List<Cache<K, V>> facades) {
             this.facades = facades;
         }
 

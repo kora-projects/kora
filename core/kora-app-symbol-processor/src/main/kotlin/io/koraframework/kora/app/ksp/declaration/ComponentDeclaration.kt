@@ -10,8 +10,8 @@ import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.kora.app.ksp.ProcessingContext
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
@@ -152,17 +152,7 @@ sealed interface ComponentDeclaration {
             // modules can be written in java so we better fix platform nullability
             val type = method.returnType!!.resolve().fixPlatformType(ctx.resolver)
             if (type.isError) {
-                throw ProcessingErrorException(
-                    """
-                    Component return type cannot be resolved in the current KSP round:
-                      type: ${DependencySourceFormatter.type(type)}
-                    """.trimIndent() + DependencySourceFormatter.locationSection(method) + "\n\n" + """
-                    Fix:
-                      - Check imports and module dependencies.
-                      - Compile without Kora symbol processors to expose earlier Kotlin errors if KSP hides them.
-                    """.trimIndent(),
-                    method
-                )
+                throw unresolvedReturnTypeError("Component", type, method)
             }
             val typeDeclaration = type.declaration
             if (typeDeclaration is KSClassDeclaration && typeDeclaration.isAnnotationPresent(CommonClassNames.aopProxy)) {
@@ -258,17 +248,7 @@ sealed interface ComponentDeclaration {
             val parameterTags = sourceMethod.parameters.map { it.parseTag() }
             val type = sourceType.returnType!!
             if (type.isError) {
-                throw ProcessingErrorException(
-                    """
-                    Extension component return type cannot be resolved in the current KSP round:
-                      type: ${DependencySourceFormatter.type(type)}
-                    """.trimIndent() + DependencySourceFormatter.locationSection(sourceMethod) + "\n\n" + """
-                    Fix:
-                      - Check imports and module dependencies.
-                      - Compile without Kora symbol processors to expose earlier Kotlin errors if KSP hides them.
-                    """.trimIndent(),
-                    sourceMethod
-                )
+                throw unresolvedReturnTypeError("Extension component", type, sourceMethod)
             }
             val tag = if (sourceMethod.isConstructor()) {
                 sourceMethod.closestClassDeclaration()!!.parseTag()
@@ -299,6 +279,20 @@ sealed interface ComponentDeclaration {
                 extensionResult.dependencyTags,
                 extensionResult.componentTag,
                 extensionResult.codeBlock
+            )
+        }
+
+        private fun unresolvedReturnTypeError(provider: String, type: KSType, method: KSFunctionDeclaration): ProcessingErrorException {
+            return ProcessingErrorException(
+                """
+                $provider return type cannot be resolved in the current KSP round:
+                  type: ${DependencySourceFormatter.type(type)}
+                """.trimIndent() + DependencySourceFormatter.locationSection(method) + "\n\n" + """
+                Fix:
+                  - Check imports and module dependencies.
+                  - Compile without Kora symbol processors to expose earlier Kotlin errors if KSP hides them.
+                """.trimIndent(),
+                method
             )
         }
     }

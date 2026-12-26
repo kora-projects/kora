@@ -5,7 +5,7 @@ import com.palantir.javapoet.TypeName;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
-import io.koraframework.json.annotation.processor.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 
 import javax.annotation.processing.ProcessingEnvironment;

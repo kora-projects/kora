@@ -13,11 +13,11 @@ module kora.sthree.client.kora {
     exports io.koraframework.s3.client.kora;
     exports io.koraframework.s3.client.kora.annotation;
     exports io.koraframework.s3.client.kora.exception;
-    exports io.koraframework.s3.client.kora.impl;
     exports io.koraframework.s3.client.kora.impl.xml;
     exports io.koraframework.s3.client.kora.model;
     exports io.koraframework.s3.client.kora.model.request;
     exports io.koraframework.s3.client.kora.model.response;
     exports io.koraframework.s3.client.kora.telemetry;
     exports io.koraframework.s3.client.kora.telemetry.impl;
+    exports io.koraframework.s3.client.kora.util;
 }

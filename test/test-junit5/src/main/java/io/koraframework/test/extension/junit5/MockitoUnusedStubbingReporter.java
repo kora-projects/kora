@@ -15,12 +15,12 @@ final class MockitoUnusedStubbingReporter {
     private final GraphMockitoContext mockitoContext;
     private final Strictness strictness;
 
-    public MockitoUnusedStubbingReporter(GraphMockitoContext mockitoContext, Strictness strictness) {
+    MockitoUnusedStubbingReporter(GraphMockitoContext mockitoContext, Strictness strictness) {
         this.mockitoContext = mockitoContext;
         this.strictness = strictness;
     }
 
-    public void reportUnused(ExtensionContext context) {
+    void reportUnused(ExtensionContext context) {
         if (mockitoContext.isEmpty()) {
             return;
         }

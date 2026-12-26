@@ -7,10 +7,11 @@ import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
-import io.koraframework.json.ksp.JsonTypes
-import io.koraframework.json.ksp.KnownType.KnownTypesEnum
-import io.koraframework.json.ksp.KnownType.KnownTypesEnum.*
-import io.koraframework.json.ksp.jsonReaderName
+import io.koraframework.json.ksp.common.JsonTypes
+import io.koraframework.json.ksp.common.KnownType.KnownTypesEnum
+import io.koraframework.json.ksp.common.KnownType.KnownTypesEnum.*
+import io.koraframework.json.ksp.common.jsonPathFunction
+import io.koraframework.json.ksp.common.jsonReaderName
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
@@ -496,15 +497,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
     private fun addErrorMethods(typeBuilder: TypeSpec.Builder, meta: JsonClassReaderMeta) {
         val typeName = meta.classDeclaration.simpleName.asString()
 
-        typeBuilder.addFunction(
-            FunSpec.builder("__jsonPath")
-                .addModifiers(KModifier.PRIVATE)
-                .addParameter("__parser", JsonTypes.jsonParser)
-                .returns(String::class)
-                .addStatement("val __p = __parser.streamReadContext().pathAsPointer().toString()")
-                .addStatement("return if (__p.isEmpty()) %S else __p", "<root>")
-                .build()
-        )
+        typeBuilder.addFunction(jsonPathFunction())
 
         val actual = FunSpec.builder("__actualValue")
             .addModifiers(KModifier.PRIVATE)

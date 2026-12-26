@@ -2,6 +2,8 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.FormParts
 import org.openapitools.codegen.CodegenModel
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.CodegenParameter
@@ -17,9 +19,6 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
         val base64 = ClassName("java.util", "Base64")
     }
 
-    private fun isByteArrayType(p: CodegenParameter): Boolean =
-        p.dataType == "byte[]" || p.dataType == "ByteArray"
-
     // a url-encoded value of a binary field becomes a data FormPart, a format: byte value is base64 decoded
     private fun readUrlEncodedValue(p: CodegenParameter, value: String): CodeBlock =
         if (p.isFile) CodeBlock.of("%T.data(%S, %N)", Classes.formMultipart.asKt(), p.baseName, value)
@@ -28,10 +27,6 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
     // a non-file, non-byte array collected element by element into a list
     private fun isConvertibleArray(p: CodegenParameter): Boolean =
         p.isArray == true && !p.isFile && !isByteArrayArrayType(p)
-
-    private fun isByteArrayArrayType(p: CodegenParameter): Boolean =
-        p.isArray == true && (p.baseType == "byte[]" || p.baseType == "ByteArray"
-            || p.dataType?.contains("byte[]") == true || p.dataType?.contains("ByteArray") == true)
 
     override fun generate(ctx: OperationsMap): FileSpec {
         val b = TypeSpec.interfaceBuilder(ctx.get("classname").toString() + "ServerRequestMappers")
@@ -83,7 +78,7 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
             }
             val paramType = asType(formParam).asKt()
             // a string is read as is, unless it declares a JSON media type
-            val plainString = !isJsonTypedFormPart(formParam)
+            val plainString = !FormParts.isJsonTypedFormPart(formParam)
                 && (paramType == List::class.asClassName().parameterizedBy(String::class.asClassName()) || paramType == String::class.asClassName())
             if (plainString || isByteArrayType(formParam) || isByteArrayArrayType(formParam)) {
                 continue
@@ -97,8 +92,8 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
             b.addProperty(PropertySpec.builder(converterName, mapperType).initializer(converterName).build())
             val param = ParameterSpec.builder(converterName, mapperType)
             // a JSON part uses the @Json reader, any other declared media type has a tag of its own in ApiFormPartsModule
-            val tag = formPartTag(formParam)
-            if (isJsonFormPart(formParam)) {
+            val tag = FormParts.formPartTag(formParam)
+            if (FormParts.isJsonFormPart(formParam)) {
                 param.addAnnotation(jsonAnnotation(AnnotationSpec.UseSiteTarget.PARAM))
             } else if (tag != null) {
                 param.addAnnotation(formPartTagAnnotation(tag, AnnotationSpec.UseSiteTarget.PARAM))
@@ -175,19 +170,12 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 b.addStatement("%N.add(%T.getDecoder().decode(_part.content()))", formParam.paramName, base64)
             } else if (isByteArrayType(formParam)) {
                 b.addStatement("%N = %T.getDecoder().decode(_part.content())", formParam.paramName, base64)
-            } else if (formParam.isArray) {
-                val elementType = (type as ParameterizedTypeName).typeArguments.single()
-                if (elementType == String::class.asClassName() && !isJsonTypedFormPart(formParam)) {
-                    b.addStatement("%N.add(%T(_part.content(), %T.UTF_8))", formParam.paramName, String::class.asClassName(), StandardCharsets::class.asClassName())
-                } else {
-                    val converterName = formParam.paramName + "Converter"
-                    b.addStatement("%N.add(%N.read(%T(_part.content(), %T.UTF_8)))", formParam.paramName, converterName, String::class.asClassName(), StandardCharsets::class.asClassName())
-                }
-            } else if (type == String::class.asClassName() && !isJsonTypedFormPart(formParam)) {
-                b.addStatement("%N = %T(_part.content(), %T.UTF_8)", formParam.paramName, String::class.asClassName(), StandardCharsets::class.asClassName())
             } else {
-                val converterName = formParam.paramName + "Converter"
-                b.addStatement("%N = %N.read(%T(_part.content(), %T.UTF_8))", formParam.paramName, converterName, String::class.asClassName(), StandardCharsets::class.asClassName())
+                val valueType = if (formParam.isArray) (type as ParameterizedTypeName).typeArguments.single() else type
+                val text = CodeBlock.of("%T(_part.content(), %T.UTF_8)", String::class.asClassName(), StandardCharsets::class.asClassName())
+                val value = if (valueType == String::class.asClassName() && !FormParts.isJsonTypedFormPart(formParam)) text
+                else CodeBlock.of("%N.read(%L)", formParam.paramName + "Converter", text)
+                b.addStatement(if (formParam.isArray) "%N.add(%L)" else "%N = %L", formParam.paramName, value)
             }
             b.endControlFlow()
         }
@@ -300,11 +288,11 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 if (p.isFile || isByteArrayArrayType(p)) {
                     b.addStatement("val %N = %N%Lvalues()%LasSequence()%Lmap { %L }%LtoList()", p.paramName, partName, call, call, call, readUrlEncodedValue(p, "it"), call)
                 } else {
-                    val delimiter = urlEncodedArrayDelimiter(p)
+                    val delimiter = FormParts.urlEncodedArrayDelimiter(p)
                     // `explode: false`: one field holds the values joined by the delimiter of the style, it is split before decoding
                     val values = if (delimiter == null) CodeBlock.of("%N%Lvalues()", partName, call)
                     else CodeBlock.of("%T.readDelimited(_bodyString, %S, %S)%L", formUrlMapper, p.baseName, delimiter, if (p.required) "!!" else "")
-                    if (ptn.typeArguments.single() == String::class.asClassName() && !isJsonTypedFormPart(p)) {
+                    if (ptn.typeArguments.single() == String::class.asClassName() && !FormParts.isJsonTypedFormPart(p)) {
                         b.addStatement("val %N = %L", p.paramName, values)
                     } else {
                         val converterName = p.paramName + "Converter"
@@ -314,7 +302,7 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
                 continue
             }
             b.addStatement("val %N = _formData[%S]", partName, p.baseName)
-            val plainString = type == String::class.asClassName() && !p.isFile && !isJsonTypedFormPart(p)
+            val plainString = type == String::class.asClassName() && !p.isFile && !FormParts.isJsonTypedFormPart(p)
             val strName = if (plainString) p.paramName else "_" + p.paramName + "_str"
             b.addStatement("val %N = %N?.values()?.firstOrNull()", strName, partName)
             if (p.required) {

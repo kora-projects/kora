@@ -1,10 +1,10 @@
 package io.koraframework.soap.client.common.telemetry.impl;
 
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.soap.client.common.SoapMethodDescriptor;
-import io.koraframework.soap.client.common.SoapResult;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
 import io.koraframework.soap.client.common.envelope.SoapFault;
+import io.koraframework.soap.client.common.model.SoapMethodDescriptor;
+import io.koraframework.soap.client.common.model.SoapResult;
 import io.koraframework.soap.client.common.telemetry.SoapClientObservation;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;

@@ -6,5 +6,5 @@ import com.google.devtools.ksp.processing.Resolver
 import io.koraframework.kora.app.ksp.extension.ExtensionFactory
 
 class CassandraTypesExtensionFactory: ExtensionFactory {
-    override fun create(resolver: Resolver, kspLogger: KSPLogger, codeGenerator: CodeGenerator) = CassandraTypesExtension(resolver, kspLogger, codeGenerator)
+    override fun create(resolver: Resolver, kspLogger: KSPLogger, codeGenerator: CodeGenerator) = CassandraTypesExtension()
 }

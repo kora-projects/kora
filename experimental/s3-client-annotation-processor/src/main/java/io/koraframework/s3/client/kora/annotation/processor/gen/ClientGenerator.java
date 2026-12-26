@@ -5,9 +5,8 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClassNames;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClientAnnotationProcessor;
-import io.koraframework.s3.client.kora.annotation.processor.S3ClientUtils;
+import io.koraframework.s3.client.kora.annotation.processor.common.S3ClassNames;
+import io.koraframework.s3.client.kora.annotation.processor.common.S3ClientUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.*;
@@ -21,18 +20,9 @@ public class ClientGenerator {
         var packageName = processingEnv.getElementUtils().getPackageOf(s3client).getQualifiedName().toString();
         var bucketsType = ClassName.get(packageName, NameUtils.generatedType(s3client, "BucketsConfig"));
         var bucketsPath = S3ClientUtils.parseConfigBuckets(s3client);
-        var credsRequired = s3client.getEnclosedElements()
-            .stream()
-            .filter(e -> e.getKind() == ElementKind.METHOD)
-            .map(ExecutableElement.class::cast)
-            .filter(e -> !e.getModifiers().contains(Modifier.STATIC))
-            .filter(e -> !e.getModifiers().contains(Modifier.DEFAULT))
-            .anyMatch(e -> S3ClientUtils.credentialsParameter(e) == null);
-        var configType = credsRequired
-            ? S3ClassNames.CONFIG_WITH_CREDS
-            : S3ClassNames.CONFIG;
+        var configType = S3ClientUtils.configType(s3client);
         var b = CommonUtils.extendsKeepAop(s3client, NameUtils.generatedType(s3client, "S3ClientImpl"))
-            .addAnnotation(AnnotationUtils.generated(S3ClientAnnotationProcessor.class))
+            .addAnnotation(AnnotationUtils.generated(ClientGenerator.class))
             .addField(S3ClassNames.CLIENT, "client", Modifier.PRIVATE, Modifier.FINAL)
             .addField(configType, "config", Modifier.PRIVATE, Modifier.FINAL);
         var constructor = MethodSpec.constructorBuilder()
@@ -85,15 +75,7 @@ public class ClientGenerator {
 
     private static MethodSpec generateDelete(ExecutableElement method, AnnotationMirror operation) {
         var b = CommonUtils.overridingKeepAop(method);
-        generateCreds(method, b);
-        generateBucket(method, b);
-        b.addStatement("var _key = $L", generateKey(method, operation));
-        var args = method.getParameters().stream().filter(p -> TypeName.get(p.asType()).equals(S3ClassNames.DELETE_OBJECT_ARGS)).findFirst().orElse(null);
-        if (args == null) {
-            b.addStatement("var _args = ($T) null", S3ClassNames.DELETE_OBJECT_ARGS);
-        } else {
-            b.addStatement("var _args = $N", args.getSimpleName());
-        }
+        generateObjectArguments(method, operation, b, S3ClassNames.DELETE_OBJECT_ARGS);
         b.addStatement("this.client.deleteObject(_creds, _bucket, _key, _args)");
         if (!TypeName.get(method.getReturnType()).equals(TypeName.VOID)) {
             throw new ProcessingErrorException(unexpectedReturnTypeError(method, "@S3.Delete", "void", TypeName.get(method.getReturnType())), method);
@@ -103,15 +85,7 @@ public class ClientGenerator {
 
     private static MethodSpec generatePut(ExecutableElement method, AnnotationMirror operation) {
         var b = CommonUtils.overridingKeepAop(method);
-        generateCreds(method, b);
-        generateBucket(method, b);
-        b.addStatement("var _key = $L", generateKey(method, operation));
-        var args = method.getParameters().stream().filter(p -> TypeName.get(p.asType()).equals(S3ClassNames.PUT_OBJECT_ARGS)).findFirst().orElse(null);
-        if (args == null) {
-            b.addStatement("var _args = ($T) null", S3ClassNames.PUT_OBJECT_ARGS);
-        } else {
-            b.addStatement("var _args = $N", args.getSimpleName());
-        }
+        generateObjectArguments(method, operation, b, S3ClassNames.PUT_OBJECT_ARGS);
         var contents = method.getParameters().stream().filter(p -> S3ClassNames.BODY_TYPES.contains(TypeName.get(p.asType()))).toList();
         if (contents.isEmpty()) {
             throw new ProcessingErrorException("""
@@ -239,15 +213,7 @@ public class ClientGenerator {
 
     private static MethodSpec generateHead(ExecutableElement method, AnnotationMirror operation) {
         var b = CommonUtils.overridingKeepAop(method);
-        generateCreds(method, b);
-        generateBucket(method, b);
-        b.addStatement("var _key = $L", generateKey(method, operation));
-        var args = method.getParameters().stream().filter(p -> TypeName.get(p.asType()).equals(S3ClassNames.HEAD_OBJECT_ARGS)).findFirst().orElse(null);
-        if (args == null) {
-            b.addStatement("var _args = ($T) null", S3ClassNames.HEAD_OBJECT_ARGS);
-        } else {
-            b.addStatement("var _args = $N", args.getSimpleName());
-        }
+        generateObjectArguments(method, operation, b, S3ClassNames.HEAD_OBJECT_ARGS);
         var isRequired = !CommonUtils.isNullable(method);
 
         b.addStatement("var _rs = this.client.headObject(_creds, _bucket, _key, _args, $L)", isRequired);
@@ -327,15 +293,7 @@ public class ClientGenerator {
 
     private static MethodSpec generateGet(ExecutableElement method, AnnotationMirror operation) {
         var b = CommonUtils.overridingKeepAop(method);
-        generateCreds(method, b);
-        generateBucket(method, b);
-        b.addStatement("var _key = $L", generateKey(method, operation));
-        var args = method.getParameters().stream().filter(p -> TypeName.get(p.asType()).equals(S3ClassNames.GET_OBJECT_ARGS)).findFirst();
-        if (args.isEmpty()) {
-            b.addStatement("var _args = ($T) null", S3ClassNames.GET_OBJECT_ARGS);
-        } else {
-            b.addStatement("var _args = $N", args.get().getSimpleName());
-        }
+        generateObjectArguments(method, operation, b, S3ClassNames.GET_OBJECT_ARGS);
         var isRequired = !CommonUtils.isNullable(method);
 
         b.addStatement("var _rs = this.client.getObject(_creds, _bucket, _key, _args, $L)", isRequired);
@@ -356,6 +314,18 @@ public class ClientGenerator {
         }
 
         return b.build();
+    }
+
+    private static void generateObjectArguments(ExecutableElement method, AnnotationMirror operation, MethodSpec.Builder b, ClassName argsType) {
+        generateCreds(method, b);
+        generateBucket(method, b);
+        b.addStatement("var _key = $L", generateKey(method, operation));
+        var args = method.getParameters().stream().filter(p -> TypeName.get(p.asType()).equals(argsType)).findFirst().orElse(null);
+        if (args == null) {
+            b.addStatement("var _args = ($T) null", argsType);
+        } else {
+            b.addStatement("var _args = $N", args.getSimpleName());
+        }
     }
 
     private static void generateCreds(ExecutableElement method, MethodSpec.Builder b) {

@@ -1,11 +1,11 @@
 package io.koraframework.json.annotation.processor.writer;
 
-import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.json.annotation.processor.JsonTypes;
-import io.koraframework.json.annotation.processor.KnownType;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
+import io.koraframework.json.annotation.processor.common.KnownType;
 import io.koraframework.json.annotation.processor.writer.JsonClassWriterMeta.FieldMeta;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -30,36 +30,9 @@ public class WriterTypeMetaParser {
     }
 
     public JsonClassWriterMeta parse(TypeElement jsonClass, TypeMirror typeMirror) {
-        if (jsonClass.getKind() != ElementKind.CLASS && jsonClass.getKind() != ElementKind.RECORD) {
-            throw new ProcessingErrorException("""
-                JsonWriter can't be generated for type:
-                  %s
-
-                Problem:
-                  @JsonWriter can be generated only for concrete classes and records.
-
-                Hint:
-                  Interfaces, annotations, enums, primitives, and arrays don't expose object fields that can be written as JSON.
-
-                Fix:
-                  Move @JsonWriter/@Json to a concrete class or record, or provide a custom JsonWriter<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
-        if (jsonClass.getModifiers().contains(Modifier.ABSTRACT)) {
-            throw new ProcessingErrorException("""
-                JsonWriter can't be generated for abstract type:
-                  %s
-
-                Problem:
-                  Abstract classes don't define a complete concrete JSON shape.
-
-                Hint:
-                  Kora can generate writers for concrete classes and records. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
-
-                Fix:
-                  Make the type concrete, use a supported sealed hierarchy, or provide a custom JsonWriter<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
+        JsonUtils.requireConcreteClass(jsonClass, "Writer",
+            "don't expose object fields that can be written as JSON.",
+            "Abstract classes don't define a complete concrete JSON shape.");
 
         var fieldElements = this.parseFields(jsonClass);
         var fieldMetas = new ArrayList<FieldMeta>(fieldElements.size());
@@ -86,7 +59,7 @@ public class WriterTypeMetaParser {
 
         var fieldNameConverter = getNameConverter(jsonClass);
         var fieldTypeMirror = field.asType();
-        var jsonName = this.parseJsonName(field, jsonField, fieldNameConverter);
+        var jsonName = JsonUtils.jsonName(field, jsonField, fieldNameConverter);
         var accessorMethod = this.getAccessorMethod(jsonClass, field);
         var writer = CommonUtils.parseMapping(field).getMapping(JsonTypes.jsonWriter);
 
@@ -114,21 +87,6 @@ public class WriterTypeMetaParser {
         } else {
             return new WriterFieldType.UnknownWriterFieldType(realType, isJsonNullable);
         }
-    }
-
-    private String parseJsonName(VariableElement param, @Nullable AnnotationMirror jsonField, CommonUtils.@Nullable NameConverter nameConverter) {
-        if (jsonField == null) {
-            if (nameConverter != null) {
-                return nameConverter.convert(param.getSimpleName().toString());
-            } else {
-                return param.getSimpleName().toString();
-            }
-        }
-        var jsonFieldValue = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(jsonField, "value");
-        if (jsonFieldValue != null && !jsonFieldValue.isBlank()) {
-            return jsonFieldValue;
-        }
-        return param.getSimpleName().toString();
     }
 
     private ExecutableElement getAccessorMethod(TypeElement jsonClass, VariableElement param) {

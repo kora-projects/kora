@@ -132,30 +132,19 @@ public class DefaultKafkaPublisherLoggerFactory {
         }
 
         public void logTxRollbackStart(@Nullable Throwable error) {
-            if (error == null) {
-                if (this.logger.isDebugEnabled()) {
-                    this.logger.atDebug()
-                        .addKeyValue("publisherConfig", context.publisherConfig())
-                        .log("KafkaPublisher starting transaction rollback...");
-                }
-            } else if (this.logger.isWarnEnabled()) {
-                var errorType = error.getClass().getCanonicalName();
-                var log = this.logger.atWarn()
-                    .addKeyValue("exceptionType", errorType)
-                    .addKeyValue("publisherConfig", context.publisherConfig());
-                if (error.getMessage() != null) {
-                    log.addKeyValue("exceptionMessage", error.getMessage());
-                }
-                log.log("KafkaPublisher starting transaction rollback");
-            }
+            logTx(error, "KafkaPublisher starting transaction rollback...", "KafkaPublisher starting transaction rollback");
         }
 
         public void logTxEnd(@Nullable Throwable error) {
+            logTx(error, "KafkaPublisher success transaction committed", "KafkaPublisher transaction failed");
+        }
+
+        private void logTx(@Nullable Throwable error, String successMessage, String errorMessage) {
             if (error == null) {
                 if (this.logger.isDebugEnabled()) {
                     this.logger.atDebug()
                         .addKeyValue("publisherConfig", context.publisherConfig())
-                        .log("KafkaPublisher success transaction committed");
+                        .log(successMessage);
                 }
             } else if (this.logger.isWarnEnabled()) {
                 var errorType = error.getClass().getCanonicalName();
@@ -165,7 +154,7 @@ public class DefaultKafkaPublisherLoggerFactory {
                 if (error.getMessage() != null) {
                     log.addKeyValue("exceptionMessage", error.getMessage());
                 }
-                log.log("KafkaPublisher transaction failed");
+                log.log(errorMessage);
             }
         }
     }

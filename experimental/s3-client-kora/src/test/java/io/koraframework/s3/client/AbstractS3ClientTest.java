@@ -1,5 +1,6 @@
 package io.koraframework.s3.client;
 
+import io.koraframework.s3.client.kora.KoraS3Client;
 import io.koraframework.s3.client.kora.S3Client;
 import io.koraframework.s3.client.kora.S3ClientConfig;
 import io.koraframework.s3.client.kora.S3Credentials;
@@ -16,7 +17,6 @@ import org.mockito.Mockito;
 import io.koraframework.http.client.ok.OkHttpClient;
 import io.koraframework.s3.client.kora.exception.S3ClientErrorException;
 import io.koraframework.s3.client.kora.exception.S3ClientNoSuchKeyException;
-import io.koraframework.s3.client.kora.impl.KoraS3Client;
 import io.koraframework.s3.client.kora.model.Range;
 import io.koraframework.s3.client.kora.model.request.ListObjectsArgs;
 import io.koraframework.s3.client.kora.model.response.ListBucketResult;

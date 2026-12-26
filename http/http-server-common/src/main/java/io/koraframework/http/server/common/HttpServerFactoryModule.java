@@ -28,6 +28,6 @@ public class HttpServerFactoryModule {
     public HttpServerRouter router(@Tag(Tag.Factory.class) All<HttpServerRequestHandler> handlers,
                                    @Tag(Tag.Factory.class) All<HttpServerInterceptor> interceptors,
                                    @Tag(Tag.Factory.class) HttpServerConfig config) {
-        return new HttpServerRouter(handlers, interceptors, config);
+        return new HttpServerRouter(handlers, interceptors, config.ignoreTrailingSlash());
     }
 }

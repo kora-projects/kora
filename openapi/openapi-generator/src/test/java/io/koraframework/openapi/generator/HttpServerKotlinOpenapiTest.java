@@ -192,10 +192,10 @@ public class HttpServerKotlinOpenapiTest extends BaseKotlinOpenapiTest {
 
         var flat = model.replaceAll("\\s+", " ");
         assertTrue(flat.contains("@field:PositiveOrZero public val amount: BigDecimal"), model);
-        assertTrue(flat.contains("from = 0.5, to = Double.MAX_VALUE, boundary = Range.Boundary.INCLUSIVE_INCLUSIVE, ) public val fee"), model);
-        assertTrue(flat.contains("from = -Double.MAX_VALUE, to = 10.0, boundary = Range.Boundary.INCLUSIVE_INCLUSIVE, ) public val temperature"), model);
+        assertTrue(flat.contains("from = 0.5, to = Double.MAX_VALUE, boundary = RangeBoundary.INCLUSIVE_INCLUSIVE, ) public val fee"), model);
+        assertTrue(flat.contains("from = -Double.MAX_VALUE, to = 10.0, boundary = RangeBoundary.INCLUSIVE_INCLUSIVE, ) public val temperature"), model);
         // a fractional maximum used to be replaced by the minimum
-        assertTrue(flat.contains("from = 0.5, to = 10.5, boundary = Range.Boundary.INCLUSIVE_INCLUSIVE, ) public val ratio"), model);
+        assertTrue(flat.contains("from = 0.5, to = 10.5, boundary = RangeBoundary.INCLUSIVE_INCLUSIVE, ) public val ratio"), model);
         assertFalse(model.contains("MIN_VALUE"), model);
         assertTrue(flat.contains("max = 64, ) @field:Pattern(value = \".*\\\\S.*\") public val code"), model);
         assertTrue(flat.contains("max = Int.MAX_VALUE, ) @field:Valid public val lines"), model);

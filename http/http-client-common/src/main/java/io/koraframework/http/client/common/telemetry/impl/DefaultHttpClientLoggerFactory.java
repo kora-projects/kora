@@ -3,6 +3,7 @@ package io.koraframework.http.client.common.telemetry.impl;
 import io.koraframework.http.client.common.request.HttpClientRequest;
 import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.HttpResultCode;
+import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.logging.common.masking.MaskingStrategy;
 import io.koraframework.http.common.telemetry.MaskingUtils;
 import io.koraframework.logging.common.arg.StructuredArgumentWriter;
@@ -10,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import tools.jackson.core.JsonGenerator;
 
 import java.nio.ByteBuffer;
 import java.util.Locale;
@@ -104,12 +106,7 @@ public class DefaultHttpClientLoggerFactory {
                 if (finalQuery != null && !finalQuery.isEmpty()) {
                     gen.writeStringProperty("queryParams", MaskingUtils.toMaskedString(maskedQueryParams, maskingStrategy, finalQuery));
                 }
-                if (finalHeaders != null && !finalHeaders.isEmpty()) {
-                    gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, finalHeaders));
-                }
-                if (finalBody != null) {
-                    gen.writeStringProperty("body", finalBody);
-                }
+                this.writeHeadersAndBody(gen, finalHeaders, finalBody);
                 gen.writeEndObject();
             };
 
@@ -160,12 +157,7 @@ public class DefaultHttpClientLoggerFactory {
                 if (statusCode != null) {
                     gen.writeNumberProperty("statusCode", statusCode);
                 }
-                if (finalHeaders != null && !finalHeaders.isEmpty()) {
-                    gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, finalHeaders));
-                }
-                if (finalBody != null) {
-                    gen.writeStringProperty("body", finalBody);
-                }
+                this.writeHeadersAndBody(gen, finalHeaders, finalBody);
                 gen.writeEndObject();
             };
             responseLog.atLevel(level)
@@ -197,6 +189,15 @@ public class DefaultHttpClientLoggerFactory {
                 .addKeyValue("httpResponse", arg)
                 .addKeyValue("clientConfigPath", this.context.clientConfigPath())
                 .log("HttpClient error received");
+        }
+
+        private void writeHeadersAndBody(JsonGenerator gen, @Nullable HttpHeaders headers, @Nullable String body) {
+            if (headers != null && !headers.isEmpty()) {
+                gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, headers));
+            }
+            if (body != null) {
+                gen.writeStringProperty("body", body);
+            }
         }
 
         protected boolean shouldWritePathFull(Logger logger) {

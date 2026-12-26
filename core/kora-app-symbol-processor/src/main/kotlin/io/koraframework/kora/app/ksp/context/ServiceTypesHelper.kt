@@ -1,0 +1,90 @@
+package io.koraframework.kora.app.ksp.context
+
+import com.google.devtools.ksp.getAllSuperTypes
+import com.google.devtools.ksp.getDeclaredFunctions
+import com.google.devtools.ksp.processing.Resolver
+import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.CommonClassNames.isVoid
+
+
+class ServiceTypesHelper(val resolver: Resolver) {
+    private val interceptorClassDeclaration = resolver.getClassDeclarationByName(resolver.getKSNameFromString(CommonClassNames.graphInterceptor.canonicalName))!!
+    private val interceptorType = interceptorClassDeclaration.asStarProjectedType()
+    private val interceptorInitFunction = interceptorClassDeclaration.getDeclaredFunctions()
+        .filter { it.simpleName.asString() == "afterInit" && it.parameters.size == 1 }
+        .first()
+
+
+    private val wrappedClassDeclaration = resolver.getClassDeclarationByName(resolver.getKSNameFromString(CommonClassNames.wrapped.canonicalName))!!
+    private val wrappedType = wrappedClassDeclaration.asStarProjectedType()
+    private val wrappedValueFunction = wrappedClassDeclaration.getDeclaredFunctions()
+        .filter { it.simpleName.asString() == "value" && it.parameters.isEmpty() }
+        .first()
+
+    fun isAssignableToUnwrapped(maybeWrapped: KSType, type: KSType): Boolean {
+        val unwrappedType = unwrap(maybeWrapped) ?: return false
+        return type.isAssignableFrom(unwrappedType)
+    }
+
+    fun isSameToUnwrapped(maybeWrapped: KSType, type: KSType): Boolean {
+        if (!wrappedType.isAssignableFrom(maybeWrapped)) {
+            return false
+        }
+        //TODO check if also is not working?
+        val unwrappedType = wrappedValueFunction.asMemberOf(maybeWrapped).returnType!!
+        return unwrappedType.makeNotNullable() == type // platform nullability ruins equality
+    }
+
+    fun unwrap(maybeWrapped: KSType): KSType? {
+        if (!wrappedType.isAssignableFrom(maybeWrapped)) {
+            return null
+        }
+        val maybeWrappedDeclaration = maybeWrapped.declaration as KSClassDeclaration
+        val wrappedClassDeclaration = maybeWrappedDeclaration.getAllSuperTypes().plus(sequence { this.yield(maybeWrappedDeclaration.asType(listOf())) })
+            .first { CommonClassNames.wrapped.canonicalName == it.declaration.qualifiedName?.asString() }
+            .declaration as KSClassDeclaration
+        val wrappedValueFunction = wrappedClassDeclaration.getAllFunctions()
+            .filter { it.simpleName.asString() == "value" }
+            .first()
+        return wrappedValueFunction.asMemberOf(maybeWrapped).returnType!!
+    }
+
+    fun isInterceptorFor(maybeInterceptor: KSType, type: KSType): Boolean {
+        if (!interceptorType.isAssignableFrom(maybeInterceptor)) {
+            return false
+        }
+
+        return try {
+            val interceptType = interceptType(maybeInterceptor)
+            return isInterceptable(interceptType, type)
+        } catch (e: IllegalArgumentException) {
+            false
+        }
+    }
+
+    fun isInterceptable(interceptedType: KSType, targetType: KSType): Boolean {
+        return targetType.makeNotNullable() == interceptedType.makeNotNullable()
+    }
+
+    fun interceptType(maybeInterceptor: KSType): KSType {
+        if (!interceptorType.isAssignableFrom(maybeInterceptor)) {
+            throw IllegalStateException("Kora internal error: interceptType called for non-interceptor type: ${maybeInterceptor.declaration.qualifiedName?.asString()}")
+        }
+
+        return if (maybeInterceptor.declaration is KSClassDeclaration) {
+            (maybeInterceptor.declaration as KSClassDeclaration).getDeclaredFunctions()
+                .filter { f -> f.simpleName.asString() == "afterInit" && f.parameters.size == 1 && f.returnType != null && !f.returnType!!.isVoid() }
+                .filter { f -> f.parameters.first().type.toTypeName() == f.returnType!!.toTypeName() }
+                .map { it.returnType!!.resolve() }
+                .firstOrNull() ?: throw IllegalStateException("Kora internal error: interceptor type has no valid afterInit(T): T method: ${maybeInterceptor.declaration.qualifiedName?.asString()}")
+        } else {
+            val memberOf = interceptorInitFunction.asMemberOf(maybeInterceptor)
+            return memberOf.parameterTypes[0]!!.makeNotNullable()
+        }
+    }
+
+    fun isInterceptor(type: KSType) = interceptorType.isAssignableFrom(type)
+}

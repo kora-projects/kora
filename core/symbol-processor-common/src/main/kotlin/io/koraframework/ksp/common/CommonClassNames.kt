@@ -60,7 +60,7 @@ object CommonClassNames {
     val generated = ClassName("io.koraframework.common.annotation", "Generated")
 
     val config = ClassName("io.koraframework.config.common", "Config")
-    val configValueException = ClassName("io.koraframework.config.common.exception", "ConfigValueException")
+    val configValueException = ClassName("io.koraframework.config.common", "ConfigValueException")
     val configValue = ClassName("io.koraframework.config.common", "ConfigValue")
     val configValueMapper = ClassName("io.koraframework.config.common.mapper", "ConfigValueMapper")
     val configMapperAnnotation = ClassName("io.koraframework.config.common.annotation", "ConfigMapper");
@@ -160,12 +160,14 @@ object CommonClassNames {
             || isMap()
     }
 
-    fun KSType.isMono() = declaration is KSClassDeclaration && declaration.qualifiedName!!.asString() == mono.canonicalName
-    fun KSType.isFlux() = declaration is KSClassDeclaration && declaration.qualifiedName!!.asString() == flux.canonicalName
-    fun KSType.isFlow() = declaration is KSClassDeclaration && declaration.qualifiedName!!.asString() == flow.canonicalName
-    fun KSType.isPublisher() = declaration is KSClassDeclaration && declaration.qualifiedName!!.asString() == publisher.canonicalName
-    fun KSType.isFuture() = declaration is KSClassDeclaration && (declaration.qualifiedName!!.asString() == future.canonicalName)
-    fun KSType.isDeferred() = declaration is KSClassDeclaration && declaration.qualifiedName!!.asString() == deferred.canonicalName
+    fun KSType.isMono() = isDeclaredAs(mono)
+    fun KSType.isFlux() = isDeclaredAs(flux)
+    fun KSType.isFlow() = isDeclaredAs(flow)
+    fun KSType.isPublisher() = isDeclaredAs(publisher)
+    fun KSType.isFuture() = isDeclaredAs(future)
+    fun KSType.isDeferred() = isDeclaredAs(deferred)
+
+    private fun KSType.isDeclaredAs(name: ClassName) = declaration is KSClassDeclaration && declaration.qualifiedName!!.asString() == name.canonicalName
 
     fun KSType.isCompletionStage(): Boolean {
         declaration.let {

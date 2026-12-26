@@ -5,6 +5,8 @@ import org.mockito.Mockito;
 import io.koraframework.aop.annotation.processor.AopAnnotationProcessor;
 import io.koraframework.json.annotation.processor.JsonAnnotationProcessor;
 import io.koraframework.json.common.JsonWriter;
+import io.koraframework.json.common.ListJsonWriter;
+import io.koraframework.json.common.MapJsonWriter;
 import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import io.koraframework.logging.annotation.processor.LoggingAnnotationProcessor;
 import io.koraframework.logging.common.LoggingModule;
@@ -15,8 +17,6 @@ import io.koraframework.logging.common.masking.MaskingKeepFirst;
 import io.koraframework.logging.common.masking.MaskingKeepLast;
 import io.koraframework.logging.common.masking.MaskingRules;
 import io.koraframework.logging.common.arg.StructuredArgumentWriter;
-import io.koraframework.json.common.writer.ListJsonWriter;
-import io.koraframework.json.common.writer.MapJsonWriter;
 
 import java.util.List;
 import java.util.Map;

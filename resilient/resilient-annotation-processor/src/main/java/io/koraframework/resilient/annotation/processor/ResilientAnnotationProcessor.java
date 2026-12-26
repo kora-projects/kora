@@ -28,7 +28,7 @@ public class ResilientAnnotationProcessor extends AbstractKoraProcessor {
             ClassName.get("io.koraframework.resilient.circuitbreaker", "CircuitBreakerPredicate"),
             ClassName.get("io.koraframework.resilient.circuitbreaker.telemetry", "CircuitBreakerTelemetryFactory"),
             ClassName.get("io.koraframework.resilient.circuitbreaker.telemetry", "CircuitBreakerTelemetryConfig"),
-            ClassName.get("io.koraframework.resilient.circuitbreaker.telemetry", "CircuitBreakerOperationTelemetryConfig"),
+            ClassName.get("io.koraframework.resilient.circuitbreaker", "CircuitBreakerOperationTelemetryConfig"),
             "circuitBreaker",
             null
         ),
@@ -40,7 +40,7 @@ public class ResilientAnnotationProcessor extends AbstractKoraProcessor {
             ClassName.get("io.koraframework.resilient.retry", "RetryPredicate"),
             ClassName.get("io.koraframework.resilient.retry.telemetry", "RetryTelemetryFactory"),
             ClassName.get("io.koraframework.resilient.retry.telemetry", "RetryTelemetryConfig"),
-            ClassName.get("io.koraframework.resilient.retry.telemetry", "RetryOperationTelemetryConfig"),
+            ClassName.get("io.koraframework.resilient.retry", "RetryOperationTelemetryConfig"),
             "retry",
             null
         ),
@@ -52,7 +52,7 @@ public class ResilientAnnotationProcessor extends AbstractKoraProcessor {
             null,
             ClassName.get("io.koraframework.resilient.timeout.telemetry", "TimeoutTelemetryFactory"),
             ClassName.get("io.koraframework.resilient.timeout.telemetry", "TimeoutTelemetryConfig"),
-            ClassName.get("io.koraframework.resilient.timeout.telemetry", "TimeoutOperationTelemetryConfig"),
+            ClassName.get("io.koraframework.resilient.timeout", "TimeoutOperationTelemetryConfig"),
             "timeout",
             null
         ),
@@ -64,7 +64,7 @@ public class ResilientAnnotationProcessor extends AbstractKoraProcessor {
             null,
             ClassName.get("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryFactory"),
             ClassName.get("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryConfig"),
-            ClassName.get("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterOperationTelemetryConfig"),
+            ClassName.get("io.koraframework.resilient.ratelimiter", "RateLimiterOperationTelemetryConfig"),
             "rateLimiter",
             null
         ),
@@ -76,7 +76,7 @@ public class ResilientAnnotationProcessor extends AbstractKoraProcessor {
             null,
             ClassName.get("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryFactory"),
             ClassName.get("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterTelemetryConfig"),
-            ClassName.get("io.koraframework.resilient.ratelimiter.telemetry", "RateLimiterOperationTelemetryConfig"),
+            ClassName.get("io.koraframework.resilient.ratelimiter", "RateLimiterOperationTelemetryConfig"),
             "rateLimiter",
             DISTRIBUTED_RATE_LIMITER_CLIENT
         )

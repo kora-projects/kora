@@ -46,7 +46,6 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
     private final ConsumerAwareRebalanceListener rebalanceListener;
     private final KafkaListenerConfig config;
     private final String listenerConfig;
-    private final String listenerImpl;
     private final boolean commitAllowed;
 
     public KafkaSubscribeConsumerContainer(String listenerConfig,
@@ -76,7 +75,6 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
         this.backoffTimeout = new AtomicLong(config.backoffTimeout().toMillis());
         this.telemetry = telemetry;
         this.listenerConfig = Objects.requireNonNull(listenerConfig);
-        this.listenerImpl = Objects.requireNonNull(listenerImpl);
         var logger = LoggerFactory.getLogger(listenerImpl);
         this.logger = this.config.telemetry().logging().enabled() && logger.isErrorEnabled()
             ? logger
@@ -118,19 +116,7 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
                         observation.end();
                     }
 
-                    try {
-                        logger.atDebug()
-                            .addKeyValue("listenerName", this.listenerConfig)
-                            .log("{} backing off for {}ms...", listenerLogName, backoffTimeout.get());
-                        Thread.sleep(backoffTimeout.get());
-                    } catch (InterruptedException ie) {
-                        logger.atError()
-                            .addKeyValue("listenerName", this.listenerConfig)
-                            .log("{} error interrupting thread", listenerLogName, ie);
-                    }
-                    if (backoffTimeout.get() < 60000) {
-                        backoffTimeout.set(backoffTimeout.get() * 2);
-                    }
+                    KafkaContainerUtils.backOff(logger, this.listenerConfig, listenerLogName, backoffTimeout);
                     break;
                 }
             }
@@ -173,11 +159,11 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
             if (config.initializationFailTimeout() != null) {
                 try {
                     if (!initLatch.await(config.initializationFailTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
-                        throw new RuntimeException("KafkaListener '{}' failed to start, due to timeout in {}ms".formatted(
+                        throw new RuntimeException("KafkaListener '%s' failed to start, due to timeout in %s".formatted(
                             listenerConfig, TimeUtils.durationForLogging(config.initializationFailTimeout())));
                     }
                 } catch (InterruptedException e) {
-                    // ignore
+                    Thread.currentThread().interrupt();
                 }
             }
         }
@@ -196,7 +182,7 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
             }
             consumers.clear();
             if (executorService != null) {
-                if (!shutdownExecutorService(executorService, config.shutdownWait())) {
+                if (!KafkaContainerUtils.shutdownExecutorService(logger, this.listenerConfig, executorService, config.shutdownWait())) {
                     logger.atWarn()
                         .addKeyValue("listenerName", this.listenerConfig)
                         .log("KafkaListener failed completing graceful shutdown in {}", config.shutdownWait());
@@ -206,28 +192,6 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
             logger.atInfo()
                 .addKeyValue("listenerName", this.listenerConfig)
                 .log("KafkaListener stopped in {}", TimeUtils.tookForLogging(started));
-        }
-    }
-
-    private boolean shutdownExecutorService(ExecutorService executorService, Duration shutdownAwait) {
-        boolean terminated = executorService.isTerminated();
-        if (!terminated) {
-            executorService.shutdown();
-            try {
-                logger.atDebug()
-                    .addKeyValue("listenerName", this.listenerConfig)
-                    .log("KafkaListener awaiting graceful shutdown...");
-                terminated = executorService.awaitTermination(shutdownAwait.toMillis(), TimeUnit.MILLISECONDS);
-                if (!terminated) {
-                    executorService.shutdownNow();
-                }
-                return terminated;
-            } catch (InterruptedException e) {
-                executorService.shutdownNow();
-                return false;
-            }
-        } else {
-            return true;
         }
     }
 

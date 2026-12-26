@@ -6,9 +6,9 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.writeTo
-import io.koraframework.database.symbol.processor.cassandra.CassandraNativeTypes
-import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
-import io.koraframework.database.symbol.processor.model.DbEntity
+import io.koraframework.database.symbol.processor.cassandra.type.CassandraNativeTypes
+import io.koraframework.database.symbol.processor.cassandra.type.CassandraTypes
+import io.koraframework.database.symbol.processor.entity.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.generatedClassName
@@ -32,11 +32,7 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
         val entity = DbEntity.parseEntity(type)!!
         this.addMappers(typeSpec, constructor, entity)
 
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_row", CassandraTypes.gettableByName)
-            .addParameter("_index", Int::class.javaPrimitiveType!!.asTypeName())
-            .returns(typeName.copy(true))
+        val apply = applyBuilder(typeName)
         apply.addStatement("val _type = _row.getType(_index) as %T", CassandraTypes.userDefinedType)
         apply.addStatement("val _object = _row.getUdtValue(_index)")
         apply.controlFlow("if (_object == null)") {
@@ -64,11 +60,7 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
         val entity = DbEntity.parseEntity(type)!!
         this.addMappers(typeSpec, constructor, entity)
 
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_row", CassandraTypes.gettableByName)
-            .addParameter("_index", Int::class.javaPrimitiveType!!.asTypeName())
-            .returns(listTypeName.copy(true))
+        val apply = applyBuilder(listTypeName)
         apply.addStatement("val _listType = _row.getType(_index) as %T", CassandraTypes.listType)
         apply.addStatement("val _type = _listType.getElementType() as %T", CassandraTypes.userDefinedType)
         apply.addStatement("val _list = _row.getList(_index, %T::class.java)", CassandraTypes.udtValue)
@@ -87,6 +79,12 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
 
         FileSpec.get(classDeclaration.packageName.asString(), typeSpec.build()).writeTo(environment.codeGenerator, false, listOfNotNull(classDeclaration.containingFile))
     }
+
+    private fun applyBuilder(resultType: TypeName) = FunSpec.builder("apply")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter("_row", CassandraTypes.gettableByName)
+        .addParameter("_index", Int::class.javaPrimitiveType!!.asTypeName())
+        .returns(resultType.copy(true))
 
     private fun readIndexes(apply: FunSpec.Builder, entity: DbEntity) {
         for (entityField in entity.columns) {

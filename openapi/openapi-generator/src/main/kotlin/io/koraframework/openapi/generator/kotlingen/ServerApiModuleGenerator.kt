@@ -4,8 +4,9 @@ import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.TypeSpec
+import io.koraframework.openapi.generator.common.Classes
 import org.openapitools.codegen.model.OperationsMap
-import io.koraframework.openapi.generator.DelegateMethodBodyMode
+import io.koraframework.openapi.generator.common.DelegateMethodBodyMode
 
 class ServerApiModuleGenerator : AbstractKotlinGenerator<OperationsMap>() {
     override fun generate(ctx: OperationsMap): FileSpec {

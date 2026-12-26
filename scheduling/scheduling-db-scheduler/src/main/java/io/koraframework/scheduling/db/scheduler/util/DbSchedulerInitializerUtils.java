@@ -44,6 +44,7 @@ public final class DbSchedulerInitializerUtils {
             statement.execute("select 1 from " + tableName + " where 1 = 0");
             return true;
         } catch (SQLException e) {
+            logger.debug("DbScheduler table '{}' is not readable and will be created", tableName, e);
             if (!autoCommit) {
                 connection.rollback();
             }

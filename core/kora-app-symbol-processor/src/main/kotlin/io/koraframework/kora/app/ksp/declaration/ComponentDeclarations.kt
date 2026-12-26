@@ -10,7 +10,7 @@ import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.TypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
-import io.koraframework.kora.app.ksp.ProcessingContext
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import java.util.*
 
 

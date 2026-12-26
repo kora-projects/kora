@@ -71,8 +71,8 @@ public class UndertowHttpServer implements HttpServer, ReadinessProbe {
             var data = StructuredArgument.marker("port", port);
             logger.info(data, "HTTP Server {} (Undertow) started on port {} in {}", name, port, TimeUtils.tookForLogging(started));
         } catch (Exception e) {
-            if (e.getCause() instanceof BindException be) {
-                throw new IllegalStateException("HTTP server '%s' (Undertow) failed to start on port '%s': port is already in use; stop the other process or configure a different port".formatted(name, httpServerConfig.get().port()), be);
+            if (e.getCause() instanceof BindException) {
+                throw new IllegalStateException("HTTP server '%s' (Undertow) failed to start on port '%s': port is already in use; stop the other process or configure a different port".formatted(name, httpServerConfig.get().port()), e);
             } else {
                 throw new IllegalStateException("HTTP server '%s' (Undertow) failed to start on port '%s': %s; check server config, handler initialization, and network binding".formatted(name, httpServerConfig.get().port(), e.getMessage()), e);
             }
@@ -86,6 +86,7 @@ public class UndertowHttpServer implements HttpServer, ReadinessProbe {
         final long started = TimeUtils.started();
         this.gracefulShutdown.shutdown();
         final Duration shutdownAwait = this.httpServerConfig.get().shutdownWait();
+        var interrupted = false;
         try {
             logger.debug("HTTP Server {} (Undertow) awaiting graceful shutdown...", this.name);
             if (!this.gracefulShutdown.awaitShutdown(shutdownAwait.toMillis())) {
@@ -93,11 +94,15 @@ public class UndertowHttpServer implements HttpServer, ReadinessProbe {
             }
         } catch (InterruptedException e) {
             logger.warn("HTTP Server {} (Undertow) failed completing graceful shutdown in {}", this.name, shutdownAwait, e);
+            interrupted = true;
         }
 
         if (this.undertow != null) {
             this.undertow.stop();
             this.undertow = null;
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
         logger.info("HTTP Server {} (Undertow) stopped in {}", name, TimeUtils.tookForLogging(started));
     }

@@ -5,8 +5,8 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
-import io.koraframework.json.annotation.processor.JsonTypes;
-import io.koraframework.json.annotation.processor.JsonUtils;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonUtils;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.ElementKind;

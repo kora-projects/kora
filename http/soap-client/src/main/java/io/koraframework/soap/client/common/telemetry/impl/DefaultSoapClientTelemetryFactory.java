@@ -1,5 +1,6 @@
 package io.koraframework.soap.client.common.telemetry.impl;
 
+import io.koraframework.soap.client.common.model.SoapMethodDescriptor;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetry;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetryConfig;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetryFactory;
@@ -8,7 +9,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
-import io.koraframework.soap.client.common.SoapMethodDescriptor;
 
 public class DefaultSoapClientTelemetryFactory implements SoapClientTelemetryFactory {
 

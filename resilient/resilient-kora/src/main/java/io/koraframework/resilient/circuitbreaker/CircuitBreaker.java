@@ -26,10 +26,6 @@ import java.util.function.Supplier;
  */
 public interface CircuitBreaker {
 
-    enum State {
-        CLOSED, OPEN, HALF_OPEN
-    }
-
     default boolean isFailure(Throwable throwable) {
         return !(throwable instanceof NonCircuitableException);
     }

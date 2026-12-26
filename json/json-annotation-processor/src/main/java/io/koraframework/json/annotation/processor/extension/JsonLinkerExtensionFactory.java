@@ -1,6 +1,6 @@
 package io.koraframework.json.annotation.processor.extension;
 
-import io.koraframework.json.annotation.processor.JsonTypes;
+import io.koraframework.json.annotation.processor.common.JsonTypes;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionFactory;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 

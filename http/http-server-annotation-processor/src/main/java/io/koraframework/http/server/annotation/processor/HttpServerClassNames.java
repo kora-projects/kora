@@ -16,12 +16,12 @@ public class HttpServerClassNames {
     public static final ClassName httpServerRequest = ClassName.get("io.koraframework.http.server.common.request", "HttpServerRequest");
     public static final ClassName requestHandlerUtils = ClassName.get("io.koraframework.http.server.common.request", "HttpRequestHandlerUtils");
     public static final ClassName stringParameterReader = ClassName.get("io.koraframework.http.server.common.request", "HttpServerParameterReader");
-    public static final ClassName httpServerRequestMapper = ClassName.get("io.koraframework.http.server.common.request", "HttpServerRequestMapper");
+    public static final ClassName httpServerRequestMapper = ClassName.get("io.koraframework.http.server.common.request.mapper", "HttpServerRequestMapper");
     public static final ClassName httpServerRequestHandler = ClassName.get("io.koraframework.http.server.common.request", "HttpServerRequestHandler");
     public static final ClassName httpServerRequestHandlerImpl = ClassName.get("io.koraframework.http.server.common.request", "HttpServerRequestHandlerImpl");
 
     public static final ClassName httpServerResponse = ClassName.get("io.koraframework.http.server.common.response", "HttpServerResponse");
-    public static final ClassName httpServerResponseMapper = ClassName.get("io.koraframework.http.server.common.response", "HttpServerResponseMapper");
+    public static final ClassName httpServerResponseMapper = ClassName.get("io.koraframework.http.server.common.response.mapper", "HttpServerResponseMapper");
     public static final ClassName httpServerResponseException = ClassName.get("io.koraframework.http.server.common.response", "HttpServerResponseException");
     public static final ClassName httpServerResponseEntityMapper = ClassName.get("io.koraframework.http.server.common.response.mapper", "HttpServerResponseEntityMapper");
 }

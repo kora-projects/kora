@@ -2,6 +2,12 @@ package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import io.koraframework.openapi.generator.common.Classes
+import io.koraframework.openapi.generator.common.ModelHierarchy.AllowedValues
+import io.koraframework.openapi.generator.common.ModelHierarchy.InlineEnum
+import io.koraframework.openapi.generator.common.Unions
+import io.koraframework.openapi.generator.common.Unions.JsonValueKind
+import io.koraframework.openapi.generator.common.Unions.OneOfMember
 import org.openapitools.codegen.CodegenModel
 import org.openapitools.codegen.CodegenProperty
 import org.openapitools.codegen.model.ModelsMap
@@ -14,7 +20,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
         val type = when {
             model.isEnum -> buildEnum(ctx, model)
             model.discriminator != null -> buildSealed(ctx, model)
-            isUnionWithoutDiscriminator(model) -> buildOneOfWithoutDiscriminator(model)
+            Unions.isUnionWithoutDiscriminator(model) -> buildOneOfWithoutDiscriminator(model)
             else -> buildRecord(ctx, model)
         }
         writeEnumMapperModules(ctx)
@@ -53,10 +59,10 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
         }
         for (entry in models.entries) {
             val m = entry.value.models.single().model
-            unionMemberSchemas(m)?.let {
+            Unions.unionMemberSchemas(m)?.let {
                 var isSuper = false
                 for (codegenProperty in it) {
-                    if (codegenProperty.getDataType() != null && codegenProperty.getDataType() == model.getDataType() || isOneOfMember(codegenProperty, model)) {
+                    if (codegenProperty.getDataType() != null && codegenProperty.getDataType() == model.getDataType() || unions.isOneOfMember(codegenProperty, model)) {
                         superinterfaces.add(asType(m).asKt() as ClassName)
                         isSuper = true
                         break
@@ -70,7 +76,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             }
             if (m.discriminator != null) {
                 var isSuper = false
-                for (mappedModel in discriminatorMappedModels(m)) {
+                for (mappedModel in hierarchy.discriminatorMappedModels(m)) {
                     if (mappedModel.modelName == model.classname) {
                         superinterfaces.add(asType(m).asKt() as ClassName)
                         discriminatorFields.add(m.discriminator.propertyName)
@@ -121,7 +127,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             }
             checkSealedParentProperty(model, field)
             if (field.name in discriminatorFields) {
-                requireDiscriminatorProperty(model, field)
+                hierarchy.requireDiscriminatorProperty(model, field)
             }
             if (field.isAnyType) {
                 var parentFieldMaybe = superModelFields[field.name]
@@ -133,7 +139,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
                 }
             }
             var fieldType = fieldType(field)
-            val inlineEnum = inlineEnum(model, field)
+            val inlineEnum = hierarchy.inlineEnum(model, field)
             val enumModel = inlineEnum?.let { enumModel(it) }
             if (inlineEnum != null && enumModel != null) {
                 val enumClassName = ClassName(modelPackage, inlineEnum.owner.classname, enumModel.name)
@@ -143,19 +149,15 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
                 fieldType = inlineEnumFieldType(field, enumClassName)
             }
             @Suppress("UNCHECKED_CAST")
-            val anyOfTypes = field.vendorExtensions[ANY_OF_TYPES_EXTENSION] as List<CodegenProperty>?
+            val anyOfTypes = field.vendorExtensions[Unions.ANY_OF_TYPES_EXTENSION] as List<CodegenProperty>?
             if (anyOfTypes != null) {
                 // members of an anyOf declare the property with different types: its value is one of them
                 val valueType = ClassName(modelPackage, model.classname, capitalize(field.name) + "Value")
                 val members = anyOfTypes.map { OneOfMember(null, it) }
                 b.addType(buildUnion(valueType, "anyOf", "Property `${field.baseName}` of OpenAPI schema `${model.name}`", field.description, members).build())
-                fieldType = when {
-                    field.isNullable && !field.required -> Classes.jsonNullable.asKt().parameterizedBy(valueType)
-                    field.isNullable || !field.required -> valueType.copy(true)
-                    else -> valueType
-                }
+                fieldType = fieldType(field, valueType)
             }
-            allowedValues(model, field)?.let { valueChecks.add(allowedValuesCheck(model, field, it)) }
+            hierarchy.allowedValues(model, field)?.let { valueChecks.add(allowedValuesCheck(model, field, it)) }
             val validatedType = if (params.enableValidation) withItemsValidation(fieldType, field, "model `${model.name}`") else fieldType
             val p = ParameterSpec.builder(field.name, validatedType)
             if (field.name != field.baseName) {
@@ -230,7 +232,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
     }
 
     private fun buildSealed(ctx: ModelsMap, model: CodegenModel): TypeSpec {
-        discriminatorMappedModels(model)
+        hierarchy.discriminatorMappedModels(model)
         val b = TypeSpec.interfaceBuilder(model.classname)
             .addModifiers(KModifier.SEALED)
             .addAnnotation(generated())
@@ -248,10 +250,10 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
 
         for (field in model.allVars) {
             if (field.name == model.discriminator.propertyName) {
-                requireDiscriminatorProperty(model, field)
+                hierarchy.requireDiscriminatorProperty(model, field)
             }
             var type = fieldType(field)
-            val inlineEnum = inlineEnum(model, field)
+            val inlineEnum = hierarchy.inlineEnum(model, field)
             if (inlineEnum != null) {
                 // subtypes override this property, so they share the enum nested here instead of declaring one each
                 val enumModel = enumModel(inlineEnum)
@@ -351,7 +353,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             return
         }
         // the enum a subtype shares with its sealed parent has its mappers in the module of the parent
-        val nestedEnums = model.allVars.mapNotNull { inlineEnum(model, it) }.filter { it.owner == model }.map {
+        val nestedEnums = model.allVars.mapNotNull { hierarchy.inlineEnum(model, it) }.filter { it.owner == model }.map {
             val enumModel = enumModel(it)
             ClassName(modelPackage, model.classname, enumModel.name) to enumModel
         }
@@ -385,19 +387,14 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
     }
 
     private fun inlineEnumFieldType(field: CodegenProperty, enumClassName: ClassName): TypeName {
-        val type = if (field.isContainer) withInnermostType(asType(field).asKt(), enumClassName) else enumClassName
-        return when {
-            field.isNullable && !field.required -> Classes.jsonNullable.asKt().parameterizedBy(type)
-            field.isNullable || !field.required -> type.copy(true)
-            else -> type
-        }
+        return fieldType(field, if (field.isContainer) withInnermostType(asType(field).asKt(), enumClassName) else enumClassName)
     }
 
     private fun enumModel(inlineEnum: InlineEnum): CodegenModel {
         val source = inlineEnum.source()
         return CodegenModel().also {
             it.name = source.enumName
-            it.allowableValues = HashMap(source.allowableValues).also { values -> values["enumVars"] = inlineEnumVars(inlineEnum) }
+            it.allowableValues = HashMap(source.allowableValues).also { values -> values["enumVars"] = hierarchy.inlineEnumVars(inlineEnum) }
             it.dataType = source.dataType
             it.description = source.description
             it.vendorExtensions = source.vendorExtensions
@@ -487,8 +484,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
         }
     }
 
-    private fun fieldType(field: CodegenProperty): TypeName {
-        val type = asType(field).asKt()
+    private fun fieldType(field: CodegenProperty, type: TypeName = asType(field).asKt()): TypeName {
         return when {
             field.isNullable && !field.required -> Classes.jsonNullable.asKt().parameterizedBy(type)
             !field.required || field.isNullable -> type.copy(true)
@@ -525,7 +521,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
     }
 
     private fun buildOneOfWithoutDiscriminator(model: CodegenModel): TypeSpec {
-        val b = buildUnion(ClassName(modelPackage, model.classname), unionKeyword(model), "OpenAPI schema `${model.name}`", model.description, oneOfWithoutDiscriminatorMembers(model))
+        val b = buildUnion(ClassName(modelPackage, model.classname), Unions.unionKeyword(model), "OpenAPI schema `${model.name}`", model.description, unions.oneOfWithoutDiscriminatorMembers(model))
         buildAdditionalModelTypeAnnotations().forEach { b.addAnnotation(it) }
         return b.build()
     }
@@ -557,7 +553,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             // a string, a number, an array, a map or an enum can't implement the interface, so it is wrapped
             val javaValueType = asType(member.property()).box().withoutAnnotations()
             val valueType = javaValueType.asKt().copy(nullable = false, annotations = emptyList())
-            val subtype = selfType.nestedClass(oneOfValueName(javaValueType))
+            val subtype = selfType.nestedClass(Unions.oneOfValueName(javaValueType))
             if (subtypes.putIfAbsent(subtype, valueType) == null) {
                 hasValues = true
                 javaValueTypes[subtype.simpleName] = javaValueType
@@ -578,7 +574,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             // every subtype is a class with a writer of its own, the JSON processor builds a writer that dispatches by the subtype
             b.addAnnotation(Classes.jsonWriterAnnotation.asKt())
         }
-        val ambiguity = unionReaderAmbiguity(javaValueTypes)
+        val ambiguity = unions.unionReaderAmbiguity(javaValueTypes)
         if (ambiguity == null) {
             b.addKdoc("%L without a discriminator: JSON is written by the actual subtype and read by the kind of the JSON value.", keyword)
             b.addType(buildUnionReader(selfType, subtypes, javaValueTypes))
@@ -586,13 +582,13 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
         }
         b.addKdoc("%L without a discriminator: JSON is written by the actual subtype, a `JsonReader<%L>` is not generated and has to be provided by an application.", keyword, name)
         val subtypeReaders = subtypes.map { (subtype, writerFor) ->
-            oneOfSubtypeReader(subtype.simpleNames.joinToString("."), if (subtype == writerFor) null else writerFor.toString())
+            Unions.oneOfSubtypeReader(subtype.simpleNames.joinToString("."), if (subtype == writerFor) null else writerFor.toString())
         }
         b.addKdoc("\n\nAn own reader can be built from the readers of the subtypes:\n")
         for (subtypeReader in subtypeReaders) {
             b.addKdoc("- `%L`\n", subtypeReader)
         }
-        warnUnionWithoutReader(source, keyword, selfType.simpleNames.joinToString("."), subtypeReaders, ambiguity)
+        unions.warnUnionWithoutReader(source, keyword, selfType.simpleNames.joinToString("."), subtypeReaders, ambiguity)
         return b
     }
 
@@ -635,7 +631,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             .addModifiers(KModifier.OVERRIDE)
             .addParameter("__parser", Classes.jsonParser.asKt())
             .returns(selfType.copy(nullable = true))
-        val hasInteger = javaValueTypes.values.any { jsonValueKind(it) == JsonValueKind.INTEGER }
+        val hasInteger = javaValueTypes.values.any { unions.jsonValueKind(it) == JsonValueKind.INTEGER }
         val expected = mutableListOf<String>()
         read.beginControlFlow("return when (val __token = __parser.currentToken())")
         read.addStatement("%T.VALUE_NULL -> null", jsonToken)
@@ -644,7 +640,7 @@ class ModelGenerator : AbstractKotlinGenerator<ModelsMap>() {
             val readerType = Classes.jsonReader.asKt().parameterizedBy(readerFor)
             constructor.addParameter(readerName, readerType)
             b.addProperty(PropertySpec.builder(readerName, readerType, KModifier.PRIVATE).initializer(readerName).build())
-            val tokens = jsonTokens(jsonValueKind(javaValueTypes.getValue(subtype.simpleName))!!, hasInteger)
+            val tokens = Unions.jsonTokens(unions.jsonValueKind(javaValueTypes.getValue(subtype.simpleName))!!, hasInteger)
             expected.addAll(tokens)
             val condition = tokens.map { CodeBlock.of("%T.%L", jsonToken, it) }.joinToCode(", ")
             if (subtype == readerFor) {

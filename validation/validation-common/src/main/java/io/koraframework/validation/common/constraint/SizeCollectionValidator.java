@@ -13,7 +13,7 @@ final class SizeCollectionValidator<V, T extends Collection<V>> implements Valid
     private final int from;
     private final int to;
 
-    public SizeCollectionValidator(int from, int to) {
+    SizeCollectionValidator(int from, int to) {
         if (from < 0)
             throw new IllegalArgumentException("Invalid size range: from must be >= 0, got " + from);
         if (to < from)

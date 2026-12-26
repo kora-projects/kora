@@ -5,8 +5,8 @@ import org.junit.jupiter.api.Test
 import io.koraframework.application.graph.TypeRef
 import io.koraframework.common.annotation.Tag
 import io.koraframework.http.common.header.HttpHeaders
-import io.koraframework.http.server.common.request.HttpServerRequestMapper
 import io.koraframework.http.server.common.request.HttpServerParameterReader
+import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper
 import java.lang.reflect.ParameterizedType
 import kotlin.reflect.KClass
 import kotlin.reflect.full.functions
@@ -576,7 +576,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
                 }
             }
             """.trimIndent(), """
-            class Mapper : io.koraframework.http.server.common.request.HttpServerRequestMapper<CompletionStage<String>> {
+            class Mapper : io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper<CompletionStage<String>> {
                override fun apply(request: HttpServerRequest) : CompletionStage<String> {
                   return CompletableFuture.completedFuture(request.toString())
                }
@@ -600,7 +600,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
                 }
             }
             """.trimIndent(), """
-            class Mapper : io.koraframework.http.server.common.request.HttpServerRequestMapper<String> {
+            class Mapper : io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper<String> {
                override fun apply(request: HttpServerRequest) : String {
                   return request.toString()
                }

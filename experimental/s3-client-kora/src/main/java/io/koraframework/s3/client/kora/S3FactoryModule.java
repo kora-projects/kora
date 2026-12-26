@@ -3,7 +3,6 @@ package io.koraframework.s3.client.kora;
 import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.http.client.common.HttpClient;
-import io.koraframework.s3.client.kora.impl.KoraS3Client;
 import io.koraframework.s3.client.kora.telemetry.S3ClientTelemetryFactory;
 
 public class S3FactoryModule {

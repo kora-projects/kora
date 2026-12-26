@@ -11,10 +11,11 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.kora.app.ksp.KoraAppUtils.validateComponent
+import io.koraframework.kora.app.ksp.common.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
+import io.koraframework.kora.app.ksp.context.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ModuleDeclaration
-import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.exception.UnresolvedDependencyException
 import io.koraframework.kora.app.ksp.interceptor.ComponentInterceptors
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
@@ -34,8 +35,6 @@ class KoraAppProcessor(
     private val environment: SymbolProcessorEnvironment
 ) : BaseSymbolProcessor(environment) {
     companion object {
-        const val COMPONENTS_PER_HOLDER_CLASS = 500
-
         private val logger = LoggerFactory.getLogger(KoraAppProcessor::class.java)
     }
 

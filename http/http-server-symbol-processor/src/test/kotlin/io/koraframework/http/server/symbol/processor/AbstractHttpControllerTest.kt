@@ -5,8 +5,8 @@ import io.koraframework.http.common.header.HttpHeaders
 import io.koraframework.http.server.common.request.HttpServerRequest
 import io.koraframework.http.server.common.response.HttpServerResponse
 import io.koraframework.http.server.common.request.HttpServerRequestHandler
-import io.koraframework.http.server.common.request.HttpServerRequestMapper
-import io.koraframework.http.server.common.response.HttpServerResponseMapper
+import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper
+import io.koraframework.http.server.common.response.mapper.HttpServerResponseMapper
 import io.koraframework.http.server.symbol.procesor.HttpControllerProcessorProvider
 import io.koraframework.http.server.symbol.processor.server.HttpResponseAssert
 import io.koraframework.http.server.symbol.processor.server.SimpleHttpServerRequest

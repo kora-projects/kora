@@ -1,6 +1,6 @@
 package io.koraframework.soap.client.common.telemetry;
 
-import io.koraframework.soap.client.common.SoapMethodDescriptor;
+import io.koraframework.soap.client.common.model.SoapMethodDescriptor;
 
 public interface SoapClientTelemetryFactory {
 

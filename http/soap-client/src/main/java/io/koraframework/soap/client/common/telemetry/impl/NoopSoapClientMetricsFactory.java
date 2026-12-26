@@ -1,8 +1,8 @@
 package io.koraframework.soap.client.common.telemetry.impl;
 
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.soap.client.common.SoapResult;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
+import io.koraframework.soap.client.common.model.SoapResult;
 import org.jspecify.annotations.Nullable;
 
 public final class NoopSoapClientMetricsFactory extends DefaultSoapClientMetricsFactory {

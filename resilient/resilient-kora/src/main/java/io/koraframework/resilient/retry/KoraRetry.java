@@ -79,17 +79,13 @@ public class KoraRetry implements Retry {
         }
         return new KoraRetryState(
             name,
-            System.nanoTime(),
-            delayNanos,
-            delayStepNanos,
+            this,
             attempts,
             failurePredicate,
             telemetry.observe(),
             new AtomicInteger(0),
             new AtomicBoolean(false),
             new AtomicBoolean(false),
-            config.backoff(),
-            config.jitter(),
             retryBudget
         );
     }
@@ -387,7 +383,7 @@ public class KoraRetry implements Retry {
         }
     }
 
-    private static void sleepUninterruptibly(final long sleepForNanos) {
+    static void sleepUninterruptibly(final long sleepForNanos) {
         boolean interrupted = false;
         try {
             long remainingNanos = sleepForNanos;

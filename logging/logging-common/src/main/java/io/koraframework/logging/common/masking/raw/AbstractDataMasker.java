@@ -75,12 +75,19 @@ abstract class AbstractDataMasker implements DataMasker {
     }
 
     private static boolean isAsciiCompatible(Charset charset) {
-        return ASCII_COMPATIBLE.computeIfAbsent(charset, c -> {
-            try {
-                return Arrays.equals(PROBE.getBytes(c), PROBE.getBytes(DEFAULT_CHARSET));
-            } catch (Exception e) {
-                return false;
+        return ASCII_COMPATIBLE.computeIfAbsent(charset, c -> c.canEncode() && Arrays.equals(PROBE.getBytes(c), PROBE.getBytes(DEFAULT_CHARSET)));
+    }
+
+    static int indexOf(byte[] content, byte value, int from) {
+        for (int i = from; i < content.length; i++) {
+            if (content[i] == value) {
+                return i;
             }
-        });
+        }
+        return -1;
+    }
+
+    static boolean isWhitespace(byte c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
     }
 }

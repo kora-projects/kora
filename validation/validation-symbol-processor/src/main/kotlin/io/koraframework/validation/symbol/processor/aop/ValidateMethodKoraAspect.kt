@@ -1,17 +1,12 @@
 package io.koraframework.validation.symbol.processor.aop
 
 import com.google.devtools.ksp.processing.Resolver
-import com.google.devtools.ksp.symbol.ClassKind
-import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSValueParameter
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
-import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.joinToCode
-import com.squareup.kotlinpoet.ksp.toClassName
-import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotations
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
@@ -24,17 +19,19 @@ import io.koraframework.ksp.common.FunctionUtils.isMono
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.FunctionUtils.isVoid
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
-import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.exception.ProcessingErrorException
-import io.koraframework.validation.symbol.processor.ValidTypes
 import io.koraframework.validation.symbol.processor.ValidTypes.CONTEXT_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.EXCEPTION_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.VALIDATED_BY_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.VALIDATE_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.VALID_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.VIOLATION_TYPE
+import io.koraframework.validation.symbol.processor.Constraint
 import io.koraframework.validation.symbol.processor.ValidUtils
 import io.koraframework.validation.symbol.processor.ValidUtils.getConstraints
+import io.koraframework.validation.symbol.processor.ValidUtils.hasNotNull
+import io.koraframework.validation.symbol.processor.ValidUtils.isJsonNullable
+import io.koraframework.validation.symbol.processor.ValidUtils.parameterCode
 import io.koraframework.validation.symbol.processor.Validated
 import io.koraframework.validation.symbol.processor.asType
 import java.util.concurrent.CompletionStage
@@ -98,10 +95,8 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
 
         val resolvedType = returnTypeReference.resolve()
         val isNullable = resolvedType.isMarkedNullable
-        val isNotNull = (method.annotations + (method.returnType?.annotations ?: emptySequence()))
-            .map { it.annotationType.resolveToUnderlying().declaration.let { it as KSClassDeclaration }.toClassName().simpleName }
-            .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
-        val isJsonNullable = resolvedType.declaration.let { if (it is KSClassDeclaration) it.toClassName() else null } == ValidTypes.jsonNullable
+        val isNotNull = (method.annotations + (method.returnType?.annotations ?: emptySequence())).hasNotNull()
+        val isJsonNullable = resolvedType.isJsonNullable()
 
         if (constraints.isEmpty() && validates.isEmpty() && !(isJsonNullable && isNotNull)) {
             return null
@@ -110,19 +105,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         val memberList = MemberName("kotlin.collections", "mutableListOf")
         val builder = CodeBlock.builder()
 
-        if (isJsonNullable && isNotNull && isNullable && constraints.isEmpty() && validates.isEmpty()) {
-            builder.beginControlFlow("if(_result == null || !_result.isDefined() || _result.isNull())")
-        } else if (isJsonNullable && isNotNull && constraints.isEmpty() && validates.isEmpty()) {
-            builder.beginControlFlow("if(!_result.isDefined() || _result.isNull())")
-        } else if (isJsonNullable && isNullable && isNotNull) {
-            builder.beginControlFlow("if(%_result != null && _result.isDefined() && !_result.isNull())")
-        } else if (isJsonNullable && isNullable) {
-            builder.beginControlFlow("if(_result != null && _result.isDefined())")
-        } else if (isJsonNullable) {
-            builder.beginControlFlow("if(_result.isDefined())")
-        } else if (isNullable) {
-            builder.beginControlFlow("if(_result != null)")
-        }
+        builder.beginNullCheck("_result", isNullable, isNotNull, isJsonNullable, constraints.isNotEmpty() || validates.isNotEmpty())
 
         val failFast = method.findAnnotations(VALIDATE_TYPE)
             .flatMap { a ->
@@ -132,11 +115,8 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
                     .map { it as Boolean }
             }.firstOrNull() ?: false
 
-        if (failFast) {
-            builder.addStatement("val _returnContext = %T.failFast()", CONTEXT_TYPE)
-        } else {
-            builder.addStatement("val _returnContext = %T.full()", CONTEXT_TYPE)
-        }
+        val returnContext = CodeBlock.of("val _returnContext = %T.%N()\n", CONTEXT_TYPE, if (failFast) "failFast" else "full")
+        builder.add(returnContext)
 
         val returnAccessor = if (isJsonNullable) "_result.value()" else "_result"
         if (!failFast) {
@@ -144,24 +124,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         }
 
         for ((i, constraint) in constraints.withIndex()) {
-            val factoryType = constraint.factory.type.asKSType(resolver)
-            val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
-            val constraintType = constraint.factory.validator().asKSType(resolver)
-
-            val parameters = CodeBlock.of(
-                constraint.factory.parameters.values.asSequence()
-                .map {
-                    parameterCode(it)
-                }
-                .joinToString(", ", "(", ")"))
-
-
-            val createCodeBlock = CodeBlock.builder()
-                .add("%N.create", constraintFactory)
-                .add(parameters)
-                .build()
-
-            val constraintField = aspectContext.fieldFactory.constructorInitialized(constraintType, createCodeBlock)
+            val constraintField = constraintField(constraint, aspectContext)
             val constraintResultField = "_returnConstResult_${i + 1}"
             if (failFast) {
                 builder.addStatement("val %N = %N.validate(%L, _returnContext)", constraintResultField, constraintField, returnAccessor)
@@ -203,6 +166,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
 
         if (isJsonNullable && isNotNull && (constraints.isNotEmpty() || validates.isNotEmpty())) {
             builder.nextControlFlow("else")
+            builder.add(returnContext)
             builder.addStatement("throw %T(_returnContext.violates(%S))", EXCEPTION_TYPE, errorNullMsg)
             builder.endControlFlow()
         } else if (isJsonNullable) {
@@ -212,6 +176,31 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         }
 
         return builder.build()
+    }
+
+    private fun CodeBlock.Builder.beginNullCheck(value: String, isNullable: Boolean, isNotNull: Boolean, isJsonNullable: Boolean, haveValidators: Boolean) {
+        if (isJsonNullable && isNotNull && isNullable && !haveValidators) {
+            beginControlFlow("if(%N == null || !%N.isDefined() || %N.isNull())", value, value, value)
+        } else if (isJsonNullable && isNotNull && !haveValidators) {
+            beginControlFlow("if(!%N.isDefined() || %N.isNull())", value, value)
+        } else if (isJsonNullable && isNullable && isNotNull) {
+            beginControlFlow("if(%N != null && %N.isDefined() && !%N.isNull())", value, value, value)
+        } else if (isJsonNullable && isNullable) {
+            beginControlFlow("if(%N != null && %N.isDefined())", value, value)
+        } else if (isJsonNullable) {
+            beginControlFlow("if(%N.isDefined())", value)
+        } else if (isNullable) {
+            beginControlFlow("if(%N != null)", value)
+        }
+    }
+
+    private fun constraintField(constraint: Constraint, aspectContext: KoraAspect.AspectContext): String {
+        val constraintFactory = aspectContext.fieldFactory.constructorParam(constraint.factory.type.asKSType(resolver), listOf())
+        val parameters = constraint.factory.parameters.values.map { parameterCode(it) }.joinToCode(", ")
+        return aspectContext.fieldFactory.constructorInitialized(
+            constraint.factory.validator().asKSType(resolver),
+            CodeBlock.of("%N.create(%L)", constraintFactory, parameters)
+        )
     }
 
     private fun unsupportedValidateReturnTypeError(method: KSFunctionDeclaration, returnType: String): String {
@@ -259,10 +248,8 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         for (parameter in method.parameters.filter { it.isValidatable() }) {
             val resolvedType = parameter.type.resolve()
             val isNullable = resolvedType.isMarkedNullable
-            val isNotNull = (parameter.annotations + parameter.type.annotations)
-                .map { it.annotationType.resolveToUnderlying().declaration.let { it as KSClassDeclaration }.toClassName().simpleName }
-                .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
-            val isJsonNullable = resolvedType.toTypeName().let { it is ParameterizedTypeName && it.rawType == ValidTypes.jsonNullable }
+            val isNotNull = (parameter.annotations + parameter.type.annotations).hasNotNull()
+            val isJsonNullable = resolvedType.isJsonNullable()
 
             val constraints = parameter.getConstraints()
             val validates = getValidForArguments(parameter)
@@ -271,19 +258,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
             val parameterAccessor = if (isJsonNullable) "${parameter.name!!.asString()}.value()" else parameter.name!!.asString()
             val argumentContext = "_argsContext_" + parameterName
 
-            if (isJsonNullable && isNotNull && isNullable && constraints.isEmpty() && validates.isEmpty()) {
-                builder.beginControlFlow("if(%N == null || !%N.isDefined() || %N.isNull())", parameterName, parameterName, parameterName)
-            } else if (isJsonNullable && isNotNull && constraints.isEmpty() && validates.isEmpty()) {
-                builder.beginControlFlow("if(!%N.isDefined() || %N.isNull())", parameterName, parameterName)
-            } else if (isJsonNullable && isNullable && isNotNull) {
-                builder.beginControlFlow("if(%N != null && %N.isDefined() && !%N.isNull())", parameterName, parameterName, parameterName)
-            } else if (isJsonNullable && isNullable) {
-                builder.beginControlFlow("if(%N != null && %N.isDefined())", parameterName, parameterName)
-            } else if (isJsonNullable) {
-                builder.beginControlFlow("if(%N.isDefined())", parameterName)
-            } else if (isNullable) {
-                builder.beginControlFlow("if(%N != null)", parameterName)
-            }
+            builder.beginNullCheck(parameterName, isNullable, isNotNull, isJsonNullable, constraints.isNotEmpty() || validates.isNotEmpty())
 
             builder.addStatement(
                 "val %N = _argsContext.addPath(%S)",
@@ -291,23 +266,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
             )
 
             for ((i, constraint) in constraints.withIndex()) {
-                val factoryType = constraint.factory.type.asKSType(resolver)
-                val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
-                val constraintType = constraint.factory.validator().asKSType(resolver)
-
-                val parameters = CodeBlock.of(
-                    constraint.factory.parameters.values.asSequence()
-                    .map {
-                        parameterCode(it)
-                    }
-                    .joinToString(", ", "(", ")"))
-
-                val createCodeBlock = CodeBlock.builder()
-                    .add("%N.create", constraintFactory)
-                    .add(parameters)
-                    .build()
-
-                val constraintField = aspectContext.fieldFactory.constructorInitialized(constraintType, createCodeBlock)
+                val constraintField = constraintField(constraint, aspectContext)
                 val constraintResultField = "_argConstResult_${parameterName}_${i + 1}"
                 if (failFast) {
                     builder.addStatement("val %N = %N.validate(%L, %N)", constraintResultField, constraintField, parameterAccessor, argumentContext)
@@ -381,10 +340,8 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         }
 
         val resolvedType = type.resolve()
-        val isNotNull = (annotations + type.annotations)
-            .map { it.annotationType.resolveToUnderlying().declaration.let { it as KSClassDeclaration }.toClassName().simpleName }
-            .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
-        val isJsonNullable = resolvedType.declaration.let { it is KSClassDeclaration && it.toClassName() == ValidTypes.jsonNullable }
+        val isNotNull = (annotations + type.annotations).hasNotNull()
+        val isJsonNullable = resolvedType.isJsonNullable()
         return isJsonNullable && isNotNull
     }
 
@@ -419,7 +376,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         validationOutput: CodeBlock?,
         validationInput: CodeBlock?
     ): CodeBlock {
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val builder = CodeBlock.builder()
         if (method.isVoid()) {
             if (validationInput != null) {
@@ -458,7 +415,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         val mapMember = MemberName("kotlinx.coroutines.flow", "map")
         val emitAllMember = MemberName("kotlinx.coroutines.flow", "emitAll")
 
-        val superMethod = buildMethodCall(method, superCall)
+        val superMethod = method.superCall(superCall)
         val builder = if (validationInput != null)
             CodeBlock.builder()
                 .beginControlFlow("return %M", flowMember)
@@ -481,16 +438,4 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         return builder.build()
     }
 
-    private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
-    }
-
-    private fun parameterCode(value: Any?): CodeBlock {
-        return when (value) {
-            is String -> CodeBlock.of("%S", value)
-            is KSClassDeclaration if value.classKind == ClassKind.ENUM_ENTRY -> CodeBlock.of("%T.%N", (value.parentDeclaration as KSClassDeclaration).toClassName(), value.simpleName.asString())
-            is List<*> -> CodeBlock.of("arrayOf(%L)", value.map { parameterCode(it) }.joinToCode(", "))
-            else -> CodeBlock.of("%L", value)
-        }
-    }
 }

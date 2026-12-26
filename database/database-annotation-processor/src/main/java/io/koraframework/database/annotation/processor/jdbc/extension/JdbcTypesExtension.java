@@ -6,7 +6,7 @@ import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.GenericTypeResolver;
 import io.koraframework.annotation.processor.common.NameUtils;
-import io.koraframework.database.annotation.processor.jdbc.JdbcTypes;
+import io.koraframework.database.annotation.processor.jdbc.type.JdbcTypes;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 import org.jspecify.annotations.Nullable;

@@ -4,9 +4,11 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.TagUtils;
+import io.koraframework.annotation.processor.common.TypeUtils;
+import io.koraframework.kora.app.annotation.processor.common.DependencySourceFormatter;
+import io.koraframework.kora.app.annotation.processor.context.ProcessingContext;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclaration;
-import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ElementKind;
@@ -143,14 +145,9 @@ public class KoraAppUtils {
 
 
     static Set<TypeElement> collectInterfaces(Types types, TypeElement typeElement) {
-        var result = new HashSet<TypeElement>();
-        collectInterfaces(types, result, typeElement);
-        return result;
-    }
-
-    private static void collectInterfaces(Types types, Set<TypeElement> collectedElements, TypeElement typeElement) {
-        if (collectedElements.add(typeElement)) {
-            if (typeElement.asType().getKind() == TypeKind.ERROR) {
+        var result = TypeUtils.collectInterfaces(types, typeElement);
+        for (var type : result) {
+            if (type.asType().getKind() == TypeKind.ERROR) {
                 throw new ProcessingErrorException("""
                     Type cannot be resolved during @KoraApp processing:
                       type: %s
@@ -158,13 +155,10 @@ public class KoraAppUtils {
                     Fix:
                       - Check imports and module dependencies.
                       - Compile again after fixing earlier compiler errors.
-                    """.formatted(typeElement).stripTrailing(), typeElement);
-            }
-            for (var directlyImplementedInterface : typeElement.getInterfaces()) {
-                var interfaceElement = (TypeElement) types.asElement(directlyImplementedInterface);
-                collectInterfaces(types, collectedElements, interfaceElement);
+                    """.formatted(type).stripTrailing(), type);
             }
         }
+        return result;
     }
 
     public static List<TypeElement> findKoraSubmoduleModules(Elements elements, Set<TypeElement> interfaces, TypeElement koraAppElement, ProcessingEnvironment processingEnv) {

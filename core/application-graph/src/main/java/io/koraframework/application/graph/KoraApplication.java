@@ -35,13 +35,16 @@ public final class KoraApplication {
                 logger.info("Application initialized in {}ms (JVM running for {}s)", initTook, uptimeTook);
             } catch (Throwable ex) {
                 logger.info("Application initialized in {}ms", initTook);
+                logger.debug("JVM uptime is not available", ex);
             }
         } catch (Exception e) {
             logger.error("Application initializing failed with error", e);
             e.printStackTrace();
             try {
                 Thread.sleep(100);// so async logger is able to write exception to log
-            } catch (InterruptedException ignore) {}
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
             System.exit(-1);
             return;
         }

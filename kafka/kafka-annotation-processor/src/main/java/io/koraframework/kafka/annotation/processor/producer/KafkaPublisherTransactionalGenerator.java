@@ -9,7 +9,6 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
-import javax.lang.model.util.Types;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.Properties;
@@ -19,12 +18,10 @@ import java.util.function.Supplier;
 
 final class KafkaPublisherTransactionalGenerator {
 
-    private final Types types;
     private final Elements elements;
     private final ProcessingEnvironment processingEnv;
 
-    KafkaPublisherTransactionalGenerator(Types types, Elements elements, ProcessingEnvironment processingEnv) {
-        this.types = types;
+    KafkaPublisherTransactionalGenerator(Elements elements, ProcessingEnvironment processingEnv) {
         this.elements = elements;
         this.processingEnv = processingEnv;
     }

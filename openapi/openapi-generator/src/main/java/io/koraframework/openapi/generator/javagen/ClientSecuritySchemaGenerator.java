@@ -1,6 +1,7 @@
 package io.koraframework.openapi.generator.javagen;
 
 import com.palantir.javapoet.*;
+import io.koraframework.openapi.generator.common.Classes;
 import org.openapitools.codegen.CodegenSecurity;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -9,22 +10,14 @@ import org.slf4j.LoggerFactory;
 import javax.lang.model.element.Modifier;
 import java.util.*;
 
-import static io.koraframework.openapi.generator.SecurityData.hasAnonymousRequirement;
+import static io.koraframework.openapi.generator.common.SecurityData.hasAnonymousRequirement;
 
 public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<String, Object>> {
     private static final Logger GENERATOR_LOG = LoggerFactory.getLogger(ClientSecuritySchemaGenerator.class);
 
     @Override
     public JavaFile generate(Map<String, Object> ctx) {
-        var className = ClassName.get(apiPackage, "ApiSecurity");
-        var b = TypeSpec.interfaceBuilder(className)
-            .addAnnotation(generated())
-            .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(Classes.module)
-            .addField(FieldSpec.builder(ClassName.get(Logger.class), "log")
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                .initializer("$T.getLogger($T.class)", LoggerFactory.class, className)
-                .build());
+        var b = moduleWithLogger(ClassName.get(apiPackage, "ApiSecurity"));
         @SuppressWarnings("unchecked")
         var authMethods = (List<CodegenSecurity>) ctx.get("authMethods");
         var tags = new HashSet<String>();
@@ -263,7 +256,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
         }
     }
 
-    private static String uniqueLocalName(List<Map<String, Set<String>>> security, String baseName) {
+    private String uniqueLocalName(List<Map<String, Set<String>>> security, String baseName) {
         var names = security.stream().flatMap(requirement -> requirement.keySet().stream()).map(name -> securitySchemeVarName(name)).collect(java.util.stream.Collectors.toSet());
         var result = baseName;
         while (names.contains(result)) {

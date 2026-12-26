@@ -13,7 +13,6 @@ import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.aop.symbol.processor.KoraAspect
-import io.koraframework.ksp.common.AnnotationUtils.findAnnotations
 import io.koraframework.ksp.common.KoraSymbolProcessingEnv
 import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
 import io.koraframework.ksp.common.FunctionUtils.isFlow
@@ -73,10 +72,10 @@ class CacheOperationUtils {
             val methodName = method.qualifiedName.toString()
             val origin = CacheOperation.Origin(className, methodName)
 
-            val cacheables = getCacheableAnnotations(method)
-            val puts = getCachePutAnnotations(method)
-            val invalidates = getCacheInvalidateAnnotations(method)
-            val invalidateAlls = getCacheInvalidateAllAnnotations(method)
+            val cacheables = method.findRepeatableAnnotation(ANNOTATION_CACHEABLE, ANNOTATION_CACHEABLES)
+            val puts = method.findRepeatableAnnotation(ANNOTATION_CACHE_PUT, ANNOTATION_CACHE_PUTS)
+            val invalidates = method.findRepeatableAnnotation(ANNOTATION_CACHE_INVALIDATE, ANNOTATION_CACHE_INVALIDATES)
+            val invalidateAlls = method.findRepeatableAnnotation(ANNOTATION_CACHE_INVALIDATE_ALL, ANNOTATION_CACHE_INVALIDATE_ALLS)
 
             val annotations = mutableSetOf<String>()
             cacheables.asSequence().forEach { a -> annotations.add(a.javaClass.canonicalName) }
@@ -232,42 +231,6 @@ class CacheOperationUtils {
             return declaration.getAllSuperTypes().any {
                 (it.declaration as? KSClassDeclaration)?.qualifiedName?.asString() == CAFFEINE_CACHE.canonicalName
             }
-        }
-
-        private fun getCacheableAnnotations(method: KSFunctionDeclaration): List<KSAnnotation> {
-            val annotationAggregate = method.findRepeatableAnnotation(ANNOTATION_CACHEABLE, ANNOTATION_CACHEABLES)
-            if (annotationAggregate.isNotEmpty()) {
-                return annotationAggregate
-            }
-
-            return method.findAnnotations(ANNOTATION_CACHEABLE).toList()
-        }
-
-        private fun getCachePutAnnotations(method: KSFunctionDeclaration): List<KSAnnotation> {
-            val annotationAggregate = method.findRepeatableAnnotation(ANNOTATION_CACHE_PUT, ANNOTATION_CACHE_PUTS)
-            if (annotationAggregate.isNotEmpty()) {
-                return annotationAggregate
-            }
-
-            return method.findAnnotations(ANNOTATION_CACHE_PUT).toList()
-        }
-
-        private fun getCacheInvalidateAnnotations(method: KSFunctionDeclaration): List<KSAnnotation> {
-            val annotationAggregate = method.findRepeatableAnnotation(ANNOTATION_CACHE_INVALIDATE, ANNOTATION_CACHE_INVALIDATES)
-            if (annotationAggregate.isNotEmpty()) {
-                return annotationAggregate
-            }
-
-            return method.findAnnotations(ANNOTATION_CACHE_INVALIDATE).toList()
-        }
-
-        private fun getCacheInvalidateAllAnnotations(method: KSFunctionDeclaration): List<KSAnnotation> {
-            val annotationAggregate = method.findRepeatableAnnotation(ANNOTATION_CACHE_INVALIDATE_ALL, ANNOTATION_CACHE_INVALIDATE_ALLS)
-            if (annotationAggregate.isNotEmpty()) {
-                return annotationAggregate
-            }
-
-            return method.findAnnotations(ANNOTATION_CACHE_INVALIDATE_ALL).toList()
         }
 
         private fun getSuitableMapper(mappers: MappersData): MappingData? {

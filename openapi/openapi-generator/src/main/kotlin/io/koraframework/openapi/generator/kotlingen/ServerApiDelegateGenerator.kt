@@ -1,9 +1,10 @@
 package io.koraframework.openapi.generator.kotlingen
 
 import com.squareup.kotlinpoet.*
+import io.koraframework.openapi.generator.common.Classes
 import org.openapitools.codegen.CodegenOperation
 import org.openapitools.codegen.model.OperationsMap
-import io.koraframework.openapi.generator.DelegateMethodBodyMode
+import io.koraframework.openapi.generator.common.DelegateMethodBodyMode
 
 
 class ServerApiDelegateGenerator : AbstractKotlinGenerator<OperationsMap>() {
@@ -11,12 +12,8 @@ class ServerApiDelegateGenerator : AbstractKotlinGenerator<OperationsMap>() {
         val b = TypeSpec.interfaceBuilder(ctx.get("classname").toString() + "Delegate")
             .addAnnotation(generated())
 
-        for (operation in ctx.operations.operation) {
-            b.addFunction(buildFunction(ctx, operation))
-            if (operation.hasFormParams) {
-                b.addType(buildFormParamsRecord(ctx, operation))
-            }
-        }
+        b.addFunctions(ctx.operations.operation.map { buildFunction(ctx, it) })
+        b.addTypes(buildFormParamsRecords(ctx))
         return FileSpec.get(apiPackage, b.build())
     }
 
@@ -40,31 +37,7 @@ class ServerApiDelegateGenerator : AbstractKotlinGenerator<OperationsMap>() {
         if (hasRawBodyHeaders(operation)) {
             b.addParameter("_headers", Classes.httpHeaders.asKt())
         }
-        for (param in operation.allParams) {
-            if (param.isFormParam) {
-                continue  // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch({ h -> h.paramName.equals(param.paramName) })) {
-                continue
-            }
-            b.addParameter(this.buildParameter(ctx, operation, param))
-        }
-        if (operation.hasFormParams) {
-            val className = ClassName(
-                apiPackage, "${ctx.get("classname")}Controller", capitalize(operation.operationId) + "FormParam"
-            )
-            val mapper = ClassName(
-                apiPackage, "${ctx.get("classname")}ServerRequestMappers", capitalize(operation.operationId) + "FormParamRequestMapper"
-            )
-            val parameter = ParameterSpec.builder("form", className)
-                .addAnnotation(
-                    AnnotationSpec.builder(Classes.mapping.asKt())
-                        .addMember("value = %T::class", mapper)
-                        .build()
-                )
-                .build()
-            b.addParameter(parameter)
-        }
+        b.addParameters(buildOperationParameters(ctx, operation))
         b.returns(ClassName(apiPackage, ctx.get("classname").toString() + "Responses", capitalize(operation.operationId) + "ApiResponse"))
         return b.build()
     }

@@ -57,10 +57,8 @@ public class ConfigParserAnnotationProcessor extends AbstractKoraProcessor {
                         processingError.print(this.processingEnv);
                     }
                 }
-            } else if (element.getKind() == ElementKind.RECORD) {
-                configParserGenerator.generateForRecord((DeclaredType) element.asType());
-            } else if (element.getKind() == ElementKind.CLASS) {
-                var result = configParserGenerator.generateForPojo((DeclaredType) element.asType());
+            } else if (element.getKind() == ElementKind.RECORD || element.getKind() == ElementKind.CLASS) {
+                var result = configParserGenerator.generateForClass((DeclaredType) element.asType());
                 if (result.isRight()) {
                     for (var processingError : Objects.requireNonNull(result.right())) {
                         processingError.print(this.processingEnv);

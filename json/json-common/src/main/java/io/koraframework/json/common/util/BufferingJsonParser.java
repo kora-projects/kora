@@ -1,11 +1,11 @@
 package io.koraframework.json.common.util;
 
-import io.koraframework.json.common.JsonModule;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.*;
 import tools.jackson.core.io.ContentReference;
 import tools.jackson.core.io.IOContext;
 import tools.jackson.core.json.JsonParserBase;
+import tools.jackson.core.util.JsonRecyclerPools;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -24,7 +24,7 @@ public class BufferingJsonParser extends JsonParserBase {
                 delegate.streamReadConstraints(),
                 StreamWriteConstraints.defaults(),
                 ErrorReportConfiguration.defaults(),
-                JsonModule.JSON_FACTORY._getBufferRecycler(),
+                JsonRecyclerPools.threadLocalPool().acquireAndLinkPooled(),
                 ContentReference.rawReference(delegate),
                 false,
                 JsonEncoding.UTF8

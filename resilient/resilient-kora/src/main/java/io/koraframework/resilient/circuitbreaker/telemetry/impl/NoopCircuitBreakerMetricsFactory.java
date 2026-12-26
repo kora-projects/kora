@@ -1,6 +1,6 @@
 package io.koraframework.resilient.circuitbreaker.telemetry.impl;
 
-import io.koraframework.resilient.circuitbreaker.CircuitBreaker;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
 
 public final class NoopCircuitBreakerMetricsFactory extends DefaultCircuitBreakerMetricsFactory {
@@ -23,12 +23,12 @@ public final class NoopCircuitBreakerMetricsFactory extends DefaultCircuitBreake
         }
 
         @Override
-        public void recordCallAcquire(CircuitBreaker.State state, CircuitBreakerObservation.CallAcquireStatus callStatus) {}
+        public void recordCallAcquire(CircuitBreakerState state, CircuitBreakerObservation.CallAcquireStatus callStatus) {}
 
         @Override
-        public void recordCallResult(CircuitBreaker.State state, CircuitBreakerObservation.CallResult callResult) {}
+        public void recordCallResult(CircuitBreakerState state, CircuitBreakerObservation.CallResult callResult) {}
 
         @Override
-        public void recordState(CircuitBreaker.State newState) {}
+        public void recordState(CircuitBreakerState newState) {}
     }
 }

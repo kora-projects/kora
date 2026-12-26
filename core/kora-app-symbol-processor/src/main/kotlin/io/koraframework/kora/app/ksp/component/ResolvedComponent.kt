@@ -4,7 +4,6 @@ import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.asClassName
-import io.koraframework.kora.app.ksp.KoraAppProcessor
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 
 
@@ -16,7 +15,7 @@ class ResolvedComponent(
     val dependencies: List<ComponentDependency>
 ) {
     var fieldName = "component${idx}"
-    var holderName = "holder${idx / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS}"
+    var holderName = "holder${idx / COMPONENTS_PER_HOLDER_CLASS}"
     private val parentConditions: MutableSet<ClassName> = HashSet()
 
     val index get() = idx
@@ -24,7 +23,7 @@ class ResolvedComponent(
     fun setIndex(index: Int) {
         this.idx = index
         fieldName = "component${idx}"
-        holderName = "holder${idx / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS}"
+        holderName = "holder${idx / COMPONENTS_PER_HOLDER_CLASS}"
     }
 
     fun getParentConditions(): Set<ClassName> {
@@ -98,6 +97,7 @@ class ResolvedComponent(
 
 
     companion object {
+        const val COMPONENTS_PER_HOLDER_CLASS = 500
         val unconditionally = ResolvedComponent::class.asClassName()
     }
 }

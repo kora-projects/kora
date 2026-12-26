@@ -1,6 +1,6 @@
 package io.koraframework.resilient.circuitbreaker.telemetry.impl;
 
-import io.koraframework.resilient.circuitbreaker.*;
+import io.koraframework.resilient.circuitbreaker.model.CircuitBreakerState;
 import io.koraframework.resilient.circuitbreaker.telemetry.*;
 import io.opentelemetry.api.trace.Span;
 
@@ -11,13 +11,13 @@ public final class NoopCircuitBreakerObservation implements CircuitBreakerObserv
     private NoopCircuitBreakerObservation() {}
 
     @Override
-    public void recordCallAcquire(CircuitBreaker.State state, CallAcquireStatus callStatus) {}
+    public void recordCallAcquire(CircuitBreakerState state, CallAcquireStatus callStatus) {}
 
     @Override
-    public void recordCallResult(CircuitBreaker.State state, CallResult callResult) {}
+    public void recordCallResult(CircuitBreakerState state, CallResult callResult) {}
 
     @Override
-    public void recordStateChange(CircuitBreaker.State previousState, CircuitBreaker.State newState) {}
+    public void recordStateChange(CircuitBreakerState previousState, CircuitBreakerState newState) {}
 
     @Override
     public Span span() {

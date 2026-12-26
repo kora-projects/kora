@@ -1,5 +1,7 @@
 package io.koraframework.logging.symbol.processor.aop
 
+import io.koraframework.json.common.ListJsonWriter
+import io.koraframework.json.common.MapJsonWriter
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockito.ArgumentMatchers
@@ -7,8 +9,6 @@ import org.mockito.Mockito
 import org.slf4j.event.Level
 import io.koraframework.aop.symbol.processor.AopSymbolProcessorProvider
 import io.koraframework.json.common.JsonWriter
-import io.koraframework.json.common.writer.ListJsonWriter
-import io.koraframework.json.common.writer.MapJsonWriter
 import io.koraframework.json.ksp.JsonSymbolProcessorProvider
 import io.koraframework.logging.common.arg.JsonStructuredArgumentMapper
 import io.koraframework.logging.common.arg.MaskedStructuredArgumentMapper

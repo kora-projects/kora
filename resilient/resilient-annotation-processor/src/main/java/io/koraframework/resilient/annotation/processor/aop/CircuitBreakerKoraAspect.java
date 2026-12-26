@@ -1,22 +1,16 @@
 package io.koraframework.resilient.annotation.processor.aop;
 
 import com.palantir.javapoet.*;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 
 import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.TypeMirror;
-import java.util.Optional;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static com.palantir.javapoet.CodeBlock.joining;
 
 public class CircuitBreakerKoraAspect implements KoraAspect {
 
@@ -37,29 +31,10 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@CircuitBreakable", method, CommonClassNames.publisher), method);
-        } else if(MethodUtils.isFuture(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@CircuitBreakable", method, method.getReturnType()), method);
-        }
+        ResilientAopUtils.checkReturnTypeSupported(method, ANNOTATION_TYPE);
 
-        final Optional<? extends AnnotationMirror> mirror = method.getAnnotationMirrors().stream()
-            .filter(a -> a.getAnnotationType().toString().equals(ANNOTATION_TYPE.canonicalName()))
-            .findFirst();
-        final TypeMirror circuitBreakerTypeMirror = mirror.flatMap(a -> a.getElementValues().entrySet().stream()
-                .filter(e -> e.getKey().getSimpleName().contentEquals("value"))
-                .map(e -> (TypeMirror) e.getValue().getValue())
-                .findFirst())
-            .orElseThrow();
-
-        var circuitBreakerElement = (TypeElement) env.getTypeUtils().asElement(circuitBreakerTypeMirror);
-        var baseCircuitBreakerType = env.getElementUtils().getTypeElement(CIRCUIT_BREAKER.canonicalName()).asType();
-        if (!env.getTypeUtils().isAssignable(circuitBreakerTypeMirror, baseCircuitBreakerType)) {
-            throw new ProcessingErrorException(ResilientAopErrors.invalidResilientContractError("@CircuitBreakable", method, CIRCUIT_BREAKER.canonicalName()), method);
-        }
-
-        var circuitType = env.getTypeUtils().getDeclaredType(circuitBreakerElement);
-        final String fieldCircuit = aspectContext.fieldFactory().constructorParam(circuitType, java.util.List.of());
+        var circuitType = ResilientAopUtils.resolveContract(env, method, ANNOTATION_TYPE, CIRCUIT_BREAKER);
+        final String fieldCircuit = aspectContext.fieldFactory().constructorParam(circuitType, List.of());
 
         final CodeBlock body;
         if (MethodUtils.isCompletionStage(method)) {
@@ -72,7 +47,7 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodySync(ExecutableElement method, String superCall, String cbField) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
         final CodeBlock methodCall = MethodUtils.isVoid(method)
             ? superMethod
             : CodeBlock.of("var _result = $L", superMethod.toString());
@@ -97,7 +72,7 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
     }
 
     private CodeBlock buildBodyCompletableStage(ExecutableElement method, String superCall, String cbField) {
-        final CodeBlock superMethod = buildMethodCall(method, superCall);
+        final CodeBlock superMethod = KoraAspect.callSuper(method, superCall);
 
         return CodeBlock.builder().add("""
             try {
@@ -119,9 +94,5 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
                 throw _e;
             }
             """, cbField, superMethod, CompletionException.class, cbField, cbField, PERMITTED_EXCEPTION, CompletableFuture.class, cbField).build();
-    }
-
-    private CodeBlock buildMethodCall(ExecutableElement method, String call) {
-        return method.getParameters().stream().map(p -> CodeBlock.of("$L", p)).collect(joining(", ", call + "(", ")"));
     }
 }

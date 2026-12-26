@@ -227,7 +227,7 @@ public class AsyncCacheAopTests extends AbstractCacheAnnotationProcessorTests im
         return super.commonImports() +
                """
                    import io.koraframework.cache.annotation.CacheInvalidateAll;
-                   import io.koraframework.cache.annotation.CacheMode;
+                   import io.koraframework.cache.CacheMode;
                    """;
     }
 

@@ -32,49 +32,25 @@ public final class KoraTransactionContext implements TransactionContext {
     @Override
     public void commit() {
         this.lastTransactionState = TransactionState.COMMITTING;
-        for (TransactionListener listener : beforeCommit) {
-            try {
-                listener.execute(commandContext);
-            } catch (Exception e) {
-                logger.warn(e.getMessage());
-            }
-        }
+        executeListeners(beforeCommit);
 
         var connection = transactionManager.currentConnection();
         connection.commit();
 
         this.lastTransactionState = TransactionState.COMMITTED;
-        for (TransactionListener listener : afterCommit) {
-            try {
-                listener.execute(commandContext);
-            } catch (Exception e) {
-                logger.warn(e.getMessage());
-            }
-        }
+        executeListeners(afterCommit);
     }
 
     @Override
     public void rollback() {
         this.lastTransactionState = TransactionState.ROLLINGBACK;
-        for (TransactionListener listener : beforeRollback) {
-            try {
-                listener.execute(commandContext);
-            } catch (Exception e) {
-                logger.warn(e.getMessage());
-            }
-        }
+        executeListeners(beforeRollback);
 
         var connection = transactionManager.currentConnection();
         connection.rollback();
 
         this.lastTransactionState = TransactionState.ROLLED_BACK;
-        for (TransactionListener listener : afterRollback) {
-            try {
-                listener.execute(commandContext);
-            } catch (Exception e) {
-                logger.warn(e.getMessage());
-            }
-        }
+        executeListeners(afterRollback);
     }
 
     @Override
@@ -92,5 +68,15 @@ public final class KoraTransactionContext implements TransactionContext {
         return this.lastTransactionState != null
             && this.lastTransactionState != TransactionState.ROLLINGBACK
             && this.lastTransactionState != TransactionState.ROLLED_BACK;
+    }
+
+    private void executeListeners(List<TransactionListener> listeners) {
+        for (TransactionListener listener : listeners) {
+            try {
+                listener.execute(commandContext);
+            } catch (Exception e) {
+                logger.warn("Camunda transaction listener failed in transaction state {}", lastTransactionState, e);
+            }
+        }
     }
 }
