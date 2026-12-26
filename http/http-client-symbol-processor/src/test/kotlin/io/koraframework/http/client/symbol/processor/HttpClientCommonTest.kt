@@ -1,12 +1,12 @@
 package io.koraframework.http.client.symbol.processor
 
 import io.koraframework.http.client.common.request.HttpClientParameterWriter
+import io.koraframework.http.client.common.request.mapper.HttpClientRequestMapper
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import io.koraframework.common.annotation.Component
-import io.koraframework.http.client.common.request.HttpClientRequestMapper
-import io.koraframework.http.client.common.response.HttpClientResponseMapper
 import io.koraframework.logging.common.annotation.Log
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito.reset

@@ -14,6 +14,7 @@ public class HttpClientExtensionTest extends AbstractAnnotationProcessorTest {
         return super.commonImports() + """
             import io.koraframework.common.Either;
             import io.koraframework.http.client.common.response.*;
+            import io.koraframework.http.client.common.response.mapper.*;
             import io.koraframework.http.common.*;
             import io.koraframework.json.common.JsonReader;
             import io.koraframework.json.common.annotation.Json;
@@ -89,7 +90,7 @@ public class HttpClientExtensionTest extends AbstractAnnotationProcessorTest {
     public void testExtensionResponseEntityWhenJsonReaderIsPresent() {
         compile(List.of(new KoraAppProcessor()), """
             @KoraApp
-            public interface App extends io.koraframework.http.client.common.response.HttpClientResponseMapperModule {
+            public interface App extends io.koraframework.http.client.common.response.mapper.HttpClientResponseMapperModule {
                 @Root
                 default String root(HttpClientResponseMapper<HttpResponseEntity<String>> mapper) { return ""; }
 

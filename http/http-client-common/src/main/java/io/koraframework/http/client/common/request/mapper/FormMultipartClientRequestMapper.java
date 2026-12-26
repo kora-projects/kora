@@ -1,6 +1,5 @@
 package io.koraframework.http.client.common.request.mapper;
 
-import io.koraframework.http.client.common.request.HttpClientRequestMapper;
 import io.koraframework.http.client.common.request.form.MultipartWriterUtils;
 import io.koraframework.http.common.body.HttpBodyOutput;
 import io.koraframework.http.common.form.FormMultipart;

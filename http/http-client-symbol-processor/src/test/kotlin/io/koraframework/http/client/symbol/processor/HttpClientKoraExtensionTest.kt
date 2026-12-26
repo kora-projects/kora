@@ -13,7 +13,7 @@ class HttpClientKoraExtensionTest : AbstractSymbolProcessorTest() {
           import io.koraframework.common.Either
           import io.koraframework.http.client.common.HttpClient
           import io.koraframework.http.client.common.telemetry.HttpClientTelemetryFactory
-          import io.koraframework.http.client.common.response.HttpClientResponseMapper
+          import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper
           import io.koraframework.http.common.HttpResponseEntity
           import io.koraframework.json.common.JsonReader
           import io.koraframework.json.common.annotation.Json

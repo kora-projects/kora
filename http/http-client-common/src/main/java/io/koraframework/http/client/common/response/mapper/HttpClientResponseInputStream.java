@@ -1,4 +1,6 @@
-package io.koraframework.http.client.common.response;
+package io.koraframework.http.client.common.response.mapper;
+
+import io.koraframework.http.client.common.response.HttpClientResponse;
 
 import java.io.FilterInputStream;
 import java.io.IOException;

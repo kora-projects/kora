@@ -54,10 +54,10 @@ public final class Classes {
 
     public static final ClassName httpClientRequest = ClassName.get("io.koraframework.http.client.common.request", "HttpClientRequest");
     public static final ClassName multipartWriter = ClassName.get("io.koraframework.http.client.common.request.form", "MultipartWriterUtils");
-    public static final ClassName httpClientRequestMapper = ClassName.get("io.koraframework.http.client.common.request", "HttpClientRequestMapper");
+    public static final ClassName httpClientRequestMapper = ClassName.get("io.koraframework.http.client.common.request.mapper", "HttpClientRequestMapper");
 
     public static final ClassName httpClientResponse = ClassName.get("io.koraframework.http.client.common.response", "HttpClientResponse");
-    public static final ClassName httpClientResponseMapper = ClassName.get("io.koraframework.http.client.common.response", "HttpClientResponseMapper");
+    public static final ClassName httpClientResponseMapper = ClassName.get("io.koraframework.http.client.common.response.mapper", "HttpClientResponseMapper");
     public static final ClassName httpClientResponseException = ClassName.get("io.koraframework.http.client.common.exception", "HttpClientResponseException");
     public static final ClassName simpleHttpClientResponse = ClassName.get("io.koraframework.http.client.common.response", "SimpleHttpClientResponse");
     public static final ClassName stringParameterConverter = ClassName.get("io.koraframework.http.client.common.request", "HttpClientParameterWriter");

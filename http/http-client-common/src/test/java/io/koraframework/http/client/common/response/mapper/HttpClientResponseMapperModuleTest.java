@@ -1,5 +1,6 @@
-package io.koraframework.http.client.common.response;
+package io.koraframework.http.client.common.response.mapper;
 
+import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.header.HttpHeaders;
 import org.junit.jupiter.api.Test;

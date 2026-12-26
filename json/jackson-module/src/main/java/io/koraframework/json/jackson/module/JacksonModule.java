@@ -1,8 +1,8 @@
 package io.koraframework.json.jackson.module;
 
 import io.koraframework.application.graph.TypeRef;
-import io.koraframework.http.client.common.request.HttpClientRequestMapper;
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
+import io.koraframework.http.client.common.request.mapper.HttpClientRequestMapper;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;
 import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.server.common.request.HttpServerRequestMapper;
 import io.koraframework.http.server.common.response.HttpServerResponseMapper;

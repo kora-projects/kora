@@ -1,4 +1,4 @@
-package io.koraframework.http.client.common.request;
+package io.koraframework.http.client.common.request.mapper;
 
 import io.koraframework.common.annotation.Mapping;
 import io.koraframework.http.common.body.HttpBodyOutput;

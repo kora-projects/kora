@@ -1,9 +1,7 @@
-package io.koraframework.http.client.common.response;
+package io.koraframework.http.client.common.response.mapper;
 
 import io.koraframework.common.Either;
 import io.koraframework.common.annotation.DefaultComponent;
-import io.koraframework.http.client.common.response.mapper.HttpClientEitherResponseMapper;
-import io.koraframework.http.client.common.response.mapper.JsonHttpClientResponseMapper;
 import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.common.body.HttpBodyCharset;
 import io.koraframework.http.common.body.HttpBodyInput;

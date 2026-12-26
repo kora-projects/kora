@@ -6,13 +6,13 @@ import io.koraframework.common.annotation.Tag
 import io.koraframework.http.client.common.exception.HttpClientDecoderException
 import io.koraframework.http.client.common.exception.HttpClientEncoderException
 import io.koraframework.http.client.common.exception.HttpClientResponseException
-import io.koraframework.http.client.common.request.HttpClientRequestMapper
+import io.koraframework.http.client.common.request.mapper.HttpClientRequestMapper
 import io.koraframework.http.client.common.response.HttpClientResponse
-import io.koraframework.http.client.common.response.HttpClientResponseMapper
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapperModule
 import io.koraframework.http.common.HttpResponseEntity
 import io.koraframework.http.common.body.HttpBody
 import io.koraframework.http.common.body.HttpBodyInput
-import io.koraframework.http.client.common.response.HttpClientResponseMapperModule
 import io.koraframework.http.common.header.HttpHeaders
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test

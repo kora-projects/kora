@@ -1,7 +1,8 @@
-package io.koraframework.http.client.common.response;
+package io.koraframework.http.client.common.response.mapper;
 
 import io.koraframework.common.annotation.Mapping;
 import io.koraframework.http.client.common.exception.HttpClientDecoderException;
+import io.koraframework.http.client.common.response.HttpClientResponse;
 import org.jspecify.annotations.Nullable;
 
 import java.io.Closeable;

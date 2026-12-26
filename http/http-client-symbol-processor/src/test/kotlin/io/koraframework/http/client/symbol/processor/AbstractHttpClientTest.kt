@@ -42,7 +42,9 @@ abstract class AbstractHttpClientTest : AbstractSymbolProcessorTest() {
         return super.commonImports() + """
             import io.koraframework.http.client.common.annotation.*
             import io.koraframework.http.client.common.request.*
+            import io.koraframework.http.client.common.request.mapper.*
             import io.koraframework.http.client.common.response.*
+            import io.koraframework.http.client.common.response.mapper.*
             import io.koraframework.http.client.common.*
             import io.koraframework.http.common.annotation.*
             import io.koraframework.http.client.common.annotation.HttpClient

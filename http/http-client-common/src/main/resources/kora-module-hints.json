@@ -1,12 +1,12 @@
 [
     {
         "tags": [],
-        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.request\\.HttpClientRequestMapper<.*",
+        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.request\\.mapper\\.HttpClientRequestMapper<.*",
         "tip": "HttpClientRequestMapper<T> was not found. This mapper converts HTTP client method request body type T to an outgoing HTTP request body.\n    If the body should be JSON, annotate the client method body parameter with @Json and make sure JsonWriter<T> exists.\n    If this is not JSON, provide a custom HttpClientRequestMapper<T> component or use @Mapping(...)."
     },
     {
         "tags": [],
-        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.request\\.HttpClientRequestMapper<.*",
+        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.request\\.mapper\\.HttpClientRequestMapper<.*",
         "tip": "If this HTTP client was generated from an OpenAPI specification, ensure that the request body declares Content-Type: application/json when JSON mapping is expected.\n    Example: requestBody -> content -> application/json.\n    If the content section is missing or has another media type, the generator will not apply @Json for the request mapper."
     },
     {
@@ -16,12 +16,12 @@
     },
     {
         "tags": [],
-        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.response\\.HttpClientResponseMapper<.*",
+        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.response\\.mapper\\.HttpClientResponseMapper<.*",
         "tip": "HttpClientResponseMapper<T> was not found. This mapper converts an HTTP client response body to method result type T.\n    If the response should be JSON, annotate the client method return type with @Json and make sure JsonReader<T> exists.\n    If this is not JSON, provide a custom HttpClientResponseMapper<T> component or use @Mapping(...)."
     },
     {
         "tags": [],
-        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.response\\.HttpClientResponseMapper<.*",
+        "typeRegex": "io\\.koraframework\\.http\\.client\\.common\\.response\\.mapper\\.HttpClientResponseMapper<.*",
         "tip": "If this HTTP client was generated from an OpenAPI specification, ensure that the response declares Content-Type: application/json when JSON mapping is expected.\n    Example: responses -> '200' -> content -> application/json.\n    If the content section is missing or has another media type, the generator will not apply @Json for the response mapper."
     }
 ]

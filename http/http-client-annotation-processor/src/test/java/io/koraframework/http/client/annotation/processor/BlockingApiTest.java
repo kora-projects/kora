@@ -7,13 +7,13 @@ import io.koraframework.http.client.common.exception.HttpClientDecoderException;
 import io.koraframework.http.client.common.exception.HttpClientEncoderException;
 import io.koraframework.http.client.common.exception.HttpClientException;
 import io.koraframework.http.client.common.exception.HttpClientResponseException;
-import io.koraframework.http.client.common.request.HttpClientRequestMapper;
+import io.koraframework.http.client.common.request.mapper.HttpClientRequestMapper;
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.http.client.common.response.HttpClientResponseMapper;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;
+import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapperModule;
 import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.body.HttpBodyInput;
-import io.koraframework.http.client.common.response.HttpClientResponseMapperModule;
 import io.koraframework.http.common.header.HttpHeaders;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -185,7 +185,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               String request();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public final class TestMapper implements HttpClientResponseMapper<String> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public final class TestMapper implements HttpClientResponseMapper<String> {
               public String apply(HttpClientResponse rs) {
                   return "test-string-from-mapper";
               }
@@ -213,7 +213,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               String request();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<String> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<String> {
               public String apply(HttpClientResponse rs) {
                   return "test-string-from-mapper";
               }
@@ -247,7 +247,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               }
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public abstract class AbstractTestMapper implements HttpClientResponseMapper<String> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public abstract class AbstractTestMapper implements HttpClientResponseMapper<String> {
             }
             """);
 
@@ -272,7 +272,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               String request();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<String> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<String> {
               public String apply(HttpClientResponse rs) {
                   return "test-string-from-mapper";
               }
@@ -304,7 +304,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               String test();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public final class TestMapper implements HttpClientResponseMapper<String> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public final class TestMapper implements HttpClientResponseMapper<String> {
               public String apply(HttpClientResponse rs) {
                   return "test-string-from-mapper";
               }
@@ -335,7 +335,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               String test();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<String> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<String> {
               public String apply(HttpClientResponse rs) {
                   return "test-string-from-mapper";
               }
@@ -367,13 +367,13 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               TestResponse test();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public class Test200Mapper implements HttpClientResponseMapper<TestResponse.Rs200> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public class Test200Mapper implements HttpClientResponseMapper<TestResponse.Rs200> {
               public TestResponse.Rs200 apply(HttpClientResponse rs) {
                   return new TestResponse.Rs200();
               }
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public class Test500Mapper implements HttpClientResponseMapper<TestResponse.Rs500> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public class Test500Mapper implements HttpClientResponseMapper<TestResponse.Rs500> {
               public TestResponse.Rs500 apply(HttpClientResponse rs) {
                   return new TestResponse.Rs500();
               }
@@ -411,7 +411,7 @@ public class BlockingApiTest extends AbstractHttpClientTest {
               TestResponse test();
             }
             """, """
-            import io.koraframework.http.client.common.response.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<TestResponse> {
+            import io.koraframework.http.client.common.response.mapper.HttpClientResponseMapper;public class TestMapper implements HttpClientResponseMapper<TestResponse> {
               public TestResponse apply(HttpClientResponse rs) {
                   return rs.code() == 200 ? new TestResponse.Rs200() : new TestResponse.Rs500();
               }
