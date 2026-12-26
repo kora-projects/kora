@@ -56,6 +56,115 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
+    fun cycleThroughOpenClassWithoutNoArgConstructorHasNote() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                open class Class1(value: String) {
+                    open fun hello() = "hello"
+                }
+                class Class2(val value: Class1)
+
+                fun string() = ""
+
+                @Root
+                fun class1(value: Class2, string: String) = Class1(string)
+
+                fun class2(value: Class1) = Class2(value)
+            }
+            """.trimIndent()
+        )
+
+        val app = testPackage() + ".ExampleApplication"
+        assertThat(message)
+            .contains("Circular dependency found:")
+            .contains("Kora can break a cycle with a proxy of a class only if the class has a non-private constructor callable without arguments, but $app.Class1 has none.")
+            .contains("add a non-private constructor callable without arguments to it")
+    }
+
+    @Test
+    fun cycleThroughTypeWithoutValidProxyHasNote() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                open class Base<T> {
+                    var value: T? = null
+                }
+                abstract class Class1 : Base<String>() {
+                    protected abstract fun hidden(): String
+                }
+                class Class2(val value: Class1)
+
+                @Root
+                fun class1(value: Class2): Class1 = TODO()
+
+                fun class2(value: Class1) = Class2(value)
+            }
+            """.trimIndent()
+        )
+
+        val app = testPackage() + ".ExampleApplication"
+        assertThat(message)
+            .contains("Circular dependency found:")
+            .contains("Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $app.Class1 it cannot override: $app.Class1#hidden(), value.")
+    }
+
+    @Test
+    fun cycleThroughTypeWithMembersUnsupportedByProxyHasNote() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface Class1 {
+                    val String.extensionProperty: String
+                    fun String.extension(value: Int): String
+                    override fun toString(): String
+                }
+                class Class2(val value: Class1)
+
+                @Root
+                fun class1(value: Class2): Class1 = TODO()
+
+                fun class2(value: Class1) = Class2(value)
+            }
+            """.trimIndent()
+        )
+
+        val app = testPackage() + ".ExampleApplication"
+        assertThat(message)
+            .contains("Circular dependency found:")
+            .contains("the proxy does not support member extensions and abstract functions named equals, hashCode or toString, and $app.Class1 has:")
+            .contains("$app.Class1#extension(Int)")
+            .contains("$app.Class1#toString()")
+            .contains("extensionProperty")
+            .doesNotContain("open and public")
+    }
+
+    @Test
+    fun cycleThroughAllOfClassWithoutNoArgConstructorHasNoteAboutAll() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                open class Class1(value: String)
+                class Class2(value: All<Class1>)
+
+                @Root
+                fun class1(value: Class2) = Class1("")
+
+                fun class2(value: All<Class1>) = Class2(value)
+            }
+            """.trimIndent()
+        )
+
+        assertThat(message)
+            .contains("Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.")
+            .doesNotContain("constructor")
+    }
+
+    @Test
     fun unresolvedNullableDependencyHasNullabilityNote() {
         val message = errorMessage(
             """
