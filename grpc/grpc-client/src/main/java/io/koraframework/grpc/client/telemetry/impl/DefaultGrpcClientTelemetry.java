@@ -69,21 +69,24 @@ public class DefaultGrpcClientTelemetry implements GrpcClientTelemetry {
             return Span.getInvalid();
         }
         var methodName = Objects.requireNonNullElse(method.getBareMethodName(), "unknownMethod");
-        var serverPort = this.context.uri().getPort();
-        if (serverPort == -1) {
-            serverPort = 80;
-        }
         var span = this.context.tracer().spanBuilder(method.getFullMethodName())
             .setAttribute(RpcIncubatingAttributes.RPC_METHOD, methodName)
             .setAttribute(RpcIncubatingAttributes.RPC_SERVICE, this.context.service().getName())
             .setAttribute(RpcIncubatingAttributes.RPC_SYSTEM_NAME, "grpc")
             .setAttribute(ServerAttributes.SERVER_ADDRESS, this.context.uri().getHost())
-            .setAttribute(ServerAttributes.SERVER_PORT, serverPort)
+            .setAttribute(ServerAttributes.SERVER_PORT, getPort(this.context.uri()))
             .setSpanKind(SpanKind.CLIENT);
         for (var entry : this.context.config().tracing().attributes().entrySet()) {
             span.setAttribute(entry.getKey(), entry.getValue());
         }
 
         return span.startSpan();
+    }
+
+    protected static int getPort(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return "https".equals(uri.getScheme()) ? 443 : 80;
     }
 }
