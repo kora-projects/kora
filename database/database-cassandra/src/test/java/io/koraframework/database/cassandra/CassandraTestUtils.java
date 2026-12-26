@@ -1,5 +1,7 @@
 package io.koraframework.database.cassandra;
 
+import com.datastax.oss.driver.api.core.CqlSessionBuilder;
+import io.koraframework.common.Configurer;
 import io.koraframework.database.common.telemetry.$DatabaseTelemetryConfig_ConfigValueMapper;
 import io.koraframework.database.common.telemetry.$DatabaseTelemetryConfig_DatabaseLoggingConfig_ConfigValueMapper;
 import io.koraframework.database.common.telemetry.$DatabaseTelemetryConfig_DatabaseMetricsConfig_ConfigValueMapper;
@@ -22,10 +24,10 @@ final class CassandraTestUtils {
     private CassandraTestUtils() {}
 
     static CassandraSession createCassandraDataSource(CassandraParams params) {
-        return createCassandraDataSource(params, null, null);
+        return createCassandraDataSource(params, null, null, null);
     }
 
-    static CassandraSession createCassandraDataSource(CassandraParams params, CassandraConfig.Advanced.MetricsConfig.@Nullable NodeConfig nodeMetrics, CassandraConfig.Advanced.MetricsConfig.@Nullable SessionConfig sessionMetrics) {
+    static CassandraSession createCassandraDataSource(CassandraParams params, CassandraConfig.Advanced.MetricsConfig.@Nullable NodeConfig nodeMetrics, CassandraConfig.Advanced.MetricsConfig.@Nullable SessionConfig sessionMetrics, @Nullable Configurer<CqlSessionBuilder> sessionBuilderConfigurer) {
         var profiles = new HashMap<String, CassandraConfig.Profile>();
         profiles.put(
             "profile",
@@ -68,7 +70,7 @@ final class CassandraTestUtils {
                 new $DatabaseTelemetryConfig_DatabaseTracingConfig_ConfigValueMapper.DatabaseTracingConfig_Impl(true, Map.of())
             )
         );
-        return new CassandraSession(config, new DefaultDatabaseTelemetryFactory(TracerProvider.noop().get(""), NoopMeterRegistry.INSTANCE, NoopDatabaseLoggerFactory.INSTANCE, NoopDatabaseMetricsFactory.INSTANCE), null, null);
+        return new CassandraSession(config, new DefaultDatabaseTelemetryFactory(TracerProvider.noop().get(""), NoopMeterRegistry.INSTANCE, NoopDatabaseLoggerFactory.INSTANCE, NoopDatabaseMetricsFactory.INSTANCE), null, sessionBuilderConfigurer);
     }
 
     static void withDb(CassandraParams params, Consumer<CassandraSession> consumer) {

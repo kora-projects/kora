@@ -51,7 +51,6 @@ public final class CassandraSessionBuilderUtils {
         var configuredBuilder = sessionBuilderConfigurer != null
             ? sessionBuilderConfigurer.configure(builder)
             : builder;
-        // registered after the user's configurer, so codecs the user registered for the same types win
         return configuredBuilder.addTypeCodecs(ExtraTypeCodecs.LOCAL_TIMESTAMP_UTC, ExtraTypeCodecs.ZONED_TIMESTAMP_UTC).build();
     }
 
@@ -171,6 +170,8 @@ public final class CassandraSessionBuilderUtils {
             if (session.cqlRequests().refreshInterval() != null) builder.withDuration(METRICS_SESSION_CQL_REQUESTS_INTERVAL, session.cqlRequests().refreshInterval());
             if (session.cqlRequests().significantDigits() != null) {
                 builder.withInt(METRICS_SESSION_CQL_REQUESTS_DIGITS, session.cqlRequests().significantDigits());
+            } else {
+                builder.without(METRICS_SESSION_CQL_REQUESTS_DIGITS);
             }
             if (session.cqlRequests().slo() != null && session.cqlRequests().slo().length > 0) {
                 builder.withDurationList(METRICS_SESSION_CQL_REQUESTS_SLO, Arrays.asList(session.cqlRequests().slo()));
@@ -182,6 +183,8 @@ public final class CassandraSessionBuilderUtils {
             if (session.throttlingDelay().refreshInterval() != null) builder.withDuration(METRICS_SESSION_THROTTLING_INTERVAL, session.throttlingDelay().refreshInterval());
             if (session.throttlingDelay().significantDigits() != null) {
                 builder.withInt(METRICS_SESSION_THROTTLING_DIGITS, session.throttlingDelay().significantDigits());
+            } else {
+                builder.without(METRICS_SESSION_THROTTLING_DIGITS);
             }
             if (session.throttlingDelay().slo() != null && session.throttlingDelay().slo().length > 0) {
                 builder.withDurationList(METRICS_SESSION_THROTTLING_SLO, Arrays.asList(session.throttlingDelay().slo()));
