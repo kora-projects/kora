@@ -145,6 +145,30 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
+    fun testAllWithMultipleDefaultsOnly() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface { fun name(): String }
+
+                @Root
+                fun root(all: All<TestInterface>) = all.joinToString("") { it.name() }
+
+                @DefaultComponent
+                fun first() = object : TestInterface { override fun name() = "a" }
+
+                @DefaultComponent
+                fun second(): TestInterface = object : TestInterface { override fun name() = "b" }
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(3)
+        val graph = draw.init()
+        Assertions.assertThat(draw.nodes.map { graph.get(it) }).contains("ab")
+    }
+
+    @Test
     @Disabled
     fun testBugged() {
         val draw = compile(
@@ -188,6 +212,46 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
         );
         Assertions.assertThat(draw.nodes).hasSize(2);
         draw.init();
+    }
+
+    @Test
+    fun testNodeOfWrappedComponent() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface
+                class TestClass : TestInterface
+
+                fun component(): Wrapped<TestClass> = Wrapped { TestClass() }
+
+                @Root
+                fun exactType(node: Node<out Wrapped<out TestClass>>): Any = ""
+
+                @Root
+                fun superType(node: Node<out Wrapped<out TestInterface>>): Any = ""
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(3)
+        draw.init()
+
+        Assertions.assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    class TestClass
+
+                    fun component(): Wrapped<TestClass> = Wrapped { TestClass() }
+
+                    @Root
+                    fun root(node: Node<TestClass>): Any = ""
+                }
+                """.trimIndent()
+            )
+        }.hasMessageContaining("component provided as Wrapped<T>")
+            .hasMessageContaining("Request Node<out Wrapped<out T>> instead")
     }
 
     @Test

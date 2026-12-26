@@ -88,6 +88,36 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
+    fun testSeveralConditionalDefaultComponents() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                fun root(value: Long) = "value=" + value
+
+                @DefaultComponent
+                @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition::class)
+                fun first() = 1L
+
+                @DefaultComponent
+                @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun second() = 2L
+
+                @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition::class)
+                fun matches(): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition()
+
+                @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun failed(): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+            }
+            """.trimIndent()
+        )
+
+        val graph = draw.init()
+        assertThat(graph.get(draw.nodes.last()) as Any).isEqualTo("value=1")
+    }
+
+    @Test
     fun testConditionFailedOnRoot() {
         val draw = compile(
             """

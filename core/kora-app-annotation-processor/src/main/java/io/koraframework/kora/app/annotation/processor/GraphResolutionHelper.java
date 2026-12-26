@@ -70,6 +70,20 @@ public final class GraphResolutionHelper {
             throw new IllegalStateException("Kora internal error: resolved component is not assignable to dependency claim. Component=" + resolvedComponent.declaration().declarationString() + ", claim=" + dependencyClaim);
         }
 
+        if (dependencyClaim.claimType() == NODE_OF && isWrappedAssignable) {
+            throw new ProcessingErrorException("""
+                Node<T> dependency cannot point to a component provided as Wrapped<T>:
+                  dependency: %s
+                  component:  %s
+
+                Fix:
+                  - Request Node<? extends Wrapped<? extends T>> instead: graph operations on the node work with the wrapper.
+                """.formatted(
+                DependencySourceFormatter.type(dependencyClaim.type()),
+                resolvedComponent.declaration().declarationString()
+            ).stripTrailing(), dependencyClaim.source() == null ? resolvedComponent.declaration().source() : dependencyClaim.source());
+        }
+
         var targetDependency = isWrappedAssignable
             ? new ComponentDependency.WrappedTargetDependency(dependencyClaim, resolvedComponent)
             : new ComponentDependency.TargetDependency(dependencyClaim, resolvedComponent);
