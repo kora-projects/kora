@@ -329,39 +329,23 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             }
         }
 
+        if (isDataClassWithDefaults) {
+            // Create local _defaults using parsed required fields (Kotlin fills in default values)
+            val requiredNamedArgs = fields.filter { !it.hasDefault }.joinToCode(",\n") { CodeBlock.of("%N = %N", it.name, it.name) }
+            rootParse.addStatement("val _defaults = %T(%L)", implClassName, requiredNamedArgs)
+        }
         if (isPojo) {
             // todo generics?
             rootParse.addStatement("val _defaults = %T()", typeDecl.toTypeName())
         }
         val defaults = when {
-            isPojo -> CodeBlock.of("%N", "_defaults")
+            isDataClassWithDefaults || isPojo -> CodeBlock.of("%N", "_defaults")
             else -> CodeBlock.of("%T", implClassName.peerClass(typeDecl.simpleName.asString() + "_Defaults"))
         }
 
-        if (isDataClassWithDefaults && fields.dropLastWhile { !it.hasDefault }.dropLast(1).any { it.hasDefault }) {
-            // Only defaulted fields followed by another defaulted field can fall back to the required-only instance
-            val requiredArgs = fields.filter { !it.hasDefault }.joinToCode(", ") { CodeBlock.of("%N = %N", it.name, it.name) }
-            rootParse.addStatement("val _defaults by lazy { %T(%L) }", implClassName, requiredArgs)
-        }
-        for ((i, field) in fields.withIndex()) {
+        for (field in fields) {
             if (field.hasDefault) {
-                if (isDataClassWithDefaults) {
-                    // Kotlin default values may reference previous parameters, so they are computed from already parsed values.
-                    // Such an instance omits all later parameters, so it is built only when every later defaulted field is missing:
-                    // then it equals the final result, and init blocks never see later configured fields at their defaults.
-                    // Otherwise the required-only instance is used, as before.
-                    val later = fields.drop(i + 1).filter { it.hasDefault }
-                    val namedArgs = fields.filterIndexed { j, it -> j < i || !it.hasDefault }.joinToCode(", ") { CodeBlock.of("%N = %N", it.name, it.name) }
-                    val defaultsBlock = if (later.isEmpty()) {
-                        CodeBlock.of("%T(%L)", implClassName, namedArgs)
-                    } else {
-                        val laterMissing = later.joinToCode(" && ") { CodeBlock.of("_config.get(%N) is %T.NullValue", "_${it.name}_path", ConfigClassNames.configValue) }
-                        CodeBlock.of("if (%L) %T(%L) else _defaults", laterMissing, implClassName, namedArgs)
-                    }
-                    rootParse.addStatement("val %N = this.%N({ %L }, _config)", field.name, "parse_${field.name}", defaultsBlock)
-                } else {
-                    rootParse.addStatement("val %N = this.%N(%L, _config)", field.name, "parse_${field.name}", defaults)
-                }
+                rootParse.addStatement("val %N = this.%N(%L, _config)", field.name, "parse_${field.name}", defaults)
             }
         }
         if (typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()) {
@@ -403,13 +387,8 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val parse = FunSpec.builder("parse_" + field.name)
             .addModifiers(KModifier.PRIVATE)
             .returns(field.typeName)
-        val isDataClass = typeDecl.classKind == ClassKind.CLASS && typeDecl.modifiers.contains(Modifier.DATA)
         if (field.hasDefault) {
-            if (isDataClass) {
-                parse.addParameter("defaults", LambdaTypeName.get(returnType = typeDecl.toTypeName()))
-            } else {
-                parse.addParameter("defaults", typeDecl.toTypeName())
-            }
+            parse.addParameter("defaults", typeDecl.toTypeName())
         }
         parse.addParameter("config", ConfigClassNames.objectValue)
         parse.addStatement("val value = config.get(%N)", "_${field.name}_path")
@@ -418,8 +397,6 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             if (field.hasDefault) {
                 if (typeDecl.classKind == ClassKind.INTERFACE && !field.isVal) {
                     addStatement("return defaults.%N()", field.name)
-                } else if (isDataClass) {
-                    addStatement("return defaults().%N", field.name)
                 } else {
                     addStatement("return defaults.%N", field.name)
                 }

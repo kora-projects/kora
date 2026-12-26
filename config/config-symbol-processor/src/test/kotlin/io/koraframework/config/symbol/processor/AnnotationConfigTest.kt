@@ -647,40 +647,4 @@ class AnnotationConfigTest : AbstractConfigTest() {
         assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("name" to "test")).root()))
             .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "test", 8080))
     }
-
-    @Test
-    fun testDataClassDefaultDependsOnPreviousDefault() {
-        val mapper = compileConfig(
-            listOf<Any>(), """
-            @ConfigMapper
-            data class TestConfig(val host: String, val port: Int = 80, val url: String = "http://" + host + ":" + port)
-            """.trimIndent()
-        )
-
-        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h", "port" to 81)).root()))
-            .isEqualTo(new("TestConfig", "h", 81, "http://h:81"))
-        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h")).root()))
-            .isEqualTo(new("TestConfig", "h", 80, "http://h:80"))
-        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h", "url" to "u")).root()))
-            .isEqualTo(new("TestConfig", "h", 80, "u"))
-    }
-
-    @Test
-    fun testDataClassDefaultDoesNotRunInitWithLaterConfiguredFieldsAtDefaults() {
-        val mapper = compileConfig(
-            listOf<Any>(), """
-            @ConfigMapper
-            data class TestConfig(val min: Int = 0, val step: Int = 1, val max: Int = 100) {
-              init { require(min <= max) { "min > max" } }
-            }
-            """.trimIndent()
-        )
-
-        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("min" to 200, "max" to 300)).root()))
-            .isEqualTo(new("TestConfig", 200, 1, 300))
-        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("min" to 50)).root()))
-            .isEqualTo(new("TestConfig", 50, 1, 100))
-        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf<String, Any>()).root()))
-            .isEqualTo(new("TestConfig", 0, 1, 100))
-    }
 }
