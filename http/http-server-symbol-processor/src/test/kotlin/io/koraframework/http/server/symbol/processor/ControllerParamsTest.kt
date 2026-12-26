@@ -549,6 +549,23 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
     }
 
     @Test
+    fun sharedRequestMapperWithinRoute() {
+        val module = compile("""
+            @HttpController
+            class Controller {
+                @HttpRoute(method = GET, path = "/request")
+                fun request(first: String, second: String) {
+                    check(first == "mapped" && second == "mapped")
+                }
+            }
+        """.trimIndent())
+        compileResult.assertSuccess()
+
+        val handler = module.getHandler("get_request", HttpServerRequestMapper<String> { "mapped" })
+        assertThat(handler, "GET", "/request").hasStatus(200)
+    }
+
+    @Test
     fun testMappedRequestWithMappingSuspend() {
         val m = compile(
             """
@@ -714,6 +731,37 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
         assertThat(handler, rq)
             .hasStatus(400)
             .hasBody("test-error");
+    }
+
+    @Test
+    fun testTypealiasParameters() {
+        val module = compile(
+            """
+            typealias Name = String
+            typealias Ids<T> = List<T>
+            typealias MaybeInt = Int?
+            typealias Body = String
+
+            @HttpController
+            class Controller {
+                @HttpRoute(method = POST, path = "/a/{name}")
+                fun a(@Path name: Name, @Query ids: Ids<Long>, @Header("x-n") h: Name, @Query n: MaybeInt, @Cookie c: Name?, @io.koraframework.json.common.annotation.Json body: Body): HttpServerResponse {
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + name + ids + h + n + c + body))
+                }
+            }
+            """.trimIndent()
+        )
+        val handler = module.getHandler("post_a_name", stringRequestMapper())
+
+        val rq = request("POST", "/a/n?ids=1&ids=2", "b", HttpHeaders.of("x-n", "h")).apply { pathParams()["name"] = "n" }
+        assertThat(handler, rq)
+            .hasStatus(200)
+            .hasBody("n[1, 2]hnullnullb")
+
+        val rqFull = request("POST", "/a/n?ids=1&n=3", "b", HttpHeaders.of("x-n", "h", "Cookie", "c=k")).apply { pathParams()["name"] = "n" }
+        assertThat(handler, rqFull)
+            .hasStatus(200)
+            .hasBody("n[1]h3kb")
     }
 
     @Test
