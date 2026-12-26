@@ -131,13 +131,13 @@ object CassandraNativeTypes {
         ),
         CassandraNativeType.of(
             ZonedDateTime::class.asTypeName(),
-            { rsName, i -> CodeBlock.of("%N.get(%L, %T::class.java)", rsName, i) },
-            { stmt, variableName, idx -> CodeBlock.of("%N.setLocalTime(%L, %L, %T::class.java)", stmt, idx, variableName, ZonedDateTime::class) },
+            { rsName, i -> CodeBlock.of("%N.get(%L, %T::class.java)", rsName, i, ZonedDateTime::class) },
+            { stmt, variableName, idx -> CodeBlock.of("%N.set(%L, %L, %T::class.java)", stmt, idx, variableName, ZonedDateTime::class) },
         ),
         CassandraNativeType.of(
             ZonedDateTime::class.asTypeName().copy(true),
-            { rsName, i -> CodeBlock.of("%N.get(%L, %T::class.java)", rsName, i) },
-            { stmt, variableName, idx -> CodeBlock.of("%N.setLocalTime(%L, %L, %T::class.java)", stmt, idx, variableName, ZonedDateTime::class) },
+            { rsName, i -> CodeBlock.of("%N.get(%L, %T::class.java)", rsName, i, ZonedDateTime::class) },
+            { stmt, variableName, idx -> CodeBlock.of("%N.set(%L, %L, %T::class.java)", stmt, idx, variableName, ZonedDateTime::class) },
         ),
     )
 
