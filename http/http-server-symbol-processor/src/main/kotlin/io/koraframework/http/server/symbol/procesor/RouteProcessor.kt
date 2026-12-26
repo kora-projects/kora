@@ -102,6 +102,7 @@ class RouteProcessor {
         }
 
         val bodyParams = mutableListOf<KSValueParameter>()
+        val requestMappers = HashMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>()
         val parameterAnnotations = function.parameters.indices.map { function.findMappingAnnotation(it) }
         function.parameters.forEachIndexed { index, it ->
             val annotation = parameterAnnotations[index]
@@ -138,7 +139,7 @@ class RouteProcessor {
                 else -> {
                     val type = it.type.toTypeName()
                     if (type != httpServerRequest) {
-                        funBuilder.addRequestParameterMapper(it)
+                        funBuilder.addRequestParameterMapper(it, requestMappers)
                         bodyParams.add(it)
                     }
                 }
@@ -417,7 +418,10 @@ class RouteProcessor {
         return if (nullable) type.makeNullable() else type
     }
 
-    private fun FunSpec.Builder.addRequestParameterMapper(parameter: KSValueParameter) {
+    private fun FunSpec.Builder.addRequestParameterMapper(
+        parameter: KSValueParameter,
+        requestMappers: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>
+    ) {
         val paramName = parameter.name!!.asString()
         val paramType = parameter.type.toTypeName()
         val mapperName = "_${paramName}Mapper"
@@ -426,7 +430,13 @@ class RouteProcessor {
         val mapperType = mappingMapper?.toTypeName() ?: httpServerRequestMapper.parameterizedBy(paramType.copy(false))
         val b = ParameterSpec.builder(mapperName, mapperType)
         mapping?.toTagAnnotation()?.let(b::addAnnotation)
-        addParameter(b.build())
+        val mapper = b.build()
+        val existing = requestMappers.putIfAbsent(mapper.type to mapper.annotations, mapper)
+        if (existing == null) {
+            addParameter(mapper)
+        } else {
+            addStatement("val %N = %N", mapper, existing)
+        }
     }
 
     private fun FunSpec.Builder.addStringParameterMapper(knownMappers: Map<TypeName, MemberName>, parameter: KSValueParameter, parameterTypeName: TypeName) {

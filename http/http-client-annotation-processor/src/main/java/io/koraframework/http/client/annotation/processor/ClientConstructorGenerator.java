@@ -25,6 +25,10 @@ import static io.koraframework.http.client.annotation.processor.HttpClientClassN
 
 final class ClientConstructorGenerator {
 
+    // JVM limit is 255 parameter slots, 'this' included
+    private static final int MAX_CONSTRUCTOR_PARAMETERS = 254;
+    private static final int DEPENDENCIES_PER_HOLDER = 250;
+
     private final Elements elements;
     private final Types types;
 
@@ -101,6 +105,7 @@ final class ClientConstructorGenerator {
         classInterceptors = new ArrayList<>(classInterceptors);
         Collections.reverse(classInterceptors);
 
+        var mapperParameters = new HashMap<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec>();
         for (var methodData : methods) {
             var method = methodData.element();
             var methodInterceptors = AnnotationUtils.findAnnotations(methodData.element(), interceptWithClassName, interceptWithContainerClassName)
@@ -123,8 +128,7 @@ final class ClientConstructorGenerator {
                     if (tags != null) {
                         constructorParameter.addAnnotation(tags);
                     }
-                    builder.addParameter(constructorParameter.build());
-                    builder.addStatement("this.$L = $L", paramName, paramName);
+                    addMapperParameter(builder, mapperParameters, constructorParameter.build());
                 }
             }
             var returnType = methodData.type().getReturnType();
@@ -172,8 +176,7 @@ final class ClientConstructorGenerator {
                             responseMapperParameter.addAnnotation(responseMapperTags);
                         }
                         tb.addField(responseMapperType, responseMapperName, Modifier.PRIVATE, Modifier.FINAL);
-                        builder.addParameter(responseMapperParameter.build());
-                        builder.addStatement("this.$L = $L", responseMapperName, responseMapperName);
+                        addMapperParameter(builder, mapperParameters, responseMapperParameter.build());
                     }
                 }
             } else {
@@ -201,8 +204,7 @@ final class ClientConstructorGenerator {
                             responseMapperParameter.addAnnotation(responseMapperTags);
                         }
                         tb.addField(responseMapperType, responseMapperName, Modifier.PRIVATE, Modifier.FINAL);
-                        builder.addParameter(responseMapperParameter.build());
-                        builder.addStatement("this.$L = $L", responseMapperName, responseMapperName);
+                        addMapperParameter(builder, mapperParameters, responseMapperParameter.build());
                     }
                 }
             }
@@ -248,6 +250,52 @@ final class ClientConstructorGenerator {
             builder.addCode("this.$LRequestTimeout = $L.requestTimeout();\n", name, operationConfigName);
         }
 
-        return builder.build();
+        return this.groupDependencies(tb, element, builder.build());
+    }
+
+    private static void addMapperParameter(MethodSpec.Builder constructor,
+                                           Map<Map.Entry<TypeName, List<AnnotationSpec>>, ParameterSpec> parameters,
+                                           ParameterSpec mapper) {
+        var existing = parameters.putIfAbsent(Map.entry(mapper.type(), mapper.annotations()), mapper);
+        if (existing == null) {
+            constructor.addParameter(mapper);
+        }
+        constructor.addStatement("this.$N = $N", mapper, existing == null ? mapper : existing);
+    }
+
+    /**
+     * A JVM method can't take more than 255 parameter slots ('this' included), so a client with hundreds of operations
+     * would generate a constructor javac rejects with "too many parameters". Above the limit, every dependency except
+     * httpClient/config/telemetryFactory is moved into nested holder classes that the http client extension provides.
+     */
+    private MethodSpec groupDependencies(TypeSpec.Builder tb, TypeElement element, MethodSpec constructor) {
+        var parameters = constructor.parameters();
+        if (parameters.size() <= MAX_CONSTRUCTOR_PARAMETERS) {
+            return constructor;
+        }
+        var packageName = this.elements.getPackageOf(element).getQualifiedName().toString();
+        var fixed = parameters.subList(0, 3);
+        var dependencies = parameters.subList(3, parameters.size());
+        var b = MethodSpec.constructorBuilder()
+            .addModifiers(Modifier.PUBLIC)
+            .addParameters(fixed);
+        for (int i = 0; i * DEPENDENCIES_PER_HOLDER < dependencies.size(); i++) {
+            var group = dependencies.subList(i * DEPENDENCIES_PER_HOLDER, Math.min((i + 1) * DEPENDENCIES_PER_HOLDER, dependencies.size()));
+            var holderName = HttpClientUtils.DEPENDENCIES_HOLDER_PREFIX + i;
+            var holderParameter = "dependencies" + i;
+            var holder = TypeSpec.classBuilder(holderName)
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL);
+            var holderConstructor = MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PUBLIC)
+                .addParameters(group);
+            for (var p : group) {
+                holder.addField(p.type(), p.name(), Modifier.FINAL);
+                holderConstructor.addStatement("this.$1N = $1N", p.name());
+                b.addStatement("var $1N = $2N.$1N", p.name(), holderParameter);
+            }
+            tb.addType(holder.addMethod(holderConstructor.build()).build());
+            b.addParameter(ClassName.get(packageName, HttpClientUtils.clientName(element), holderName), holderParameter);
+        }
+        return b.addCode(constructor.code()).build();
     }
 }
