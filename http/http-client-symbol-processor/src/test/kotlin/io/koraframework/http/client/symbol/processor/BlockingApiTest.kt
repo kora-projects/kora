@@ -7,9 +7,12 @@ import io.koraframework.http.client.common.exception.HttpClientDecoderException
 import io.koraframework.http.client.common.exception.HttpClientEncoderException
 import io.koraframework.http.client.common.exception.HttpClientResponseException
 import io.koraframework.http.client.common.request.HttpClientRequestMapper
+import io.koraframework.http.client.common.response.HttpClientResponse
 import io.koraframework.http.client.common.response.HttpClientResponseMapper
 import io.koraframework.http.common.HttpResponseEntity
 import io.koraframework.http.common.body.HttpBody
+import io.koraframework.http.common.body.HttpBodyInput
+import io.koraframework.http.client.common.response.HttpClientResponseMapperModule
 import io.koraframework.http.common.header.HttpHeaders
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test
@@ -17,10 +20,31 @@ import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
 import org.mockito.Mockito.reset
 import org.mockito.kotlin.whenever
+import java.io.ByteArrayInputStream
+import java.io.Closeable
+import java.io.InputStream
 import kotlin.reflect.full.hasAnnotation
 import kotlin.reflect.full.primaryConstructor
 
 class BlockingApiTest : AbstractHttpClientTest() {
+
+    @Test
+    fun sharedResponseMapperAcrossOperations() {
+        val mapper = HttpClientResponseMapper<String> { "mapped" }
+        val client = compile(listOf(mapper), """
+            @HttpClient
+            interface TestClient {
+                @HttpRoute(method = "GET", path = "/first")
+                fun first(): String
+
+                @HttpRoute(method = "GET", path = "/second")
+                fun second(): String
+            }
+        """.trimIndent())
+
+        Assertions.assertThat(client.invoke<String>("first")).isEqualTo("mapped")
+        Assertions.assertThat(client.invoke<String>("second")).isEqualTo("mapped")
+    }
 
     @Test
     fun testSuspendMethodIsRejected() {
@@ -173,9 +197,8 @@ class BlockingApiTest : AbstractHttpClientTest() {
     @Test
     fun testBlockingEitherJsonTagsCompile() {
         val mapper1 = Mockito.mock(HttpClientResponseMapper::class.java)
-        val mapper2 = Mockito.mock(HttpClientResponseMapper::class.java)
         compile(
-            listOf(mapper1, mapper2), """
+            listOf(mapper1), """
             import io.koraframework.common.Either
             import io.koraframework.json.common.annotation.Json
 
@@ -195,9 +218,8 @@ class BlockingApiTest : AbstractHttpClientTest() {
     @Test
     fun testBlockingHttpResponseEntityEitherJsonTagsCompile() {
         val mapper1 = Mockito.mock(HttpClientResponseMapper::class.java)
-        val mapper2 = Mockito.mock(HttpClientResponseMapper::class.java)
         compile(
-            listOf(mapper1, mapper2), """
+            listOf(mapper1), """
             import io.koraframework.common.Either
             import io.koraframework.http.common.HttpResponseEntity
             import io.koraframework.json.common.annotation.Json
@@ -471,7 +493,7 @@ class BlockingApiTest : AbstractHttpClientTest() {
     @Test
     fun testCodeMapperNoType() {
         compile(
-            listOf(newGenerated("TestMapper"), newGenerated("TestMapper")), """
+            listOf(newGenerated("TestMapper")), """
             @HttpClient
             interface TestClient {
               @ResponseCodeMapper(code = 200)
@@ -615,5 +637,173 @@ class BlockingApiTest : AbstractHttpClientTest() {
 
         onRequest("POST", "http://test-url:8080/test2") { rs -> rs.withCode(200) }
         client.invoke<Unit>("request1")
+    }
+
+    @Test
+    fun testHttpBodyInputTransfersResponse() {
+        val mappers = object : HttpClientResponseMapperModule {}
+        val bodyMapper = mappers.httpClientResponseBodyInputMapper()
+        val eitherMapper = mappers.httpClientEitherResponseMapper(bodyMapper) { "error" }
+        for ((type, mapper) in listOf(
+            "Body" to bodyMapper,
+            "Either<Body, String>" to eitherMapper,
+            "HttpResponseEntity<Either<Body, String>>" to mappers.httpClientResponseEntityResponseMapper(eitherMapper)
+        )) {
+            compile(
+                listOf(mapper), """
+                import io.koraframework.common.Either
+                import io.koraframework.http.common.HttpResponseEntity
+                import io.koraframework.http.common.body.HttpBodyInput
+
+                typealias Body = HttpBodyInput
+
+                @HttpClient
+                interface TestClient {
+                  @HttpRoute(method = "GET", path = "/download")
+                  fun download(): $type
+                }
+                """.trimIndent()
+            )
+            val payload = "file-content".toByteArray()
+            val response = Mockito.mock(HttpClientResponse::class.java)
+            whenever(response.code()).thenReturn(200)
+            whenever(response.headers()).thenReturn(HttpHeaders.empty())
+            whenever(response.body()).thenReturn(HttpBody.octetStream(payload))
+            whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+            val result = client.invoke<Any>("download")
+            val value = if (result is HttpResponseEntity<*>) result.body() else result
+            ((if (value is Either.Left<*, *>) value.value() else value) as HttpBodyInput).use { body ->
+                Mockito.verify(response, Mockito.never()).close()
+                Assertions.assertThat(body.contentType()).isEqualTo("application/octet-stream")
+                Assertions.assertThat(body.contentLength()).isEqualTo(payload.size.toLong())
+                Assertions.assertThat(body.asInputStream().readAllBytes()).isEqualTo(payload)
+            }
+            Mockito.verify(response).close()
+        }
+    }
+
+    @Test
+    fun testBlockingInputStreamTransfersResponse() {
+        val mapper = (object : HttpClientResponseMapperModule {}).httpClientResponseInputStreamMapper()
+        compile(
+            listOf(mapper), """
+            import java.io.InputStream
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              fun download(): InputStream
+            }
+            """.trimIndent()
+        )
+
+        val body = HttpBody.octetStream("file-content".toByteArray())
+        val response = Mockito.mock(HttpClientResponse::class.java)
+        whenever(response.code()).thenReturn(200)
+        whenever(response.headers()).thenReturn(HttpHeaders.of())
+        whenever(response.body()).thenReturn(body)
+        whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+        client.invoke<InputStream>("download")!!.use { stream ->
+            Mockito.verify(response, Mockito.never()).close()
+            Assertions.assertThat(stream.readAllBytes()).isEqualTo("file-content".toByteArray())
+        }
+        Mockito.verify(response).close()
+
+        reset(response)
+        whenever(response.code()).thenReturn(500)
+        whenever(response.headers()).thenReturn(HttpHeaders.of())
+        whenever(response.body()).thenReturn(HttpBody.plaintext("error"))
+        Assertions.assertThatThrownBy { client.invoke<InputStream>("download") }.isInstanceOf(HttpClientResponseException::class.java)
+        Mockito.verify(response).close()
+    }
+
+    @Test
+    fun testBlockingEntityInputStreamTransfersResponse() {
+
+        val module = object : HttpClientResponseMapperModule {}
+        val mapper = module.httpClientResponseEntityResponseMapper(module.httpClientResponseInputStreamMapper())
+        compile(
+            listOf(mapper), """
+            import io.koraframework.http.common.HttpResponseEntity
+            import java.io.InputStream
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              fun download(): HttpResponseEntity<InputStream>
+            }
+            """.trimIndent()
+        )
+
+        val response = Mockito.mock(HttpClientResponse::class.java)
+        whenever(response.code()).thenReturn(200)
+        whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+        val headers = HttpHeaders.of("content-type", "application/octet-stream")
+        whenever(response.headers()).thenReturn(headers)
+        whenever(response.body()).thenReturn(HttpBody.octetStream("file-content".toByteArray()))
+        val entity = client.invoke<HttpResponseEntity<InputStream>>("download")!!
+        Assertions.assertThat(entity.code()).isEqualTo(200)
+        Assertions.assertThat(entity.headers()).isSameAs(headers)
+        entity.body()!!.use { stream ->
+            Mockito.verify(response, Mockito.never()).close()
+            Assertions.assertThat(stream.readAllBytes()).isEqualTo("file-content".toByteArray())
+        }
+        Mockito.verify(response).close()
+    }
+
+    @Test
+    fun testBlockingCloseableMapperOwnsResponseOnSuccess() {
+        val mapper = Mockito.mock(HttpClientResponseMapper::class.java)
+        compile(
+            listOf(mapper), """
+            import java.io.Closeable
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/download")
+              fun download(): Closeable
+            }
+            """.trimIndent()
+        )
+
+        val response = Mockito.mock(HttpClientResponse::class.java)
+        whenever(response.code()).thenReturn(200)
+        whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+        whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(object : ByteArrayInputStream("file-content".toByteArray()) {
+            override fun close() {
+                response.close()
+            }
+        })
+        client.invoke<Closeable>("download")!!.use { resource ->
+            Mockito.verify(response, Mockito.never()).close()
+            Assertions.assertThat((resource as InputStream).readAllBytes()).isEqualTo("file-content".toByteArray())
+        }
+        Mockito.verify(response).close()
+
+        reset(mapper, response)
+        whenever(response.code()).thenReturn(200)
+        whenever(mapper.apply(ArgumentMatchers.any())).thenThrow(IllegalStateException("decode failed"))
+        Assertions.assertThatThrownBy { client.invoke<InputStream>("download") }.isInstanceOf(HttpClientDecoderException::class.java)
+        Mockito.verify(response).close()
+    }
+
+    @Test
+    fun testBlockingNotCloseableReturnClosesResponse() {
+        val mapper = HttpClientResponseMapper<String> { "result" }
+        compile(
+            listOf(mapper), """
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): String
+            }
+            """.trimIndent()
+        )
+
+        val response = Mockito.mock(HttpClientResponse::class.java)
+        whenever(response.code()).thenReturn(200)
+        whenever(httpClient.execute(ArgumentMatchers.any())).thenReturn(response)
+        Assertions.assertThat(client.invoke<String>("request")).isEqualTo("result")
+        Mockito.verify(response).close()
     }
 }
