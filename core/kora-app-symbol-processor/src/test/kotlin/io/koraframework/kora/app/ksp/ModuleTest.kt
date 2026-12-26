@@ -1,6 +1,8 @@
 package io.koraframework.kora.app.ksp
 
+import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 
@@ -607,6 +609,144 @@ class ModuleTest : AbstractKoraAppProcessorTest() {
             interface ExampleApplication : io.koraframework.kora.app.ksp.fixture.PlatformTypeJavaModule {
                 @Root
                 fun root(joined: String): Any = joined
+            }
+            """.trimIndent()
+        )
+        assertThat(draw.nodes).hasSize(3)
+        draw.init()
+    }
+
+    @Test
+    fun testModuleExtendsGenericInterfaceFails() {
+        assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    fun value(): String = "value"
+
+                    @Root
+                    fun root(holder: Holder<String>): Any = holder
+                }
+                """.trimIndent(),
+                """
+                class Holder<T>(val value: T)
+                """.trimIndent(),
+                """
+                interface GenericModule<T> {
+                    fun holder(value: T): Holder<T> = Holder(value)
+                }
+                """.trimIndent(),
+                """
+                @Module
+                interface StringModule : GenericModule<String>
+                """.trimIndent()
+            )
+        }
+            .isInstanceOf(CompilationErrorException::class.java)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<")
+            .hasMessageContaining("Declare the type parameter on the factory method")
+    }
+
+    @Test
+    fun testModuleExtendsGenericInterfaceTransitivelyFails() {
+        assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    fun value(): String = "value"
+
+                    @Root
+                    fun root(holder: Holder<String>): Any = holder
+                }
+                """.trimIndent(),
+                """
+                class Holder<T>(val value: T)
+                """.trimIndent(),
+                """
+                interface GenericModule<T> {
+                    fun holder(value: T): Holder<T> = Holder(value)
+                }
+                """.trimIndent(),
+                """
+                interface StringBaseModule : GenericModule<String>
+                """.trimIndent(),
+                """
+                @Module
+                interface StringModule : StringBaseModule
+                """.trimIndent()
+            )
+        }
+            .isInstanceOf(CompilationErrorException::class.java)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<")
+    }
+
+    @Test
+    fun testKoraAppExtendsGenericInterface() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication : GenericModule<String> {
+                fun value(): String = "value"
+
+                @Root
+                fun root(holder: Holder<String>): Any = holder
+            }
+            """.trimIndent(),
+            """
+            class Holder<T>(val value: T)
+            """.trimIndent(),
+            """
+            interface GenericModule<T> {
+                fun holder(value: T): Holder<T> = Holder(value)
+            }
+            """.trimIndent()
+        )
+        assertThat(draw.nodes).hasSize(3)
+        draw.init()
+    }
+
+    @Test
+    fun testSubmoduleLibraryCompilesWithoutGraph() {
+        compile0(listOf(KoraAppProcessorProvider(), KoraSubmoduleProcessorProvider()), """
+            interface GenericBase<T>
+        """.trimIndent(), """
+            @Module
+            interface StringModule : GenericBase<String> {
+                fun value(): String = "value"
+            }
+        """.trimIndent(), """
+            @KoraSubmodule
+            interface Library
+        """.trimIndent()).assertSuccess()
+        assertThat(loadClass("LibrarySubmoduleImpl").declaredMethods)
+            .anyMatch { it.returnType == String::class.java }
+    }
+
+    @Test
+    fun testGenericFactoryMethodOnModule() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                fun value(): String = "value"
+
+                @Root
+                fun root(holder: Holder<String>): Any = holder
+            }
+            """.trimIndent(),
+            """
+            class Holder<T>(val value: T)
+            """.trimIndent(),
+            """
+            @Module
+            interface FactoryModule {
+                fun <T> holder(value: T): Holder<T> = Holder(value)
             }
             """.trimIndent()
         )

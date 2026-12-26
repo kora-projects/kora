@@ -7,6 +7,7 @@ import io.koraframework.kora.app.annotation.processor.declaration.ModuleDeclarat
 import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptors;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -15,7 +16,9 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedOptions;
 import javax.lang.model.element.*;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -150,6 +153,21 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
         }
     }
 
+    private static @Nullable TypeMirror findGenericSuperinterface(List<? extends TypeMirror> interfaces) {
+        for (var superinterface : interfaces) {
+            if (superinterface instanceof DeclaredType declaredType && declaredType.asElement() instanceof TypeElement element) {
+                if (!element.getTypeParameters().isEmpty()) {
+                    return superinterface;
+                }
+                var inherited = findGenericSuperinterface(element.getInterfaces());
+                if (inherited != null) {
+                    return inherited;
+                }
+            }
+        }
+        return null;
+    }
+
     private ResolvedGraph buildGraph(RoundEnvironment roundEnv, ProcessingContext ctx, Element classElement) {
         if (classElement.getKind() != ElementKind.INTERFACE) {
             throw new ProcessingErrorException("""
@@ -159,6 +177,21 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
                   - Change this type to an interface.
                   - Move @KoraApp to an interface that declares root components and modules.
                 """.stripTrailing(), classElement);
+        }
+        for (var module : this.annotatedInterfaceModules) {
+            var genericSuperinterface = findGenericSuperinterface(module.getInterfaces());
+            if (genericSuperinterface != null) {
+                throw new ProcessingErrorException("""
+                    @Module interface cannot extend a generic interface when used as a standalone graph module:
+                      module: %s
+                      generic interface: %s
+
+                    Fix:
+                      - Remove the generic superinterface and declare the factory methods with concrete types.
+                      - Declare the type parameter on the factory method (for example, <T> Holder<T> holder(T value)) if it should work for any matching type.
+                      - Inherit the specialized interface directly from @KoraApp without annotating it with @Module.
+                    """.formatted(module.getQualifiedName(), DependencySourceFormatter.type(genericSuperinterface)).stripTrailing(), module);
+            }
         }
         var type = (TypeElement) classElement;
         var interfaces = KoraAppUtils.collectInterfaces(this.types, type);
