@@ -223,6 +223,51 @@ public class CassandraUdtTest extends AbstractExtensionTest {
     }
 
     @Test
+    public void testUdtRowColumnMapperPrimitiveFieldIsNull() {
+        var graph = compile(
+            ParameterizedTypeName.get(ClassName.get(CassandraRowColumnMapper.class), ClassName.get(testPackage(), "TestRecord")),
+            List.of(),
+            List.of(new CassandraUdtAnnotationProcessor()),
+            """
+                @io.koraframework.database.cassandra.annotation.UDT
+                public record TestRecord(String f1, int f2) {}
+                """
+        );
+
+        var mapper = (CassandraRowColumnMapper<?>) graph.get(graph.draw().getNodes().get(0));
+        var udtValue = nullableUdtType.newValue("value", null);
+        var row = new TestGettableByName(List.of(new TestGettableByName.Value<>(TypeCodecs.udtOf(nullableUdtType), "column", udtValue)));
+
+        assertThatThrownBy(() -> mapper.apply(row, 0))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessage("Field f2 is not nullable, but column f2 is null");
+    }
+
+    @Test
+    public void testUdtRowColumnMapperNonNullNestedFieldIsNull() {
+        var graph = compile(
+            ParameterizedTypeName.get(ClassName.get(CassandraRowColumnMapper.class), ClassName.get(testPackage(), "TestRecord")),
+            List.of(),
+            List.of(new CassandraUdtAnnotationProcessor()),
+            """
+                @io.koraframework.database.cassandra.annotation.UDT
+                public record TestRecord(String f1, int f2, Nested f3) {
+                    @io.koraframework.database.cassandra.annotation.UDT
+                    public record Nested(String f1){}
+                }
+                """
+        );
+
+        var mapper = (CassandraRowColumnMapper<?>) graph.get(graph.draw().getNodes().get(1));
+        var udtValue = udtType.newValue("value", 42, null);
+        var row = new TestGettableByName(List.of(new TestGettableByName.Value<>(TypeCodecs.udtOf(udtType), "column", udtValue)));
+
+        assertThatThrownBy(() -> mapper.apply(row, 0))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessage("Field f3 is not nullable, but column f3 is null");
+    }
+
+    @Test
     public void testUdtParameterColumnMapperNullableBoxedField() {
         var graph = compile(
             ParameterizedTypeName.get(ClassName.get(CassandraParameterColumnMapper.class), ClassName.get(testPackage(), "TestRecord")),
