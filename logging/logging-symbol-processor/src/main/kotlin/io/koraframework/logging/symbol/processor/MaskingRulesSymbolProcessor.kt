@@ -7,6 +7,7 @@ import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
@@ -15,7 +16,6 @@ import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.TypeSpec
-import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
@@ -29,6 +29,7 @@ import io.koraframework.ksp.common.CommonClassNames.isMap
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
+import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.generatedClassName
 
 class MaskingRulesSymbolProcessor(
@@ -73,7 +74,7 @@ private class MaskingRulesGenerator(
         }
 
         val rules = ArrayList<MaskingRuleMeta>()
-        visit(root, emptyList(), HashSet(), HashSet(), rules)
+        visit(root.asStarProjectedType(), emptyList(), HashSet(), HashSet(), rules)
         val strategies = strategies(rules)
 
         val factoryMethod = FunSpec.builder(root.simpleName.asString().replaceFirstChar { it.lowercase() } + "MaskingRules")
@@ -103,12 +104,7 @@ private class MaskingRulesGenerator(
         val code = CodeBlock.builder().add("%T.builder(%T::class.java)", LoggingTypes.maskingRules, root.toClassName())
         for (rule in rules) {
             val strategy = strategies[rule.strategy.qualifiedName!!.asString()]!!
-            if (rule.fieldOnly) {
-                code.add("\n.maskField(%S, %N)", rule.path.last(), strategy.parameterName)
-                continue
-            }
-            val path = rule.path.map { CodeBlock.of("%S", it) }.joinToCode(", ")
-            code.add("\n.maskPath(listOf(%L), %N)", path, strategy.parameterName)
+            code.add("\n.mask(%S, %N)", rule.path.joinToString("."), strategy.parameterName)
         }
         return code.add("\n.build()").build()
     }
@@ -124,25 +120,21 @@ private class MaskingRulesGenerator(
         return strategies
     }
 
-    private fun visit(type: KSClassDeclaration, path: List<String>, branch: MutableSet<String>, recursive: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
-        if (!type.isJsonOrMasked()) {
+    private fun visit(type: KSType, path: List<String>, branch: MutableSet<String>, recursive: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
+        val declaration = type.declaration as? KSClassDeclaration ?: return
+        val isSealed = declaration.modifiers.contains(Modifier.SEALED)
+        if (!isSealed && !declaration.isJsonOrMasked()) {
             return
         }
-        val key = type.qualifiedName!!.asString()
+        val key = type.key()
         if (!branch.add(key)) {
-            // a recursive type repeats at any depth, which no path from the root can express,
-            // so the masked fields reachable from it are matched by name wherever they appear
             if (recursive.add(key)) {
-                val nested = ArrayList<MaskingRuleMeta>()
-                visit(type, emptyList(), HashSet(), recursive, nested)
-                for (rule in nested) {
-                    rules.add(MaskingRuleMeta(listOf(rule.path.last()), rule.strategy, true))
-                }
+                addRulesMatchedByName(type, recursive, rules)
             }
             return
         }
-        val typeMask = type.findAnnotation(LoggingTypes.mask)
-        for (field in parse(type)) {
+        val typeMask = declaration.findAnnotation(LoggingTypes.mask)
+        for (field in parse(type, declaration)) {
             val fieldPath = path + field.jsonName
             val mask = field.mask
             if (mask != null) {
@@ -151,17 +143,34 @@ private class MaskingRulesGenerator(
             }
             visitFieldType(field.type, fieldPath, branch, recursive, rules)
         }
-        if (type.modifiers.contains(Modifier.SEALED)) {
-            // a sealed type is written as one of its subtypes, whose fields sit at the same level
-            for (subtype in type.getSealedSubclasses()) {
-                visit(subtype, path, branch, recursive, rules)
+        if (isSealed) {
+            for (permitted in declaration.getSealedSubclasses()) {
+                visit(withTypeArgumentsOf(type, permitted), path, branch, recursive, rules)
             }
         }
         branch.remove(key)
     }
 
-    private fun visitFieldType(type: KSType, path: List<String>, branch: MutableSet<String>, recursive: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
-        if (type.isCollection()) {
+    private fun addRulesMatchedByName(type: KSType, recursive: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
+        val nested = ArrayList<MaskingRuleMeta>()
+        visit(type, emptyList(), HashSet(), recursive, nested)
+        for (rule in nested) {
+            rules.add(MaskingRuleMeta(listOf(rule.path.last()), rule.strategy, true))
+        }
+    }
+
+    private fun withTypeArgumentsOf(sealedType: KSType, permitted: KSClassDeclaration): KSType {
+        val supertype = permitted.superTypes.map { it.resolveToUnderlying() }.first { it.declaration == sealedType.declaration }
+        val arguments = permitted.typeParameters.zip(permitted.asStarProjectedType().arguments) { parameter, star ->
+            val index = supertype.arguments.indexOfFirst { it.type?.resolve()?.declaration == parameter }
+            sealedType.arguments.getOrNull(index) ?: star
+        }
+        return permitted.asType(arguments)
+    }
+
+    private fun visitFieldType(fieldType: KSType, path: List<String>, branch: MutableSet<String>, recursive: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
+        val type = fieldType.underlying().makeNotNullable()
+        if (type.isCollection() || type.declaration.qualifiedName?.asString() == LoggingTypes.jsonNullable.canonicalName) {
             val argument = type.arguments.firstOrNull()?.type?.resolve() ?: return
             visitFieldType(argument, path, branch, recursive, rules)
             return
@@ -171,10 +180,14 @@ private class MaskingRulesGenerator(
             visitFieldType(argument, path + "*", branch, recursive, rules)
             return
         }
-        val declaration = type.declaration
-        if (declaration is KSClassDeclaration) {
-            visit(declaration, path, branch, recursive, rules)
-        }
+        visit(type, path, branch, recursive, rules)
+    }
+
+    private fun KSType.underlying(): KSType = (this.declaration as? KSTypeAlias)?.type?.resolveToUnderlying() ?: this
+
+    private fun KSType.key(): String {
+        val type = this.underlying()
+        return type.declaration.qualifiedName?.asString() + type.arguments.map { it.type?.resolve()?.key() }
     }
 
     private fun maskStrategy(mask: KSAnnotation, typeMask: KSAnnotation?): KSClassDeclaration {
@@ -184,7 +197,7 @@ private class MaskingRulesGenerator(
         return strategy.declaration as KSClassDeclaration
     }
 
-    private fun parse(type: KSClassDeclaration): List<MaskingField> {
+    private fun parse(containing: KSType, type: KSClassDeclaration): List<MaskingField> {
         val nameConverter = type.getNameConverter()
         val fields = ArrayList<MaskingField>()
         for (property in type.getAllProperties()) {
@@ -197,7 +210,7 @@ private class MaskingRulesGenerator(
                 ?: nameConverter?.convert(property.simpleName.asString())
                 ?: property.simpleName.asString()
             val mask = property.findAnnotation(LoggingTypes.mask) ?: constructorParameter?.findAnnotation(LoggingTypes.mask)
-            fields.add(MaskingField(jsonName, property.type.resolve(), mask))
+            fields.add(MaskingField(jsonName, property.asMemberOf(containing), mask))
         }
         return fields
     }
@@ -213,6 +226,7 @@ private object LoggingTypes {
     val mask = ClassName("io.koraframework.logging.common.annotation", "Mask")
     val json = ClassName("io.koraframework.json.common.annotation", "Json")
     val jsonWriter = ClassName("io.koraframework.json.common.annotation", "JsonWriter")
+    val jsonNullable = ClassName("io.koraframework.json.common", "JsonNullable")
     val jsonField = ClassName("io.koraframework.json.common.annotation", "JsonField")
     val jsonSkip = ClassName("io.koraframework.json.common.annotation", "JsonSkip")
     val maskingRules = ClassName("io.koraframework.logging.common.masking", "MaskingRules")

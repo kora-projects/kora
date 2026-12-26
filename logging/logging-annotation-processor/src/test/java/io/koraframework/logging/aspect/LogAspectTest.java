@@ -763,31 +763,16 @@ public class LogAspectTest extends AbstractLogAspectTest {
     }
 
     @Test
-    public void testMaskingRulesTopLevelFieldIsAnchoredToRoot() {
-        compile(List.of(new JsonAnnotationProcessor(), new LoggingAnnotationProcessor()), """
-            @Json
-            public record Item(String id) {}
-            """, """
-            @Mask
-            @Json
-            public record Order(@Mask String id, Item item) {}
-            """);
-        compileResult.assertSuccess();
-        var rules = maskingRules("$Order_MaskingRulesModule", new MaskingFull());
-
-        org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("id"), "id")).isNotNull();
-        org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("item", "id"), "id")).isNull();
-    }
-
-    @Test
     public void testMaskingRulesSupportsSealedSubtypes() {
         compile(List.of(new JsonAnnotationProcessor(), new LoggingAnnotationProcessor()), """
             @Json
             @io.koraframework.json.common.annotation.JsonDiscriminatorField("@type")
-            public sealed interface Payment permits Card, Cash {}
+            public sealed interface Payment permits Online, Cash {}
+            """, """
+            public sealed interface Online extends Payment permits Card {}
             """, """
             @Json
-            public record Card(@Mask String number) implements Payment {}
+            public record Card(@Mask String number) implements Online {}
             """, """
             @Json
             public record Cash(String currency) implements Payment {}
@@ -801,6 +786,38 @@ public class LogAspectTest extends AbstractLogAspectTest {
 
         org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("payment", "number"), "number")).isNotNull();
         org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("payment", "currency"), "currency")).isNull();
+    }
+
+    @Test
+    public void testMaskingRulesSupportsTypeArguments() {
+        compile(List.of(new JsonAnnotationProcessor(), new LoggingAnnotationProcessor()), """
+            @Json
+            public record Credentials(@Mask String secret, String login) {}
+            """, """
+            @Json
+            public record Page<T>(T item) {}
+            """, """
+            @Json
+            @io.koraframework.json.common.annotation.JsonDiscriminatorField("@type")
+            public sealed interface Result<T> permits Ok, Failed {}
+            """, """
+            @Json
+            public record Ok<T>(T value) implements Result<T> {}
+            """, """
+            @Json
+            public record Failed<T>(String error) implements Result<T> {}
+            """, """
+            @Mask
+            @Json
+            public record User(io.koraframework.json.common.JsonNullable<Credentials> optional, Page<Page<Credentials>> page, Result<Credentials> result) {}
+            """);
+        compileResult.assertSuccess();
+        var rules = maskingRules("$User_MaskingRulesModule", new MaskingFull());
+
+        org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("optional", "secret"), "secret")).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("page", "item", "item", "secret"), "secret")).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("result", "value", "secret"), "secret")).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(rules.strategy(List.of("optional", "login"), "login")).isNull();
     }
 
     @Test

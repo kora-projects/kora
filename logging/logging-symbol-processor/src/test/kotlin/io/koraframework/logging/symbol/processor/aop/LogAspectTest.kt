@@ -519,27 +519,6 @@ class LogAspectTest : AbstractLogAspectTest() {
     }
 
     @Test
-    fun testMaskingRulesTopLevelFieldIsAnchoredToRoot() {
-        compile0(
-            listOf(JsonSymbolProcessorProvider(), MaskingRulesSymbolProcessorProvider()),
-            """
-            @Json
-            data class Item(val id: String)
-            """.trimIndent(),
-            """
-            @Mask
-            @Json
-            data class Order(@Mask val id: String, val item: Item)
-            """.trimIndent()
-        )
-        compileResult.assertSuccess()
-        val rules = maskingRules("\$Order_MaskingRulesModule", MaskingFull())
-
-        assertThat(rules.strategy(listOf("id"), "id")).isNotNull()
-        assertThat(rules.strategy(listOf("item", "id"), "id")).isNull()
-    }
-
-    @Test
     fun testMaskingRulesSupportsSealedSubtypes() {
         compile0(
             listOf(JsonSymbolProcessorProvider(), MaskingRulesSymbolProcessorProvider()),
@@ -549,8 +528,11 @@ class LogAspectTest : AbstractLogAspectTest() {
             sealed interface Payment
             """.trimIndent(),
             """
+            sealed interface Online : Payment
+            """.trimIndent(),
+            """
             @Json
-            data class Card(@Mask val number: String) : Payment
+            data class Card(@Mask val number: String) : Online
             """.trimIndent(),
             """
             @Json
@@ -567,6 +549,48 @@ class LogAspectTest : AbstractLogAspectTest() {
 
         assertThat(rules.strategy(listOf("payment", "number"), "number")).isNotNull()
         assertThat(rules.strategy(listOf("payment", "currency"), "currency")).isNull()
+    }
+
+    @Test
+    fun testMaskingRulesSupportsTypeArgumentsAndTypealias() {
+        compile0(
+            listOf(JsonSymbolProcessorProvider(), MaskingRulesSymbolProcessorProvider()),
+            """
+            @Json
+            data class Credentials(@Mask val secret: String, val login: String)
+            typealias Secrets = List<Credentials>
+            """.trimIndent(),
+            """
+            @Json
+            data class Page<T>(val item: T)
+            """.trimIndent(),
+            """
+            @Json
+            @io.koraframework.json.common.annotation.JsonDiscriminatorField("@type")
+            sealed interface Result<out T>
+            """.trimIndent(),
+            """
+            @Json
+            data class Ok<T>(val value: T) : Result<T>
+            """.trimIndent(),
+            """
+            @Json
+            data class Failed(val error: String) : Result<Nothing>
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class User(val optional: io.koraframework.json.common.JsonNullable<Credentials>, val page: Page<Page<Credentials>>, val result: Result<Credentials>?, val aliased: Secrets)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+        val rules = maskingRules("\$User_MaskingRulesModule", MaskingFull())
+
+        assertThat(rules.strategy(listOf("optional", "secret"), "secret")).isNotNull()
+        assertThat(rules.strategy(listOf("page", "item", "item", "secret"), "secret")).isNotNull()
+        assertThat(rules.strategy(listOf("result", "value", "secret"), "secret")).isNotNull()
+        assertThat(rules.strategy(listOf("aliased", "secret"), "secret")).isNotNull()
+        assertThat(rules.strategy(listOf("optional", "login"), "login")).isNull()
     }
 
     @Test

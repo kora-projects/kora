@@ -31,7 +31,7 @@ public final class MaskingRulesProcessor {
         }
 
         var rules = new ArrayList<MaskingRuleMeta>();
-        this.visit(root, new ArrayList<>(), new HashSet<>(), new HashSet<>(), rules);
+        this.visit((DeclaredType) root.asType(), new ArrayList<>(), new HashSet<>(), new HashSet<>(), rules);
         var strategies = this.strategies(rules);
 
         var rootType = TypeName.get(root.asType());
@@ -63,12 +63,7 @@ public final class MaskingRulesProcessor {
             .add("$T.builder($T.class)", LogAspectClassNames.maskingRules, TypeName.get(root.asType()));
         for (var rule : rules) {
             var strategy = strategies.get(rule.strategy().toString());
-            if (rule.fieldOnly()) {
-                code.add("\n.maskField($S, $N)", rule.path().getLast(), strategy.fieldName());
-                continue;
-            }
-            var path = rule.path().stream().map(segment -> CodeBlock.of("$S", segment)).collect(CodeBlock.joining(", "));
-            code.add("\n.maskPath($T.of($L), $N)", List.class, path, strategy.fieldName());
+            code.add("\n.mask($S, $N)", String.join(".", rule.path()), strategy.fieldName());
         }
         return code.add("\n.build()").build();
     }
@@ -81,25 +76,21 @@ public final class MaskingRulesProcessor {
         return strategies;
     }
 
-    private void visit(TypeElement type, List<String> path, Set<String> branch, Set<String> recursive, List<MaskingRuleMeta> rules) {
-        if (!this.isJsonOrMasked(type)) {
+    private void visit(DeclaredType type, List<String> path, Set<String> branch, Set<String> recursive, List<MaskingRuleMeta> rules) {
+        var element = (TypeElement) type.asElement();
+        var isSealed = element.getModifiers().contains(Modifier.SEALED);
+        if (!isSealed && !this.isJsonOrMasked(element)) {
             return;
         }
-        var key = type.getQualifiedName().toString();
+        var key = TypeName.get(type).toString();
         if (!branch.add(key)) {
-            // a recursive type repeats at any depth, which no path from the root can express,
-            // so the masked fields reachable from it are matched by name wherever they appear
             if (recursive.add(key)) {
-                var nested = new ArrayList<MaskingRuleMeta>();
-                this.visit(type, List.of(), new HashSet<>(), recursive, nested);
-                for (var rule : nested) {
-                    rules.add(new MaskingRuleMeta(List.of(rule.path().getLast()), rule.strategy(), true));
-                }
+                this.addRulesMatchedByName(type, recursive, rules);
             }
             return;
         }
 
-        var typeMask = findMask(type);
+        var typeMask = findMask(element);
         for (var field : this.parse(type)) {
             var fieldPath = new ArrayList<>(path);
             fieldPath.add(field.jsonName());
@@ -109,15 +100,36 @@ public final class MaskingRulesProcessor {
             }
             this.visitFieldType(field.type(), fieldPath, branch, recursive, rules);
         }
-        if (type.getModifiers().contains(Modifier.SEALED)) {
-            // a sealed type is written as one of its subtypes, whose fields sit at the same level
-            for (var permitted : type.getPermittedSubclasses()) {
-                if (this.types.asElement(permitted) instanceof TypeElement subtype) {
-                    this.visit(subtype, path, branch, recursive, rules);
-                }
+        if (isSealed) {
+            for (var permitted : element.getPermittedSubclasses()) {
+                var subtype = this.withTypeArgumentsOf(type, (TypeElement) this.types.asElement(permitted));
+                this.visit(subtype, path, branch, recursive, rules);
             }
         }
         branch.remove(key);
+    }
+
+    private void addRulesMatchedByName(DeclaredType type, Set<String> recursive, List<MaskingRuleMeta> rules) {
+        var nested = new ArrayList<MaskingRuleMeta>();
+        this.visit(type, List.of(), new HashSet<>(), recursive, nested);
+        for (var rule : nested) {
+            rules.add(new MaskingRuleMeta(List.of(rule.path().getLast()), rule.strategy(), true));
+        }
+    }
+
+    private DeclaredType withTypeArgumentsOf(DeclaredType sealedType, TypeElement permitted) {
+        var sealedArguments = sealedType.getTypeArguments();
+        var arguments = new ArrayList<TypeMirror>(((DeclaredType) permitted.asType()).getTypeArguments());
+        for (var supertype : this.types.directSupertypes(permitted.asType())) {
+            if (supertype instanceof DeclaredType declaredType && declaredType.asElement().equals(sealedType.asElement())) {
+                for (int i = 0; i < sealedArguments.size(); i++) {
+                    var parameter = declaredType.getTypeArguments().get(i);
+                    var argument = sealedArguments.get(i);
+                    arguments.replaceAll(a -> this.types.isSameType(a, parameter) ? argument : a);
+                }
+            }
+        }
+        return this.types.getDeclaredType(permitted, arguments.toArray(TypeMirror[]::new));
     }
 
     private void visitFieldType(TypeMirror type, List<String> path, Set<String> branch, Set<String> recursive, List<MaskingRuleMeta> rules) {
@@ -128,7 +140,7 @@ public final class MaskingRulesProcessor {
         if (type.getKind() != TypeKind.DECLARED || !(type instanceof DeclaredType declaredType)) {
             return;
         }
-        if (CommonUtils.isCollection(type)) {
+        if (CommonUtils.isCollection(type) || isJsonNullable(declaredType)) {
             if (!declaredType.getTypeArguments().isEmpty()) {
                 this.visitFieldType(declaredType.getTypeArguments().get(0), path, branch, recursive, rules);
             }
@@ -143,10 +155,11 @@ public final class MaskingRulesProcessor {
             return;
         }
 
-        var element = this.types.asElement(type);
-        if (element instanceof TypeElement typeElement) {
-            this.visit(typeElement, path, branch, recursive, rules);
-        }
+        this.visit(declaredType, path, branch, recursive, rules);
+    }
+
+    private static boolean isJsonNullable(DeclaredType type) {
+        return ((TypeElement) type.asElement()).getQualifiedName().contentEquals(LogAspectClassNames.jsonNullable.canonicalName());
     }
 
     private TypeMirror maskStrategy(AnnotationMirror mask, AnnotationMirror typeMask) {
@@ -160,7 +173,8 @@ public final class MaskingRulesProcessor {
         return this.elements.getTypeElement(LogAspectClassNames.maskingFull.canonicalName()).asType();
     }
 
-    private List<MaskingField> parse(TypeElement type) {
+    private List<MaskingField> parse(DeclaredType declaredType) {
+        var type = (TypeElement) declaredType.asElement();
         var fields = new ArrayList<MaskingField>();
         var nameConverter = CommonUtils.getNameConverter(type);
         if (type.getKind() == ElementKind.RECORD) {
@@ -174,7 +188,7 @@ public final class MaskingRulesProcessor {
                 var accessor = this.findRecordAccessor(type, component);
                 var jsonName = this.jsonName(component, nameConverter);
                 var mask = findMask(component, accessor);
-                fields.add(new MaskingField(jsonName, component.asType(), mask));
+                fields.add(new MaskingField(jsonName, this.types.asMemberOf(declaredType, component), mask));
             }
         } else {
             for (var enclosed : type.getEnclosedElements()) {
@@ -190,7 +204,7 @@ public final class MaskingRulesProcessor {
                 var jsonName = this.jsonName(field, nameConverter);
                 var accessor = this.findAccessor(type, field);
                 var mask = accessor == null ? findMask(field) : findMask(field, accessor);
-                fields.add(new MaskingField(jsonName, field.asType(), mask));
+                fields.add(new MaskingField(jsonName, this.types.asMemberOf(declaredType, field), mask));
             }
         }
         return fields;

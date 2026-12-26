@@ -12,6 +12,7 @@ public class LogAspectClassNames {
     public static final ClassName json = ClassName.get("io.koraframework.json.common.annotation", "Json");
     public static final ClassName jsonWriter = ClassName.get("io.koraframework.json.common.annotation", "JsonWriter");
     public static final ClassName jsonWriterInterface = ClassName.get("io.koraframework.json.common", "JsonWriter");
+    public static final ClassName jsonNullable = ClassName.get("io.koraframework.json.common", "JsonNullable");
     public static final ClassName jsonField = ClassName.get("io.koraframework.json.common.annotation", "JsonField");
     public static final ClassName jsonSkip = ClassName.get("io.koraframework.json.common.annotation", "JsonSkip");
     public static final ClassName structuredArgument = ClassName.get("io.koraframework.logging.common.arg", "StructuredArgument");

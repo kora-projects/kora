@@ -204,35 +204,6 @@ public class MaskingPathRules {
             return (B) this;
         }
 
-        /**
-         * Adds a masking rule for a path from the root of the payload, even when it has a single segment.
-         * <p>
-         * Unlike {@link #mask(String, MaskingStrategy)}, {@code List.of("password")} masks only {@code password} at the
-         * root, and segments are taken as is, so a field name may contain a dot.
-         *
-         * @param path     segments from the root, {@code *} matching exactly one segment
-         * @param strategy strategy used to replace matched values
-         */
-        @SuppressWarnings("unchecked")
-        public B maskPath(List<String> path, MaskingStrategy strategy) {
-            this.paths.add(new Rule(List.copyOf(path), strategy));
-            return (B) this;
-        }
-
-        /**
-         * Adds a masking rule for a field name, matched wherever the field appears.
-         * <p>
-         * Unlike {@link #mask(String, MaskingStrategy)}, the name is taken as is, so it may contain a dot.
-         *
-         * @param fieldName name of the field
-         * @param strategy  strategy used to replace matched values
-         */
-        @SuppressWarnings("unchecked")
-        public B maskField(String fieldName, MaskingStrategy strategy) {
-            this.fields.add(new Rule(List.of(fieldName), strategy));
-            return (B) this;
-        }
-
         public MaskingPathRules build() {
             return new MaskingPathRules(this.fields, this.paths);
         }
