@@ -24,7 +24,9 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
+import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.Predicate;
@@ -477,8 +479,17 @@ public class GraphBuilder {
         } else {
             type.superclass(typeName);
         }
+        var finalMethods = new ArrayList<String>();
         for (var methodElement : proxiedMethods(ctx, typeElement)) {
+            if (methodElement.getModifiers().contains(Modifier.FINAL)) {
+                finalMethods.add(methodElement.getSimpleName() + "()");
+                continue;
+            }
             var method = MethodSpec.overriding(methodElement, (DeclaredType) typeMirror, ctx.types);
+            if (isLifecycleMethod(ctx, typeMirror, methodElement)) {
+                type.addMethod(method.build());
+                continue;
+            }
             if (methodElement.getReturnType().getKind() != TypeKind.VOID) {
                 method.addCode("return ");
             }
@@ -493,6 +504,19 @@ public class GraphBuilder {
             method.addCode(");\n");
             type.addMethod(method.build());
         }
+        if (!finalMethods.isEmpty()) {
+            ctx.messager.printMessage(Diagnostic.Kind.WARNING, """
+                Proxy that breaks a dependency cycle does not delegate final methods:
+                  type:    %s
+                  methods: %s
+
+                The proxy cannot override a final method, so its call runs on the proxy and not on the component.
+
+                Fix:
+                  - Make these methods non-final.
+                  - Depend on an interface implemented by this class instead of the class itself.
+                """.formatted(DependencySourceFormatter.type(typeMirror), String.join(", ", new LinkedHashSet<>(finalMethods))).stripTrailing(), typeElement);
+        }
         var javaFile = JavaFile.builder(packageElement.getQualifiedName().toString(), type.build());
         try {
             javaFile.build().writeTo(ctx.filer);
@@ -503,8 +527,9 @@ public class GraphBuilder {
     }
 
     /**
-     * Instance methods a promised proxy has to delegate: declared and inherited ones, except the methods of {@link Object}.
-     * A method inherited from several supertypes is returned once.
+     * Instance methods that can be called on a promised proxy: declared and inherited ones, except the methods of {@link Object}
+     * and {@code graphRefreshed()}, which the proxy implements itself.
+     * A method inherited from several supertypes is returned once, the final one if there is any.
      * A non-public method declared in another package is skipped: the proxy cannot call it on the delegate.
      */
     private static List<ExecutableElement> proxiedMethods(ProcessingContext ctx, TypeElement typeElement) {
@@ -521,13 +546,26 @@ public class GraphBuilder {
             if (!method.getModifiers().contains(Modifier.PUBLIC) && !ctx.elements.getPackageOf(method).equals(packageElement)) {
                 continue;
             }
+            if (method.getSimpleName().contentEquals("graphRefreshed") && method.getParameters().isEmpty()) {
+                continue;
+            }
             var methodType = (ExecutableType) ctx.types.asMemberOf(declaredType, method);
             var signature = method.getSimpleName() + methodType.getParameterTypes().stream()
                 .map(t -> ctx.types.erasure(t).toString())
                 .collect(Collectors.joining(",", "(", ")"));
-            result.putIfAbsent(signature, method);
+            result.merge(signature, method, (first, second) -> second.getModifiers().contains(Modifier.FINAL) ? second : first);
         }
         return List.copyOf(result.values());
+    }
+
+    /**
+     * The graph calls {@code init()} and {@code release()} on every component that is a {@code Lifecycle}. A promised proxy leaves them empty:
+     * the graph calls them on the real component as well, and it does not exist yet when the proxy is initialized.
+     */
+    private static boolean isLifecycleMethod(ProcessingContext ctx, TypeMirror type, ExecutableElement method) {
+        return method.getParameters().isEmpty()
+            && (method.getSimpleName().contentEquals("init") || method.getSimpleName().contentEquals("release"))
+            && ctx.types.isAssignable(type, ctx.elements.getTypeElement(CommonClassNames.lifecycle.canonicalName()).asType());
     }
 
     private CircularDependencyException cycleException(ResolutionFrame.Component cycleStart, ResolutionFrame.Component requester, DependencyClaim claim, String note, @Nullable String fix) {
@@ -572,22 +610,13 @@ public class GraphBuilder {
                     "Depend on an interface implemented by %s instead of the class itself, or make the class non-final, so Kora can break the cycle with a proxy.".formatted(DependencySourceFormatter.type(dependencyClaimType)));
             }
             if (dependencyClaimTypeElement.getKind() == ElementKind.CLASS) {
-                // the generated proxy extends the class, so it calls its no-argument constructor and overrides its methods
-                var typeElement = (TypeElement) dependencyClaimTypeElement;
                 var type = DependencySourceFormatter.type(dependencyClaimType);
-                var hasNoArgConstructor = ElementFilter.constructorsIn(typeElement.getEnclosedElements()).stream()
-                    .anyMatch(c -> c.getParameters().isEmpty() && !c.getModifiers().contains(Modifier.PRIVATE));
+                var hasNoArgConstructor = ElementFilter.constructorsIn(dependencyClaimTypeElement.getEnclosedElements()).stream()
+                    .filter(c -> !c.getModifiers().contains(Modifier.PRIVATE))
+                    .anyMatch(c -> c.getParameters().isEmpty() || c.isVarArgs() && c.getParameters().size() == 1);
                 if (!hasNoArgConstructor) {
                     throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the class has a non-private no-argument constructor, but %s has none.".formatted(type),
                         "Depend on an interface implemented by %s instead of the class itself, or add a non-private no-argument constructor to it, so Kora can break the cycle with a proxy.".formatted(type));
-                }
-                var finalMethods = proxiedMethods(ctx, typeElement).stream()
-                    .filter(m -> m.getModifiers().contains(Modifier.FINAL))
-                    .map(m -> m.getSimpleName() + "()")
-                    .toList();
-                if (!finalMethods.isEmpty()) {
-                    throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the proxy can override its methods, but %s has final methods: %s.".formatted(type, String.join(", ", finalMethods)),
-                        "Depend on an interface implemented by %s instead of the class itself, or make these methods non-final, so Kora can break the cycle with a proxy.".formatted(type));
                 }
             }
             // a promised proxy can only stand in for a single component, so a cycle going through

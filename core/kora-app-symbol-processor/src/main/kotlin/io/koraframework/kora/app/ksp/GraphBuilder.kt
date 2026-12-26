@@ -1,14 +1,17 @@
 package io.koraframework.kora.app.ksp
 
 import com.google.devtools.ksp.getClassDeclarationByName
+import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.isOpen
 import com.google.devtools.ksp.isPrivate
+import com.google.devtools.ksp.isProtected
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.FunctionKind
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import com.google.devtools.ksp.symbol.Modifier
+import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.Origin
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
@@ -491,12 +494,20 @@ class GraphBuilder {
             type.superclass(typeName)
         }
 
+        val finalFunctions = linkedSetOf<String>()
         for (fn in claimTypeDeclaration.getAllFunctions()) {
-            if (!fn.isOpen() || fn.modifiers.contains(Modifier.PRIVATE)) {
+            if (fn.functionKind != FunctionKind.MEMBER || fn.isConstructor() || fn.isPrivate() || fn.isProtected()) {
                 continue
             }
             if (fn.simpleName.asString() in setOf("equals", "hashCode", "toString")) {
                 continue // todo figure out a better way to handle this
+            }
+            if (fn.simpleName.asString() == "graphRefreshed" && fn.parameters.isEmpty()) {
+                continue
+            }
+            if (!fn.isOpen()) {
+                finalFunctions.add(fn.simpleName.asString() + "()")
+                continue
             }
             val funTpr = fn.typeParameters.toTypeParameterResolver(typeTpr)
             val method = FunSpec.builder(fn.simpleName.getShortName())
@@ -505,6 +516,10 @@ class GraphBuilder {
                 .returns(fn.returnType!!.resolve().toTypeName(funTpr))
             if (fn.isSuspend()) {
                 method.addModifiers(KModifier.SUSPEND)
+            }
+            if (isLifecycleFunction(claimTypeDeclaration, fn)) {
+                type.addFunction(method.build())
+                continue
             }
             method.addCode("return this.getDelegate().%L(", fn.simpleName.getShortName())
             for ((i, param) in fn.parameters.withIndex()) {
@@ -522,10 +537,23 @@ class GraphBuilder {
             method.addCode(")\n")
             type.addFunction(method.build())
         }
-        for (allProperty in claimTypeDeclaration.getAllProperties()) {
-            if (allProperty.isPrivate()) {
-                continue
-            }
+        if (finalFunctions.isNotEmpty()) {
+            ctx.kspLogger.warn(
+                """
+                Proxy that breaks a dependency cycle does not delegate final functions:
+                  type:      ${DependencySourceFormatter.type(claimTypeDeclaration.asType(listOf()))}
+                  functions: ${finalFunctions.joinToString(", ")}
+
+                The proxy cannot override a final function, so its call runs on the proxy and not on the component.
+
+                Fix:
+                  - Make these functions open.
+                  - Depend on an interface implemented by this class instead of the class itself.
+                """.trimIndent(),
+                claimTypeDeclaration
+            )
+        }
+        for (allProperty in proxiedProperties(claimTypeDeclaration)) {
             val propertyType = allProperty.type.resolve().toTypeName()
             val prop = PropertySpec.builder(allProperty.simpleName.asString(), propertyType, KModifier.OVERRIDE)
                 .getter(
@@ -555,6 +583,20 @@ class GraphBuilder {
             ClassName(packageName, resultClassName)
         )
     }
+
+    /**
+     * The graph calls `init()` and `release()` on every component that is a `Lifecycle`. A promised proxy leaves them empty:
+     * the graph calls them on the real component as well, and it does not exist yet when the proxy is initialized.
+     */
+    private fun isLifecycleFunction(declaration: KSClassDeclaration, function: KSFunctionDeclaration) = function.parameters.isEmpty()
+        && function.simpleName.asString() in setOf("init", "release")
+        && declaration.getAllSuperTypes().any { it.declaration.qualifiedName?.asString() == CommonClassNames.lifecycle.canonicalName }
+
+    /**
+     * Properties that can be read on a promised proxy. Java fields are not among them: a field cannot be overridden.
+     */
+    private fun proxiedProperties(declaration: KSClassDeclaration) = declaration.getAllProperties()
+        .filter { !it.isPrivate() && !it.isProtected() && it.origin != Origin.JAVA && it.origin != Origin.JAVA_LIB }
 
     private fun cycleException(cycleStart: ResolutionFrame.Component, requester: ResolutionFrame.Component, claim: DependencyClaim, note: String, fix: String? = null): CircularDependencyException {
         // frames from the first occurrence of the component up to the requester form the cycle
@@ -588,23 +630,16 @@ class GraphBuilder {
                     "Depend on an interface implemented by ${DependencySourceFormatter.type(dependencyClaim.type.makeNotNullable())} instead of the class itself, or make the class open, so Kora can break the cycle with a proxy.")
             }
             if (claimTypeDeclaration.classKind == ClassKind.CLASS) {
-                // the generated proxy extends the class, so it calls its constructor without arguments and overrides its members
                 val type = DependencySourceFormatter.type(dependencyClaim.type.makeNotNullable())
-                val hasNoArgConstructor = claimTypeDeclaration.getConstructors().any { c -> !c.isPrivate() && c.parameters.all { it.hasDefault } }
+                val hasNoArgConstructor = claimTypeDeclaration.getConstructors().any { c -> !c.isPrivate() && c.parameters.all { it.hasDefault || it.isVararg } }
                 if (!hasNoArgConstructor) {
                     throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the class has a non-private constructor callable without arguments, but $type has none.",
                         "Depend on an interface implemented by $type instead of the class itself, or add a non-private constructor callable without arguments to it, so Kora can break the cycle with a proxy.")
                 }
-                val finalFunctions = claimTypeDeclaration.getAllFunctions()
-                    .filter { it.functionKind == FunctionKind.MEMBER && !it.isConstructor() && !it.isPrivate() && !it.isOpen() }
-                    .map { it.simpleName.asString() + "()" }
-                val finalProperties = claimTypeDeclaration.getAllProperties()
-                    .filter { !it.isPrivate() && !it.isOpen() }
-                    .map { it.simpleName.asString() }
-                val finalMembers = (finalFunctions + finalProperties).toList()
-                if (finalMembers.isNotEmpty()) {
-                    throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the proxy can override its members, but $type has final members: ${finalMembers.joinToString(", ")}.",
-                        "Depend on an interface implemented by $type instead of the class itself, or make these members open, so Kora can break the cycle with a proxy.")
+                val finalProperties = proxiedProperties(claimTypeDeclaration).filter { !it.isOpen() }.map { it.simpleName.asString() }.toList()
+                if (finalProperties.isNotEmpty()) {
+                    throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the proxy can override its properties, but $type has final properties: ${finalProperties.joinToString(", ")}.",
+                        "Depend on an interface implemented by $type instead of the class itself, or make these properties open, so Kora can break the cycle with a proxy.")
                 }
             }
             // a promised proxy can only stand in for a single component, so a cycle going through

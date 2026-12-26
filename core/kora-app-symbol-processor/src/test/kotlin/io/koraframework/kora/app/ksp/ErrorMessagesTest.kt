@@ -84,13 +84,12 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    fun cycleThroughOpenClassWithFinalMembersHasNote() {
+    fun cycleThroughOpenClassWithFinalPropertyHasNote() {
         val message = errorMessage(
             """
             @KoraApp
             interface ExampleApplication {
                 open class Class1 {
-                    fun hello() = "hello"
                     val value: String = "value"
                 }
                 class Class2(val value: Class1)
@@ -106,8 +105,8 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
         val app = testPackage() + ".ExampleApplication"
         assertThat(message)
             .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy of a class only if the proxy can override its members, but $app.Class1 has final members: hello(), value.")
-            .contains("or make these members open")
+            .contains("Kora can break a cycle with a proxy of a class only if the proxy can override its properties, but $app.Class1 has final properties: value.")
+            .contains("or make these properties open")
     }
 
     @Test

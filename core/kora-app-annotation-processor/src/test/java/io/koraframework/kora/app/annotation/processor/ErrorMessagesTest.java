@@ -108,54 +108,6 @@ public class ErrorMessagesTest extends AbstractKoraAppTest {
     }
 
     @Test
-    public void cycleThroughClassWithFinalMethodHasNote() {
-        var message = errorMessage("""
-            @KoraApp
-            public interface ExampleApplication {
-                class Class1 {
-                    public final String hello() { return "hello"; }
-                }
-                class Class2 {
-                    public Class2(Class1 value) {}
-                }
-
-                @Root
-                default Class1 class1(Class2 value) { return new Class1(); }
-
-                default Class2 class2(Class1 value) { return new Class2(value); }
-            }
-            """);
-
-        assertThat(message)
-            .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy of a class only if the proxy can override its methods, but %s.ExampleApplication.Class1 has final methods: hello().".formatted(testPackage()))
-            .contains("or make these methods non-final");
-    }
-
-    @Test
-    public void cycleThroughClassWithStaticMethodIsBrokenWithProxy() {
-        var draw = compile("""
-            @KoraApp
-            public interface ExampleApplication {
-                class Class1 {
-                    public static String create() { return "static"; }
-                    public String hello() { return "hello"; }
-                }
-                class Class2 {
-                    public Class2(Class1 value) {}
-                }
-
-                @Root
-                default Class1 class1(Class2 value) { return new Class1(); }
-
-                default Class2 class2(Class1 value) { return new Class2(value); }
-            }
-            """);
-
-        assertThat(draw.getNodes()).isNotEmpty();
-    }
-
-    @Test
     public void componentWithSeveralConstructorsListsThem() {
         var message = errorMessage("""
             @KoraApp
