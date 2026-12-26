@@ -132,6 +132,8 @@ public class ConfigUtils {
         class FieldAndAccessors {
             VariableElement field;
             ExecutableElement getter;
+            ExecutableElement booleanGetter;
+            ExecutableElement fluentGetter;
             ExecutableElement setter;
         }
         var fieldsWithAccessors = new HashMap<String, FieldAndAccessors>();
@@ -157,9 +159,9 @@ public class ConfigUtils {
                         fieldsWithAccessors.computeIfAbsent(CommonUtils.decapitalize(name.substring(3)), n -> new FieldAndAccessors()).getter = method;
                     } else {
                         if (name.length() > 2 && name.startsWith("is") && Character.isUpperCase(name.charAt(2)) && method.getReturnType().getKind() == TypeKind.BOOLEAN) {
-                            fieldsWithAccessors.computeIfAbsent(CommonUtils.decapitalize(name.substring(2)), n -> new FieldAndAccessors()).getter = method;
+                            fieldsWithAccessors.computeIfAbsent(CommonUtils.decapitalize(name.substring(2)), n -> new FieldAndAccessors()).booleanGetter = method;
                         }
-                        fieldsWithAccessors.computeIfAbsent(name, n -> new FieldAndAccessors()).getter = method;
+                        fieldsWithAccessors.computeIfAbsent(name, n -> new FieldAndAccessors()).fluentGetter = method;
                     }
                 } else if (method.getParameters().size() == 1 && name.startsWith("set")) {
                     fieldsWithAccessors.computeIfAbsent(CommonUtils.decapitalize(name.substring(3)), n -> new FieldAndAccessors()).setter = method;
@@ -183,7 +185,17 @@ public class ConfigUtils {
         for (var fieldWithAccessors : fieldsWithAccessors.entrySet()) {
             var name = fieldWithAccessors.getKey();
             var value = fieldWithAccessors.getValue();
-            if (value.getter == null || value.field == null) {
+            if (value.field == null) {
+                continue;
+            }
+            var getter = value.getter;
+            if (getter == null && value.field.asType().getKind() == TypeKind.BOOLEAN) {
+                getter = value.booleanGetter;
+            }
+            if (getter == null) {
+                getter = value.fluentGetter;
+            }
+            if (getter == null) {
                 continue;
             }
             if (value.setter == null && !constructorParams.containsKey(value.field.getSimpleName().toString())) {
@@ -203,7 +215,7 @@ public class ConfigUtils {
                 }
                 var hasDefault = emptyConstructor != null;
                 fields.add(new ConfigUtils.ConfigField(
-                    name, TypeName.get(fieldType), isNullable, hasDefault, mapping, value.getter.getSimpleName().toString()
+                    name, TypeName.get(fieldType), isNullable, hasDefault, mapping, getter.getSimpleName().toString()
                 ));
             }
         }

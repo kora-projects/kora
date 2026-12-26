@@ -609,6 +609,49 @@ public class AnnotationConfigTest extends AbstractConfigTest {
     }
 
     @Test
+    public void testPojoGetterIsPreferredOverOtherAccessors() {
+        var mapper = this.compileConfig(List.of(), """
+            @ConfigMapper
+            public class TestConfig {
+              @Nullable
+              private String name;
+
+              @Nullable
+              public String getName() {
+                return this.name;
+              }
+
+              public java.util.Optional<String> name() {
+                return java.util.Optional.ofNullable(this.name);
+              }
+
+              public boolean isName() {
+                return this.name != null;
+              }
+
+              public void setName(@Nullable String name) {
+                this.name = name;
+              }
+
+              @Override
+              public boolean equals(Object obj) {
+                return obj instanceof TestConfig that && java.util.Objects.equals(this.name, that.name);
+              }
+
+              public int hashCode() { return java.util.Objects.hashCode(name); }
+            }
+            """);
+
+        var expected = newObject("TestConfig");
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of()).root()))
+            .isEqualTo(expected);
+
+        invoke(expected, "setName", "test");
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("name", "test")).root()))
+            .isEqualTo(expected);
+    }
+
+    @Test
     public void testPojoWithConstructorAndSetter() {
         var mapper = this.compileConfig(List.of(), """
             @ConfigMapper
