@@ -2,8 +2,8 @@ package io.koraframework.soap.client.common.telemetry;
 
 import io.koraframework.common.telemetry.Observation;
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.soap.client.common.SoapResult;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
+import io.koraframework.soap.client.common.model.SoapResult;
 
 public interface SoapClientObservation extends Observation {
 

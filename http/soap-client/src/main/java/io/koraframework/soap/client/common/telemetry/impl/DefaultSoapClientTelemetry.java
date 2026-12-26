@@ -1,7 +1,7 @@
 package io.koraframework.soap.client.common.telemetry.impl;
 
-import io.koraframework.soap.client.common.SoapMethodDescriptor;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
+import io.koraframework.soap.client.common.model.SoapMethodDescriptor;
 import io.koraframework.soap.client.common.telemetry.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Span;

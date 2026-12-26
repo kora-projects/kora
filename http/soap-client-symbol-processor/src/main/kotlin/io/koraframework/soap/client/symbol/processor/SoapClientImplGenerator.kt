@@ -35,8 +35,8 @@ class SoapClientImplGenerator(private val resolver: Resolver) {
     private val httpClient = ClassName("io.koraframework.http.client.common", "HttpClient")
     private val soapTelemetry = ClassName("io.koraframework.soap.client.common.telemetry", "SoapClientTelemetryFactory")
     private val soapEnvelope = ClassName("io.koraframework.soap.client.common.envelope", "SoapEnvelope")
-    private val soapResult = ClassName("io.koraframework.soap.client.common", "SoapResult")
-    private val soapMethodDescriptor = ClassName("io.koraframework.soap.client.common", "SoapMethodDescriptor")
+    private val soapResult = ClassName("io.koraframework.soap.client.common.model", "SoapResult")
+    private val soapMethodDescriptor = ClassName("io.koraframework.soap.client.common.model", "SoapMethodDescriptor")
 
     fun generateModule(declaration: KSClassDeclaration, soapClasses: SoapClasses): TypeSpec {
         val webService = declaration.findAnnotation(soapClasses.webServiceType())!!

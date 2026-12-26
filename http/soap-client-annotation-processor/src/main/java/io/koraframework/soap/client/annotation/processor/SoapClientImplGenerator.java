@@ -19,7 +19,7 @@ public class SoapClientImplGenerator {
     private static final ClassName SOAP_CONFIG = ClassName.get("io.koraframework.soap.client.common", "SoapServiceConfig");
     private static final ClassName HTTP_CLIENT = ClassName.get("io.koraframework.http.client.common", "HttpClient");
     private static final ClassName SOAP_TELEMETRY = ClassName.get("io.koraframework.soap.client.common.telemetry", "SoapClientTelemetryFactory");
-    private static final ClassName SOAP_METHOD_DESCRIPTOR = ClassName.get("io.koraframework.soap.client.common", "SoapMethodDescriptor");
+    private static final ClassName SOAP_METHOD_DESCRIPTOR = ClassName.get("io.koraframework.soap.client.common.model", "SoapMethodDescriptor");
     private static final ClassName SOAP_ENVELOPE = ClassName.get("io.koraframework.soap.client.common.envelope", "SoapEnvelope");
 
     private final ProcessingEnvironment processingEnv;

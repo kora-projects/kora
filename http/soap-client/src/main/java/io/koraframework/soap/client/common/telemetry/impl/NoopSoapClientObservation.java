@@ -2,8 +2,8 @@ package io.koraframework.soap.client.common.telemetry.impl;
 
 import io.opentelemetry.api.trace.Span;
 import io.koraframework.http.client.common.response.HttpClientResponse;
-import io.koraframework.soap.client.common.SoapResult;
 import io.koraframework.soap.client.common.envelope.SoapEnvelope;
+import io.koraframework.soap.client.common.model.SoapResult;
 import io.koraframework.soap.client.common.telemetry.SoapClientObservation;
 
 public final class NoopSoapClientObservation implements SoapClientObservation {
