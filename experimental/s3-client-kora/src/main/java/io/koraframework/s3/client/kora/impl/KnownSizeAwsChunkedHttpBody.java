@@ -8,8 +8,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.util.Base64;
 
 final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
@@ -25,7 +23,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
     private final S3Client.ContentWriter contentWriter;
     private final String contentType;
     private final long contentLength;
-    final ZonedDateTime date;
+    private final String amzDate;
     private final int uploadChunkSize;
     private final String rqSignature;
     @Nullable
@@ -45,11 +43,11 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
                + AWS_CHUNK_ZERO_HEADER_SIZE;
     }
 
-    public KnownSizeAwsChunkedHttpBody(S3RequestSigner signer, String region, int uploadChunkSize, String contentType, String rqSignature, S3Client.ContentWriter contentWriter, @Nullable String sha256Base64) {
+    public KnownSizeAwsChunkedHttpBody(S3RequestSigner signer, String region, int uploadChunkSize, String contentType, String amzDate, String rqSignature, S3Client.ContentWriter contentWriter, @Nullable String sha256Base64) {
         this.region = region;
         this.signer = signer;
         this.contentWriter = contentWriter;
-        this.date = ZonedDateTime.now(ZoneOffset.UTC);
+        this.amzDate = amzDate;
         this.contentType = contentType;
         this.uploadChunkSize = uploadChunkSize;
         this.contentLength = calculateFullBodyLength(uploadChunkSize, Integer.toHexString(uploadChunkSize), contentWriter.length(), sha256Base64);
@@ -150,14 +148,13 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
 
 
     private String processChunk(String previousSignature, byte[] buf, int read, OutputStream os) throws IOException {
-        var amzDate = this.date.format(S3RequestSigner.AMZ_DATE_FORMAT);
-        var signerDate = this.date.format(S3RequestSigner.SIGNER_DATE_FORMAT);
+        var signerDate = this.amzDate.substring(0, 8);
 
         var scope = signerDate + "/" + this.region + "/s3/aws4_request";
         var chunkContentSha = DigestUtils.sha256(buf, 0, read).hex();
 
         var stringToSign = "AWS4-HMAC-SHA256-PAYLOAD" + "\n"
-                           + amzDate + "\n"
+                           + this.amzDate + "\n"
                            + scope + "\n"
                            + previousSignature + "\n"
                            + S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX + "\n"
@@ -176,12 +173,11 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
     }
 
     private String processFinalChunk(String previousSignature, OutputStream os) throws IOException {
-        var amzDate = this.date.format(S3RequestSigner.AMZ_DATE_FORMAT);
-        var signerDate = this.date.format(S3RequestSigner.SIGNER_DATE_FORMAT);
+        var signerDate = this.amzDate.substring(0, 8);
         var scope = signerDate + "/" + this.region + "/s3/aws4_request";
 
         var stringToSign = "AWS4-HMAC-SHA256-PAYLOAD" + "\n"
-                           + amzDate + "\n"
+                           + this.amzDate + "\n"
                            + scope + "\n"
                            + previousSignature + "\n"
                            + S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX + "\n"
@@ -198,8 +194,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
     }
 
     private String processTrailer(String previousSignature, String sha256, OutputStream os) throws IOException {
-        var amzDate = this.date.format(S3RequestSigner.AMZ_DATE_FORMAT);
-        var signerDate = this.date.format(S3RequestSigner.SIGNER_DATE_FORMAT);
+        var signerDate = this.amzDate.substring(0, 8);
 
         var scope = signerDate + "/" + this.region + "/s3/aws4_request";
         var checksumHeader = "x-amz-checksum-sha256:" + sha256;
@@ -207,7 +202,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
         var chunkContentSha = DigestUtils.sha256(canonicalTrailer, 0, canonicalTrailer.length).hex();
 
         var stringToSign = "AWS4-HMAC-SHA256-TRAILER" + "\n"
-                           + amzDate + "\n"
+                           + this.amzDate + "\n"
                            + scope + "\n"
                            + previousSignature + "\n"
                            + chunkContentSha;
