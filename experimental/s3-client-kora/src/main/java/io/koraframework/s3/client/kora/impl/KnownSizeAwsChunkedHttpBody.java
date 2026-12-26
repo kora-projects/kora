@@ -15,11 +15,11 @@ import java.util.Base64;
 final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
     // <hex len>;chunk-signature=b6c6ea8a5354eaf15b3cb7646744f4275b71ea724fed81ceb9323e279d449df9\r\n<data>\r\n
     private static final int AWS_CHUNK_SUFFIX_SIZE = 85;
-    // 0;chunk-signature=b6c6ea8a5354eaf15b3cb7646744f4275b71ea724fed81ceb9323e279d449df9\r\n\r\n
-    private static final int AWS_CHUNK_ZERO_HEADER_SIZE = AWS_CHUNK_SUFFIX_SIZE + 1;
+    // 0;chunk-signature=b6c6ea8a5354eaf15b3cb7646744f4275b71ea724fed81ceb9323e279d449df9\r\n
+    private static final int AWS_CHUNK_ZERO_HEADER_SIZE = AWS_CHUNK_SUFFIX_SIZE - 1;
     // x-amz-checksum-sha256:YeJXRE0UIVNLcFUlWAzyOcOh/42uhL5Q1Az8JdFNNus=\r\n
-    // x-amz-trailer-signature:63bddb248ad2590c92712055f51b8e78ab024eead08276b24f010b0efd74843f
-    private static final int SHA256_TRAILER_SIZE = 159;
+    // x-amz-trailer-signature:63bddb248ad2590c92712055f51b8e78ab024eead08276b24f010b0efd74843f\r\n\r\n
+    private static final int SHA256_TRAILER_SIZE = 160;
 
     private final S3RequestSigner signer;
     private final S3Client.ContentWriter contentWriter;
@@ -37,7 +37,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
         var fullChunks = (long) Math.floor((double) size / uploadChunkSize);
         var fullChunkSize = uploadChunkSizeHex.length() + AWS_CHUNK_SUFFIX_SIZE + uploadChunkSize;
         var lastChunkSize = lastDataChunkSize == 0 ? 0 : lastDataChunkSize + Long.toHexString(lastDataChunkSize).length() + AWS_CHUNK_SUFFIX_SIZE;
-        var trailer = sha256Base64 == null ? SHA256_TRAILER_SIZE : 0;
+        var trailer = sha256Base64 == null ? SHA256_TRAILER_SIZE : S3RequestSigner.CLRF_BYTES.length;
 
         return fullChunks * fullChunkSize
                + lastChunkSize
@@ -202,8 +202,9 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
         var signerDate = this.date.format(S3RequestSigner.SIGNER_DATE_FORMAT);
 
         var scope = signerDate + "/" + this.region + "/s3/aws4_request";
-        var trailerBytes = ("x-amz-checksum-sha256:" + sha256 + "\n").getBytes(StandardCharsets.US_ASCII);
-        var chunkContentSha = DigestUtils.sha256(trailerBytes, 0, trailerBytes.length).hex();
+        var checksumHeader = "x-amz-checksum-sha256:" + sha256;
+        var canonicalTrailer = (checksumHeader + "\n").getBytes(StandardCharsets.US_ASCII);
+        var chunkContentSha = DigestUtils.sha256(canonicalTrailer, 0, canonicalTrailer.length).hex();
 
         var stringToSign = "AWS4-HMAC-SHA256-TRAILER" + "\n"
                            + amzDate + "\n"
@@ -212,7 +213,7 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
                            + chunkContentSha;
 
         var signature = this.signer.awsSign(this.region, signerDate, stringToSign);
-        os.write(trailerBytes);
+        os.write(checksumHeader.getBytes(StandardCharsets.US_ASCII));
         os.write(S3RequestSigner.CLRF_BYTES);
         os.write("x-amz-trailer-signature:".getBytes(StandardCharsets.US_ASCII));
         os.write(signature.getBytes(StandardCharsets.US_ASCII));

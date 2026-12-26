@@ -17,7 +17,7 @@ public final class MultipartReaderUtils {
 
     private MultipartReaderUtils() { }
 
-    private static final Pattern BOUNDARY_PATTERN = Pattern.compile(".*(\\s|;)boundary=\"?(?<boundary>[^;\"]+).*");
+    private static final Pattern BOUNDARY_PATTERN = Pattern.compile(".*(\\s|;)boundary=\"?(?<boundary>[^;\"]+).*", Pattern.CASE_INSENSITIVE);
 
     public static List<MultipartFile> read(HttpServerRequest r) throws IOException {
         var contentType = r.headers().getFirst("content-type");
@@ -33,10 +33,15 @@ public final class MultipartReaderUtils {
         try (var body = r.body();
              var is = body.asInputStream()) {
             var buf = new byte[16 * 1024];
+            long bytesRead = 0;
             while (true) {
                 var read = is.read(buf, 0, buf.length);
                 if (read < 0) {
                     if (decoder.state != MultipartDecoder.State.COMPLETED) {
+                        if ((decoder.state == MultipartDecoder.State.BEGIN || decoder.state == MultipartDecoder.State.PREAMBLE)
+                            && bytesRead >= decoder.boundary.length + 4L) {
+                            throw HttpServerResponseException.of(400, "Invalid beginning of multipart body");
+                        }
                         throw HttpServerResponseException.of(400, "Unexpected end of stream");
                     } else {
                         return decoder.parts;
@@ -45,6 +50,7 @@ public final class MultipartReaderUtils {
                 if (read == 0) {
                     continue;
                 }
+                bytesRead += read;
                 decoder.onNext(buf, 0, read);
                 if (decoder.state == MultipartDecoder.State.COMPLETED) {
                     return decoder.parts;
@@ -54,8 +60,9 @@ public final class MultipartReaderUtils {
     }
 
     private static class MultipartDecoder {
-        private static final Pattern namePattern = Pattern.compile(".*form-data;.*(\\s|;)name=\"(?<name>.*?)\".*", Pattern.CASE_INSENSITIVE);
-        private static final Pattern fileNamePattern = Pattern.compile(".*form-data;.*(\\s|;)filename=\"(?<filename>.*?)\".*", Pattern.CASE_INSENSITIVE);
+        private static final Pattern formDataPattern = Pattern.compile("form-data[ \\t]*;", Pattern.CASE_INSENSITIVE);
+        private static final Pattern namePattern = Pattern.compile("[\\s;]name=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
+        private static final Pattern fileNamePattern = Pattern.compile("[\\s;]filename=\"([^\"]*)\"", Pattern.CASE_INSENSITIVE);
         private static final int SIZE_STEP = 4 * 1024 * 1024; // 4 mb
         private final byte[] boundary;
         private final byte[] boundaryBuf;
@@ -65,6 +72,8 @@ public final class MultipartReaderUtils {
         private ArrayList<byte[]> currentHeaders;
         private ContentDisposition currentContentDisposition;
         private int lastBodyPosition = 0;
+        private int headerScanPosition = 0;
+        private int paddingScanPosition = 0;
 
         private final List<MultipartFile> parts = new ArrayList<>();
 
@@ -81,25 +90,36 @@ public final class MultipartReaderUtils {
                 var readPosition = this.readPosition;
                 switch (this.state) {
                     case BEGIN -> {
-                        if (this.buf.position() - readPosition < this.boundary.length + 4) {
+                        // at the start of a line: either the first delimiter or a preamble line (RFC 2046 5.1.1)
+                        var position = this.buf.position();
+                        if (position - readPosition < this.boundary.length + 2) {
+                            this.discardPreamble();
                             break loop;
                         }
-                        if (this.buf.get(this.readPosition) != '-' || this.buf.get(this.readPosition + 1) != '-') {
-                            throw HttpServerResponseException.of(400, "Invalid beginning of multipart body");
+                        if (this.buf.get(readPosition) == '-' && this.buf.get(readPosition + 1) == '-' && this.isBoundaryAt(readPosition + 2)) {
+                            var lineEnd = this.skipTransportPadding(readPosition + 2 + this.boundary.length);
+                            if (lineEnd + 1 >= position) {
+                                break loop;
+                            }
+                            if (this.buf.get(lineEnd) == '\r' && this.buf.get(lineEnd + 1) == '\n') {
+                                this.readPosition = lineEnd + 2;
+                                this.state = State.READ_HEADERS;
+                                this.currentHeaders = new ArrayList<>();
+                                continue loop;
+                            }
                         }
-                        readPosition += 2;
-                        this.buf.get(readPosition, this.boundaryBuf);
-                        if (!Arrays.equals(this.boundary, this.boundaryBuf)) {
-                            throw HttpServerResponseException.of(400, "Invalid beginning of multipart body");
+                        this.paddingScanPosition = 0;
+                        this.state = State.PREAMBLE;
+                    }
+                    case PREAMBLE -> {
+                        var nextLineBreak = this.findNextLineBreak();
+                        if (nextLineBreak < 0) {
+                            this.readPosition = Math.max(this.readPosition, this.buf.position() - 1);
+                            this.discardPreamble();
+                            break loop;
                         }
-                        readPosition += this.boundary.length;
-                        if (this.buf.get(readPosition) != '\r' || this.buf.get(readPosition + 1) != '\n') {
-                            throw HttpServerResponseException.of(400, "Invalid beginning of multipart body");
-                        }
-                        readPosition += 2;
-                        this.readPosition = readPosition;
-                        this.state = State.READ_HEADERS;
-                        this.currentHeaders = new ArrayList<>();
+                        this.readPosition = nextLineBreak + 2;
+                        this.state = State.BEGIN;
                     }
                     case READ_HEADERS -> {
                         var nextLineBreak = this.findNextLineBreak();
@@ -119,7 +139,7 @@ public final class MultipartReaderUtils {
                             this.currentContentDisposition = contentDisposition;
                             this.state = State.READ_BODY;
                             this.readPosition = this.readPosition + 2;
-                            this.lastBodyPosition = readPosition;
+                            this.lastBodyPosition = this.readPosition;
                         }
                     }
                     case READ_BODY -> {
@@ -128,37 +148,46 @@ public final class MultipartReaderUtils {
                                 this.lastBodyPosition = i + 1;
                                 continue;
                             }
-                            if ((this.buf.get(i + 4 + this.boundary.length) != '-' || this.buf.get(i + 4 + this.boundary.length + 1) != '-')
-                                && (this.buf.get(i + 4 + this.boundary.length) != '\r' || this.buf.get(i + 4 + this.boundary.length + 1) != '\n')) {
+                            if (!this.isBoundaryAt(i + 4)) {
                                 this.lastBodyPosition = i + 1;
                                 continue;
                             }
-                            this.buf.get(i + 4, this.boundaryBuf);
-                            if (Arrays.equals(this.boundary, this.boundaryBuf)) {
-                                var array = new byte[i - this.readPosition];
-                                this.buf.get(this.readPosition, array);
-                                parts.add(new MultipartFile(
-                                    currentContentDisposition.name(),
-                                    currentContentDisposition.filename(),
-                                    this.parseContentType(),
-                                    array
-                                ));
-                                if (this.buf.get(i + 4 + this.boundary.length) == '-' || this.buf.get(i + 4 + this.boundary.length + 1) == '-') {
-                                    state = State.COMPLETED;
+                            var lineEnd = i + 4 + this.boundary.length;
+                            var close = this.buf.get(lineEnd) == '-' && this.buf.get(lineEnd + 1) == '-';
+                            if (!close) {
+                                lineEnd = this.skipTransportPadding(lineEnd);
+                                if (lineEnd + 1 >= this.buf.position()) {
+                                    this.lastBodyPosition = i;
                                     break loop;
                                 }
-                                this.readPosition = i + 4 + this.boundary.length + 2;
-                                this.state = State.READ_HEADERS;
-                                this.currentHeaders = new ArrayList<>();
-                                this.currentContentDisposition = null;
-                                var writePosition = this.buf.position();
-                                var newWritePosition = writePosition - this.readPosition;
-                                this.buf.position(this.readPosition)
-                                    .compact()
-                                    .position(newWritePosition);
-                                this.readPosition = 0;
-                                continue loop;
+                                if (this.buf.get(lineEnd) != '\r' || this.buf.get(lineEnd + 1) != '\n') {
+                                    this.lastBodyPosition = i + 1;
+                                    continue;
+                                }
                             }
+                            var array = new byte[i - this.readPosition];
+                            this.buf.get(this.readPosition, array);
+                            parts.add(new MultipartFile(
+                                currentContentDisposition.name(),
+                                currentContentDisposition.filename(),
+                                this.parseContentType(),
+                                array
+                            ));
+                            if (close) {
+                                state = State.COMPLETED;
+                                break loop;
+                            }
+                            this.readPosition = lineEnd + 2;
+                            this.state = State.READ_HEADERS;
+                            this.currentHeaders = new ArrayList<>();
+                            this.currentContentDisposition = null;
+                            this.buf.limit(this.buf.position())
+                                .position(this.readPosition)
+                                .compact();
+                            this.readPosition = 0;
+                            this.headerScanPosition = 0;
+                            this.paddingScanPosition = 0;
+                            continue loop;
                         }
                         break loop;
                     }
@@ -180,18 +209,28 @@ public final class MultipartReaderUtils {
                 }
                 headerStr = new String(header, 19, header.length - 19);
 
-                var m1 = namePattern.matcher(headerStr);
-                if (!m1.matches()) {
+                var formData = formDataPattern.matcher(headerStr);
+                if (!formData.find()) {
                     continue;
                 }
-                var name = m1.group("name");
-                var m2 = fileNamePattern.matcher(headerStr);
-                var fileName = m2.matches()
-                    ? m2.group("filename")
-                    : null;
+                var name = lastParameter(namePattern, headerStr, formData.end() - 1);
+                if (name == null) {
+                    continue;
+                }
+                var fileName = lastParameter(fileNamePattern, headerStr, formData.end() - 1);
                 return new ContentDisposition(name, fileName);
             }
             return null;
+        }
+
+        @Nullable
+        private static String lastParameter(Pattern pattern, String header, int from) {
+            var m = pattern.matcher(header).region(from, header.length());
+            String value = null;
+            while (m.find()) {
+                value = m.group(1);
+            }
+            return value;
         }
 
         @Nullable
@@ -213,18 +252,48 @@ public final class MultipartReaderUtils {
             return null;
         }
 
+        private void discardPreamble() {
+            if (this.readPosition == 0) {
+                return;
+            }
+            this.buf.limit(this.buf.position())
+                .position(this.readPosition)
+                .compact();
+            this.readPosition = 0;
+            this.headerScanPosition = 0;
+        }
+
+        private boolean isBoundaryAt(int index) {
+            this.buf.get(index, this.boundaryBuf);
+            return Arrays.equals(this.boundary, this.boundaryBuf);
+        }
+
+        /**
+         * Skips transport padding (SP / HTAB) after a boundary, RFC 2046 5.1.1.
+         * Resumes from where the previous chunk stopped, so a long padding is scanned once.
+         */
+        private int skipTransportPadding(int index) {
+            index = Math.max(index, this.paddingScanPosition);
+            while (index < this.buf.position() && (this.buf.get(index) == ' ' || this.buf.get(index) == '\t')) {
+                index++;
+            }
+            this.paddingScanPosition = index;
+            return index;
+        }
+
         private int findNextLineBreak() {
-            for (int i = this.readPosition; i < this.buf.position() - 1; i++) {
+            for (int i = Math.max(this.readPosition, this.headerScanPosition); i < this.buf.position() - 1; i++) {
                 if (this.buf.get(i) == '\r' && this.buf.get(i + 1) == '\n') {
                     return i;
                 }
             }
+            this.headerScanPosition = Math.max(this.readPosition, this.buf.position() - 1);
             return -1;
         }
 
 
         private enum State {
-            BEGIN, READ_HEADERS, READ_BODY, COMPLETED
+            BEGIN, PREAMBLE, READ_HEADERS, READ_BODY, COMPLETED
         }
 
         private void ensureWritable(int len) {
@@ -241,10 +310,7 @@ public final class MultipartReaderUtils {
                 return;
             }
             var position = this.buf.position();
-            var newCapacity = this.buf.capacity();
-            while (newCapacity <= len + position) {
-                newCapacity += SIZE_STEP;
-            }
+            var newCapacity = Math.max(this.buf.capacity() * 2, position + len);
             this.buf = ByteBuffer.allocate(newCapacity)
                 .put(this.buf.position(0))
                 .position(position);

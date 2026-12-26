@@ -105,7 +105,23 @@ class HybridPathTemplateMatcher<T> {
         return new Builder<>(decisionThreshold);
     }
 
-    record PathTemplateMatch<T>(String matchedTemplate, Map<String, String> parameters, T value) {}
+    record PathTemplateMatch<T>(HybridPathTemplate template, Map<String, String> parameters, T value) {
+        String matchedTemplate() {
+            return this.template.templateString();
+        }
+
+        Map<String, String> parameters(UnroutedHttpRequest request) {
+            if (this.parameters.isEmpty()) {
+                return this.parameters;
+            }
+            var extractor = request.pathParameterExtractor();
+            if (extractor == null) {
+                return this.parameters;
+            }
+            var extracted = new LinkedHashMap<String, String>(mapCapacity(this.parameters.size()));
+            return this.template.matches(request.path(), extracted, extractor) ? extracted : this.parameters;
+        }
+    }
 
     @Nullable
     PathTemplateMatch<T> match(String path) {
@@ -173,7 +189,7 @@ class HybridPathTemplateMatcher<T> {
                 if (holder.template.exact()) {
                     exactPaths.put(
                         holder.template.templateString(),
-                        new PathTemplateMatch<>(holder.template.templateString(), Map.of(), holder.value)
+                        new PathTemplateMatch<>(holder.template, Map.of(), holder.value)
                     );
                 } else {
                     if (dynamic == null) {
@@ -337,7 +353,7 @@ class HybridPathTemplateMatcher<T> {
         }
         return parameters == null
             ? null
-            : new PathTemplateMatch<>(holder.template.templateString(), parameters, holder.value);
+            : new PathTemplateMatch<>(holder.template, parameters, holder.value);
     }
 
     private static int mapCapacity(int size) {
@@ -806,7 +822,7 @@ class HybridPathTemplateMatcher<T> {
                     path, firstCapture, secondCapture, captureCount
                 );
                 if (parameters != null) {
-                    return new PathTemplateMatch<>(holder.template.templateString(), parameters, holder.value);
+                    return new PathTemplateMatch<>(holder.template, parameters, holder.value);
                 }
                 return matchHolder(holder, path, null);
             }
