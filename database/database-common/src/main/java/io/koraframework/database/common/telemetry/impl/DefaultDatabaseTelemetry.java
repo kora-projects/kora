@@ -1,6 +1,5 @@
 package io.koraframework.database.common.telemetry.impl;
 
-import io.koraframework.database.common.QueryContext;
 import io.koraframework.database.common.telemetry.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Span;

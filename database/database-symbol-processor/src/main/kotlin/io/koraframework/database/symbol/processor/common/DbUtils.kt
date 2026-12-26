@@ -24,7 +24,7 @@ import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 
 object DbUtils {
 
-    val queryContext = ClassName("io.koraframework.database.common", "QueryContext")
+    val queryContext = ClassName("io.koraframework.database.common.telemetry", "QueryContext")
     val repositoryAnnotation = ClassName("io.koraframework.database.common.annotation", "Repository")
     val columnAnnotation = ClassName("io.koraframework.database.common.annotation", "Column")
     val entityConstructorAnnotation = ClassName("io.koraframework.database.common.annotation", "EntityConstructor")

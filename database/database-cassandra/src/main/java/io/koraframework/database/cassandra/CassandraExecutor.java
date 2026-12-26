@@ -7,8 +7,8 @@ import io.koraframework.common.telemetry.Observation;
 import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.database.cassandra.mapper.result.CassandraResultSetMapper;
 import io.koraframework.database.cassandra.mapper.result.CassandraRowMapper;
-import io.koraframework.database.common.QueryContext;
 import io.koraframework.database.common.telemetry.DatabaseTelemetry;
+import io.koraframework.database.common.telemetry.QueryContext;
 import io.opentelemetry.context.Context;
 import org.jspecify.annotations.Nullable;
 

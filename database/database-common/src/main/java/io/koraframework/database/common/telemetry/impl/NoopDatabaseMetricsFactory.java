@@ -1,6 +1,6 @@
 package io.koraframework.database.common.telemetry.impl;
 
-import io.koraframework.database.common.QueryContext;
+import io.koraframework.database.common.telemetry.QueryContext;
 import org.jspecify.annotations.Nullable;
 
 public final class NoopDatabaseMetricsFactory extends DefaultDatabaseMetricsFactory {

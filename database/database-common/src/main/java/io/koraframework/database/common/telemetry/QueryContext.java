@@ -1,4 +1,4 @@
-package io.koraframework.database.common;
+package io.koraframework.database.common.telemetry;
 
 import java.util.Objects;
 

@@ -27,7 +27,7 @@ public class DbUtils {
     public static final ClassName TABLE_ANNOTATION = ClassName.get("io.koraframework.database.common.annotation", "Table");
     public static final ClassName EMBEDDED_ANNOTATION = ClassName.get("io.koraframework.database.common.annotation", "Embedded");
     public static final ClassName ENTITY_CONSTRUCTOR_ANNOTATION = ClassName.get("io.koraframework.database.common.annotation", "EntityConstructor");
-    public static final ClassName QUERY_CONTEXT = ClassName.get("io.koraframework.database.common", "QueryContext");
+    public static final ClassName QUERY_CONTEXT = ClassName.get("io.koraframework.database.common.telemetry", "QueryContext");
     public static final ClassName UPDATE_COUNT = ClassName.get("io.koraframework.database.common", "UpdateCount");
 
     public static List<ExecutableElement> findQueryMethods(Types types, Elements elements, TypeElement repositoryElement) {

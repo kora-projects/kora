@@ -1,8 +1,8 @@
 package io.koraframework.database.common.telemetry.impl;
 
-import io.koraframework.database.common.QueryContext;
 import io.koraframework.database.common.telemetry.DatabaseObservation;
 import io.koraframework.database.common.telemetry.DatabaseTelemetry;
+import io.koraframework.database.common.telemetry.QueryContext;
 import io.micrometer.core.instrument.MeterRegistry;
 
 public final class NoopDatabaseTelemetry implements DatabaseTelemetry {

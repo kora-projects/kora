@@ -4,8 +4,8 @@ import com.datastax.dse.driver.api.core.cql.reactive.ReactiveResultSet
 import com.datastax.oss.driver.api.core.CqlSession
 import com.datastax.oss.driver.api.core.cql.*
 import io.koraframework.database.cassandra.CassandraExecutor
-import io.koraframework.database.common.QueryContext
 import io.koraframework.database.common.telemetry.DatabaseTelemetry
+import io.koraframework.database.common.telemetry.QueryContext
 import io.koraframework.database.common.telemetry.impl.NoopDatabaseObservation
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
