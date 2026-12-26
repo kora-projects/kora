@@ -701,7 +701,7 @@ public class KoraS3Client implements S3Client {
                 var signer = credentials instanceof S3RequestSigner s
                     ? s
                     : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-                var signature = signer.processRequest(this.config.region(), "s3", "GET", uri, queryMap, Map.of(), S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
+                var signature = signer.processRequest(this.config.region(), "s3", "GET", uri, queryMap, headersMap, S3RequestSigner.EMPTY_PAYLOAD_SHA256_HEX);
 
                 headers.set("x-amz-date", signature.amzDate());
                 headers.set("authorization", signature.authorization());
