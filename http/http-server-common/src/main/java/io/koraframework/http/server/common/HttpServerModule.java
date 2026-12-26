@@ -53,6 +53,6 @@ public interface HttpServerModule extends HttpServerParameterReaderModule, HttpS
     default HttpServerRouter publicHttpApiRouter(All<HttpServerRequestHandler> handlers,
                                                  @Tag(HttpServer.class) All<HttpServerInterceptor> interceptors,
                                                  HttpServerConfig config) {
-        return new HttpServerRouter(handlers, interceptors, config);
+        return new HttpServerRouter(handlers, interceptors, config.ignoreTrailingSlash());
     }
 }

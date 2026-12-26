@@ -4,7 +4,6 @@ import io.koraframework.http.common.HttpResponseEntity;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
-import io.koraframework.http.server.common.response.HttpServerResponseMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 

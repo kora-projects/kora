@@ -1,12 +1,9 @@
 package io.koraframework.http.server.common.router;
 
 import io.koraframework.application.graph.All;
-import io.koraframework.common.util.Size;
 import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.common.header.HttpHeaders;
-import io.koraframework.http.server.common.$HttpServerConfig_ConfigValueMapper.HttpServerConfig_Impl;
-import io.koraframework.http.server.common.HttpServerConfig;
 import io.koraframework.http.server.common.request.HttpServerRequestHandler;
 import io.koraframework.http.server.common.request.HttpServerRequestHandlerImpl;
 import io.koraframework.http.server.common.response.HttpServerResponse;
@@ -19,7 +16,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -72,8 +68,7 @@ class HttpServerRouterProcessTests {
         var telemetry = NoopHttpServerTelemetry.INSTANCE;
         var telemetryFactory = Mockito.mock(HttpServerTelemetryFactory.class);
         when(telemetryFactory.get(anyString(), anyInt(), any())).thenReturn(telemetry);
-        var config = config(false);
-        var handler = new HttpServerRouter(handlers, All.of(), config);
+        var handler = new HttpServerRouter(handlers, All.of(), false);
 
         // when
         var request = new UnroutedHttpRequestImpl(method, path, "foo", "http", HttpHeaders.of(), Map.of(), HttpBody.empty());
@@ -120,8 +115,7 @@ class HttpServerRouterProcessTests {
         var telemetry = NoopHttpServerTelemetry.INSTANCE;
         var telemetryFactory = Mockito.mock(HttpServerTelemetryFactory.class);
         when(telemetryFactory.get(anyString(), anyInt(), any())).thenReturn(telemetry);
-        var config = config(true);
-        var handler = new HttpServerRouter(handlers, All.of(), config);
+        var handler = new HttpServerRouter(handlers, All.of(), true);
 
         // when
         var request = new UnroutedHttpRequestImpl(method, path, "foo", "http", HttpHeaders.of(), Map.of(), HttpBody.empty());
@@ -138,10 +132,9 @@ class HttpServerRouterProcessTests {
             handler("GET", "/baz"),
             handler("POST", "/*")
         );
-        var config = config(false);
         var telemetryFactory = Mockito.mock(HttpServerTelemetryFactory.class);
         when(telemetryFactory.get(anyString(), anyInt(), any())).thenReturn(NoopHttpServerTelemetry.INSTANCE);
-        var handler = new HttpServerRouter(handlers, All.of(), config);
+        var handler = new HttpServerRouter(handlers, All.of(), false);
 
         var request = new UnroutedHttpRequestImpl("POST", "/baz", "test", "http", HttpHeaders.of(), Map.of(), HttpBody.empty());
         var routedRq = handler.route(request);
@@ -155,7 +148,7 @@ class HttpServerRouterProcessTests {
             handler("GET", "/foo"),
             handler("POST", "/foo")
         );
-        var handler = new HttpServerRouter(handlers, All.of(), config(false));
+        var handler = new HttpServerRouter(handlers, All.of(), false);
 
         var request = new UnroutedHttpRequestImpl("PUT", "/foo", "test", "http", HttpHeaders.of(), Map.of(), HttpBody.empty());
         var routedRq = handler.route(request);
@@ -169,7 +162,7 @@ class HttpServerRouterProcessTests {
 
     @Test
     void rootRouteWhenIgnoreTrailingSlash() throws Exception {
-        var handler = new HttpServerRouter(All.of(handler("GET", "/")), All.of(), config(true));
+        var handler = new HttpServerRouter(All.of(handler("GET", "/")), All.of(), true);
 
         var request = new UnroutedHttpRequestImpl("GET", "/", "test", "http", HttpHeaders.of(), Map.of(), HttpBody.empty());
         var routedRq = handler.route(request);
@@ -180,7 +173,7 @@ class HttpServerRouterProcessTests {
     @ParameterizedTest
     @MethodSource("dataMethodNotAllowedWhenIgnoreTrailingSlash")
     void returnsMethodNotAllowedWhenIgnoreTrailingSlash(String route, String path) {
-        var handler = new HttpServerRouter(All.of(handler("GET", route)), All.of(), config(true));
+        var handler = new HttpServerRouter(All.of(handler("GET", route)), All.of(), true);
 
         var request = new UnroutedHttpRequestImpl("POST", path, "test", "http", HttpHeaders.of(), Map.of(), HttpBody.empty());
         var routedRq = handler.route(request);
@@ -209,7 +202,7 @@ class HttpServerRouterProcessTests {
             handler("POST", "/x/static"),
             handler("GET", "/x/{id}")
         );
-        var handler = new HttpServerRouter(handlers, All.of(), config(false));
+        var handler = new HttpServerRouter(handlers, All.of(), false);
 
         var get = handler.route(new UnroutedHttpRequestImpl("GET", "/x/static", "test", "http", HttpHeaders.of(), Map.of(), HttpBody.empty()));
         assertThat(get.routedRequest().pathTemplate()).isEqualTo("/x/{id}");
@@ -222,26 +215,6 @@ class HttpServerRouterProcessTests {
                 assertThat(e.code()).isEqualTo(405);
                 assertThat(e.headers().getFirst("allow")).isEqualTo("GET, POST");
             });
-    }
-
-    private HttpServerConfig config(boolean ignoreTrailingSlash) {
-        return new HttpServerConfig_Impl(
-            8080,
-            ignoreTrailingSlash,
-            Duration.ofSeconds(1),
-            Duration.ofSeconds(1),
-            false,
-            false,
-            false,
-            true,
-            Duration.ofMillis(100),
-            Size.ofBytesBinary(1024),
-            new $HttpServerTelemetryConfig_ConfigValueMapper.HttpServerTelemetryConfig_Impl(
-                new $HttpServerTelemetryConfig_HttpServerLoggingConfig_ConfigValueMapper.HttpServerLoggingConfig_Defaults(),
-                new $HttpServerTelemetryConfig_HttpServerMetricsConfig_ConfigValueMapper.HttpServerMetricsConfig_Defaults(),
-                new $HttpServerTelemetryConfig_HttpServerTracingConfig_ConfigValueMapper.HttpServerTracingConfig_Defaults()
-            )
-        );
     }
 
     private HttpServerRequestHandler handler(String method, String route) {

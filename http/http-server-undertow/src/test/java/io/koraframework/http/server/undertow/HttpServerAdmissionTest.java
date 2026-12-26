@@ -253,7 +253,7 @@ class HttpServerAdmissionTest {
         };
         var undertowConfig = new UndertowConfig() {};
         var factory = new UndertowHttpServerFactoryModule("admission-test", "httpServer");
-        var router = new HttpServerRouter(List.of(handlers), interceptors, config);
+        var router = new HttpServerRouter(List.of(handlers), interceptors, config.ignoreTrailingSlash());
         var handler = factory.handler(() -> undertowConfig, config, router, (_, _, _) -> telemetry, admission);
         this.server = factory.server(null, () -> undertowConfig, () -> handler, () -> config, null);
         this.server.init();

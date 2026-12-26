@@ -2,11 +2,9 @@ package io.koraframework.http.server.common.router;
 
 
 import io.koraframework.http.common.header.HttpHeaders;
-import io.koraframework.http.server.common.HttpServerConfig;
 import io.koraframework.http.server.common.interceptor.HttpServerInterceptor;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.request.HttpServerRequestHandler;
-import io.koraframework.http.server.common.request.RoutedHttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
 import org.jspecify.annotations.Nullable;
@@ -31,13 +29,13 @@ import java.util.*;
  *     <li>if no method-specific route matches, consult the method-independent matcher and select
  *     either the {@code 405} handler or the {@code 404} handler;</li>
  *     <li>wrap the original request in a
- *     {@link io.koraframework.http.server.common.request.RoutedHttpServerRequest} containing the
+ *     {@link RoutedHttpServerRequest} containing the
  *     matched template and captured parameters;</li>
  *     <li>return an invocation that executes the configured interceptor chain followed by the
  *     selected request handler.</li>
  * </ol>
  *
- * <p>When {@link HttpServerConfig#ignoreTrailingSlash()} is enabled, an additional route variant
+ * <p>When {@code ignoreTrailingSlash} is enabled, an additional route variant
  * with the opposite trailing-slash form is registered, except for terminal-wildcard templates and the root {@code /}.
  * Equivalent templates for the same HTTP method are rejected during construction. Interceptors
  * are ordered deterministically by their class simple name and the resulting chain is also built
@@ -64,11 +62,11 @@ public class HttpServerRouter {
      *
      * @param handlers registered HTTP request handlers
      * @param interceptors interceptors applied to every routed invocation
-     * @param config server configuration controlling routing options such as trailing-slash handling
+     * @param ignoreTrailingSlash whether to also register every route with the opposite trailing-slash form
      * @throws IllegalStateException if the same HTTP method contains equivalent route templates
      * @throws IllegalArgumentException if a route template is invalid
      */
-    public HttpServerRouter(Iterable<HttpServerRequestHandler> handlers, Iterable<HttpServerInterceptor> interceptors, HttpServerConfig config) {
+    public HttpServerRouter(Iterable<HttpServerRequestHandler> handlers, Iterable<HttpServerInterceptor> interceptors, boolean ignoreTrailingSlash) {
         var matcherBuilders = new HashMap<String, HybridPathTemplateMatcher.Builder<HttpServerRequestHandler.HandlerFunction>>();
         var allMethodMatcherBuilder = HybridPathTemplateMatcher.<Boolean>builder();
         for (var h : handlers) {
@@ -84,7 +82,7 @@ public class HttpServerRouter {
                 throw new IllegalStateException("Cannot add path template %s, matcher already contains an equivalent pattern %s".formatted(route, oldValue.getKey().templateString()));
             }
             allMethodMatcherBuilder.add(route, Boolean.TRUE);
-            if (config.ignoreTrailingSlash()) {
+            if (ignoreTrailingSlash) {
                 var lastRouteChar = route.charAt(route.length() - 1);
                 // "/" has no slashless variant: "" is equivalent to "/"
                 if (lastRouteChar != '*' && route.length() > 1) {
@@ -123,7 +121,7 @@ public class HttpServerRouter {
      * Resolves an unrouted request and creates its executable invocation.
      *
      * <p>The returned invocation always contains a
-     * {@link io.koraframework.http.server.common.request.RoutedHttpServerRequest}. For a matched
+     * {@link RoutedHttpServerRequest}. For a matched
      * route it exposes the matched template and captured parameters. For an unmatched route the
      * template is {@code null} and the parameter map is empty. A method mismatch is represented by
      * an invocation whose handler produces {@code 405 Method Not Allowed} with an {@code Allow}

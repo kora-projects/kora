@@ -1,6 +1,7 @@
 package io.koraframework.camunda.rest.telemetry.impl;
 
 import io.koraframework.camunda.rest.telemetry.CamundaRestObservation;
+import io.koraframework.http.server.common.router.RoutedHttpServerRequest;
 import io.koraframework.http.server.undertow.request.UndertowUnroutedHttpRequest;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
@@ -9,7 +10,6 @@ import io.undertow.server.HttpServerExchange;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.http.common.HttpResultCode;
 import io.koraframework.http.common.header.HttpHeaders;
-import io.koraframework.http.server.common.request.RoutedHttpServerRequest;
 
 import java.util.Map;
 import java.util.Objects;

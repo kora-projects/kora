@@ -6,7 +6,6 @@ import io.koraframework.http.common.body.HttpBodyOutput;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
-import io.koraframework.http.server.common.response.HttpServerResponseMapper;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;

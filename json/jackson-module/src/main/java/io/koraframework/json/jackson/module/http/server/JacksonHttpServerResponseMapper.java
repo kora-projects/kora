@@ -3,7 +3,7 @@ package io.koraframework.json.jackson.module.http.server;
 import io.koraframework.application.graph.TypeRef;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
-import io.koraframework.http.server.common.response.HttpServerResponseMapper;
+import io.koraframework.http.server.common.response.mapper.HttpServerResponseMapper;
 import io.koraframework.json.jackson.module.http.JacksonHttpBodyOutput;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.ObjectWriter;

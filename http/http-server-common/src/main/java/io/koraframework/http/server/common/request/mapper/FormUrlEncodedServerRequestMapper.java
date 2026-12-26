@@ -3,7 +3,6 @@ package io.koraframework.http.server.common.request.mapper;
 import io.koraframework.http.common.form.FormUrlEncoded;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
 
 import org.jspecify.annotations.Nullable;
 

@@ -73,8 +73,8 @@ public final class Classes {
     public static final ClassName httpServerInterceptChain = httpServerInterceptor.nestedClass("InterceptChain");
 
     public static final ClassName stringParameterReader = ClassName.get("io.koraframework.http.server.common.request", "HttpServerParameterReader");
-    public static final ClassName httpServerRequestMapper = ClassName.get("io.koraframework.http.server.common.request", "HttpServerRequestMapper");
-    public static final ClassName httpServerResponseMapper = ClassName.get("io.koraframework.http.server.common.response", "HttpServerResponseMapper");
+    public static final ClassName httpServerRequestMapper = ClassName.get("io.koraframework.http.server.common.request.mapper", "HttpServerRequestMapper");
+    public static final ClassName httpServerResponseMapper = ClassName.get("io.koraframework.http.server.common.response.mapper", "HttpServerResponseMapper");
     public static final ClassName enumStringParameterReader = ClassName.get("io.koraframework.http.server.common.request.mapper", "EnumHttpServerParameterReader");
 
     // Validation

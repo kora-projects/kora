@@ -1,7 +1,8 @@
-package io.koraframework.http.server.common.request;
+package io.koraframework.http.server.common.request.mapper;
 
 import org.jspecify.annotations.Nullable;
 import io.koraframework.common.annotation.Mapping;
+import io.koraframework.http.server.common.request.HttpServerRequest;
 
 /**
  * <b>Русский</b>: Контракт обработчика HTTP запроса в определенный тип данных

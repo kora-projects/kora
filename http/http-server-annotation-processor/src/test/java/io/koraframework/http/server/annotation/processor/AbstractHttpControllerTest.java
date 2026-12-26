@@ -9,8 +9,8 @@ import io.koraframework.http.server.annotation.processor.server.TestHttpServerRe
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.request.HttpServerRequestHandler;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
-import io.koraframework.http.server.common.response.HttpServerResponseMapper;
+import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper;
+import io.koraframework.http.server.common.response.mapper.HttpServerResponseMapper;
 import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import org.assertj.core.api.Assertions;
 import org.intellij.lang.annotations.Language;
@@ -36,7 +36,9 @@ public abstract class AbstractHttpControllerTest extends AbstractAnnotationProce
             import io.koraframework.http.common.body.*;
             import io.koraframework.http.common.header.*;
             import io.koraframework.http.server.common.response.*;
+            import io.koraframework.http.server.common.response.mapper.*;
             import io.koraframework.http.server.common.request.*;
+            import io.koraframework.http.server.common.request.mapper.*;
             import io.koraframework.http.server.common.interceptor.*;
             import static io.koraframework.http.common.HttpMethod.GET;
             import java.util.concurrent.CompletionStage;

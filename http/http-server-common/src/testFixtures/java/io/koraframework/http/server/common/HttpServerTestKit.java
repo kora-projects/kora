@@ -16,7 +16,7 @@ import io.koraframework.http.server.common.$HttpServerConfig_ConfigValueMapper.H
 import io.koraframework.http.server.common.interceptor.HttpServerInterceptor;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.request.HttpServerRequestHandler;
-import io.koraframework.http.server.common.request.HttpServerRequestMapper;
+import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapper;
 import io.koraframework.http.server.common.request.mapper.HttpServerRequestMapperModule;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
@@ -92,7 +92,7 @@ public abstract class HttpServerTestKit {
             new MetricsHandler($SystemHttpServerConfig_ConfigValueMapper.DEFAULTS, valueOf(Optional.of(registry)))
         ),
         List.of(),
-        $HttpServerConfig_ConfigValueMapper.DEFAULTS
+        $HttpServerConfig_ConfigValueMapper.DEFAULTS.ignoreTrailingSlash()
     );
 
     private volatile HttpServer httpServer = null;
@@ -1596,7 +1596,7 @@ public abstract class HttpServerTestKit {
                 new $HttpServerTelemetryConfig_HttpServerTracingConfig_ConfigValueMapper.HttpServerTracingConfig_Defaults()
             )
         );
-        var publicApiHandler = new HttpServerRouter(List.of(handlers), interceptors, config);
+        var publicApiHandler = new HttpServerRouter(List.of(handlers), interceptors, config.ignoreTrailingSlash());
         this.httpServer = this.httpServer(valueOf(config), publicApiHandler, this.telemetry);
         try {
             this.httpServer.init();

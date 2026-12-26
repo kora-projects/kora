@@ -1,11 +1,11 @@
-package io.koraframework.http.server.common.request;
+package io.koraframework.http.server.common.router;
 
-import io.koraframework.http.server.common.router.UnroutedHttpRequest;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.common.cookie.Cookie;
 import io.koraframework.http.common.cookie.Cookies;
 import io.koraframework.http.common.header.HttpHeaders;
+import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponseException;
 
 import java.util.ArrayList;

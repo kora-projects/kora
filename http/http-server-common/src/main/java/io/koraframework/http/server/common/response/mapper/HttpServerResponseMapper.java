@@ -1,8 +1,9 @@
-package io.koraframework.http.server.common.response;
+package io.koraframework.http.server.common.response.mapper;
 
 import org.jspecify.annotations.Nullable;
 import io.koraframework.common.annotation.Mapping;
 import io.koraframework.http.server.common.request.HttpServerRequest;
+import io.koraframework.http.server.common.response.HttpServerResponse;
 
 import java.io.IOException;
 
