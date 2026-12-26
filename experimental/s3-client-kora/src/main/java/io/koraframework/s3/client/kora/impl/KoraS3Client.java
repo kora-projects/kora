@@ -3,9 +3,7 @@ package io.koraframework.s3.client.kora.impl;
 import io.koraframework.common.telemetry.Observation;
 import io.koraframework.http.client.common.HttpClient;
 import io.koraframework.http.client.common.request.HttpClientRequest;
-import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.body.HttpBody;
-import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.common.header.MutableHttpHeaders;
 import io.koraframework.s3.client.kora.S3Client;
@@ -17,19 +15,14 @@ import io.koraframework.s3.client.kora.model.request.*;
 import io.koraframework.s3.client.kora.model.response.*;
 import io.koraframework.s3.client.kora.model.response.ListBucketResult;
 import io.koraframework.s3.client.kora.model.response.ListMultipartUploadsResult;
-import io.koraframework.s3.client.kora.model.response.ListMultipartUploadsResult.Upload;
 import io.koraframework.s3.client.kora.model.response.ListPartsResult;
 import io.koraframework.s3.client.kora.telemetry.S3ClientTelemetry;
 import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 public class KoraS3Client implements S3Client {
@@ -138,7 +131,7 @@ public class KoraS3Client implements S3Client {
                             return null;
                         }
                         try (var body = rs.body()) {
-                            throw parseS3Exception(rs, body);
+                            throw S3ErrorParser.parse(rs, body);
                         }
                     }
                 } catch (S3ClientException e) {
@@ -184,7 +177,7 @@ public class KoraS3Client implements S3Client {
                     if (rs.code() == 404) { // no such bucket
                         return;
                     }
-                    throw parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -227,7 +220,7 @@ public class KoraS3Client implements S3Client {
                     if (rs.code() == HttpURLConnection.HTTP_NOT_FOUND) { // no such bucket
                         return;
                     }
-                    throw parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -273,7 +266,7 @@ public class KoraS3Client implements S3Client {
                     if (rs.code() == HttpURLConnection.HTTP_OK) {
                         return rs.headers().getFirst("ETag");
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -321,7 +314,7 @@ public class KoraS3Client implements S3Client {
                     if (rs.code() == HttpURLConnection.HTTP_OK) {
                         return rs.headers().getFirst("ETag");
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -416,32 +409,10 @@ public class KoraS3Client implements S3Client {
                             try (var is = body.asInputStream()) {
                                 var bytes = is.readAllBytes();
                                 var listResult = io.koraframework.s3.client.kora.impl.xml.ListBucketResult.fromXml(new ByteArrayInputStream(bytes));
-                                var result = new ArrayList<ListBucketResult.ListBucketItem>(listResult.contents() == null ? 0 : listResult.contents().size());
-                                if (listResult.contents() != null) for (var content : listResult.contents()) {
-                                    var accessor = DateTimeFormatter.ISO_OFFSET_DATE_TIME.parse(content.lastModified());
-                                    var modified = Instant.from(accessor);
-                                    var meta = new ListBucketResult.ListBucketItem(
-                                        bucket,
-                                        content.key(),
-                                        content.eTag(),
-                                        content.checksumType(),
-                                        content.checksumAlgorithm(),
-                                        modified,
-                                        content.size(),
-                                        content.storageClass(),
-                                        content.owner() == null ? null : new ListBucketResult.ListBucketItemOwner(content.owner().displayName(), content.owner().id())
-                                    );
-                                    result.add(meta);
-                                }
-                                return new ListBucketResult(
-                                    listResult.commonPrefixes(),
-                                    listResult.keyCount(),
-                                    listResult.nextContinuationToken(),
-                                    result
-                                );
+                                return S3XmlMapper.toListBucketResult(bucket, listResult);
                             }
                         }
-                        throw parseS3Exception(rs, body);
+                        throw S3ErrorParser.parse(rs, body);
                     }
                 } catch (S3ClientException e) {
                     observation.observeError(e);
@@ -486,7 +457,7 @@ public class KoraS3Client implements S3Client {
                         observation.observeUploadId(result.uploadId());
                         return result.uploadId();
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -523,7 +494,7 @@ public class KoraS3Client implements S3Client {
                     if (rs.code() == HttpURLConnection.HTTP_NO_CONTENT) {
                         return;
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -542,20 +513,7 @@ public class KoraS3Client implements S3Client {
         observation.observeKey(key);
         return Observation.scoped(observation)
             .call(() -> {
-                var rqParts = new ArrayList<CompleteMultipartUploadRequest.Part>();
-                for (var part : parts) {
-                    rqParts.add(new CompleteMultipartUploadRequest.Part(
-                        part.checksumCRC32(),
-                        part.checksumCRC32C(),
-                        part.checksumCRC64NVME(),
-                        part.checksumSHA1(),
-                        part.checksumSHA256(),
-                        part.eTag(),
-                        part.partNumber()
-                    ));
-                }
-                var completeRequest = new CompleteMultipartUploadRequest(rqParts);
-                var xml = completeRequest.toXml();
+                var xml = S3XmlMapper.toCompleteMultipartUploadRequest(parts).toXml();
                 var sha256 = DigestUtils.sha256(xml, 0, xml.length).hex();
                 var uri = this.uriHelper.uri(bucket, key, "uploadId=" + uploadId);
                 var completeSize = Long.toString(parts.stream().mapToLong(UploadedPart::size).sum());
@@ -579,7 +537,7 @@ public class KoraS3Client implements S3Client {
                         var result = CompleteMultipartUploadResult.fromXml(body.asInputStream());
                         return result.etag();
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -621,22 +579,10 @@ public class KoraS3Client implements S3Client {
                     observation.observeAwsExtendedId(rs.headers().getFirst("x-amz-id-2"));
                     if (rs.code() == HttpURLConnection.HTTP_OK) {
                         var xml = io.koraframework.s3.client.kora.impl.xml.ListMultipartUploadsResult.fromXml(rs.body().asInputStream());
-                        var uploads = new ArrayList<Upload>();
-                        for (var upload : xml.uploads()) {
-                            uploads.add(new Upload(
-                                upload.key(),
-                                upload.uploadId(),
-                                upload.initiated()
-                            ));
-                        }
-                        return new ListMultipartUploadsResult(
-                            xml.nextKeyMarker(),
-                            xml.nextUploadIdMarker(),
-                            uploads
-                        );
+                        return S3XmlMapper.toListMultipartUploadsResult(xml);
                     }
                     try (var body = rs.body()) {
-                        throw KoraS3Client.parseS3Exception(rs, body);
+                        throw S3ErrorParser.parse(rs, body);
                     }
                 } catch (S3ClientException e) {
                     observation.observeError(e);
@@ -690,7 +636,7 @@ public class KoraS3Client implements S3Client {
                             null, null, null, null, sha256Base64, etag, partNumber, len
                         );
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -744,7 +690,7 @@ public class KoraS3Client implements S3Client {
                             null, null, null, null, httpBody.sha256(), etag, partNumber, len
                         );
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -786,27 +732,9 @@ public class KoraS3Client implements S3Client {
                     if (rs.code() == HttpURLConnection.HTTP_OK) {
                         var listPartsResult = io.koraframework.s3.client.kora.impl.xml.ListPartsResult.fromXml(body.asInputStream());
                         observation.observeUploadId(listPartsResult.uploadId());
-                        var parts = new ArrayList<UploadedPart>(listPartsResult.parts().size());
-                        for (var part : listPartsResult.parts()) {
-                            parts.add(new UploadedPart(
-                                part.checksumCRC32(),
-                                part.checksumCRC32C(),
-                                part.checksumCRC64NVME(),
-                                part.checksumSHA1(),
-                                part.checksumSHA256(),
-                                part.eTag(),
-                                part.partNumber(),
-                                part.size()
-                            ));
-                        }
-                        return new ListPartsResult(
-                            listPartsResult.partNumberMarker(),
-                            listPartsResult.nextPartNumberMarker(),
-                            listPartsResult.isTruncated(),
-                            parts
-                        );
+                        return S3XmlMapper.toListPartsResult(listPartsResult);
                     }
-                    throw KoraS3Client.parseS3Exception(rs, body);
+                    throw S3ErrorParser.parse(rs, body);
                 } catch (S3ClientException e) {
                     observation.observeError(e);
                     throw e;
@@ -841,24 +769,5 @@ public class KoraS3Client implements S3Client {
         return credentials instanceof S3RequestSigner s
             ? s
             : new S3RequestSigner(credentials.accessKey(), credentials.secretKey());
-    }
-
-    static S3ClientException parseS3Exception(HttpClientResponse rs, HttpBodyInput body) {
-        try (var is = body.asInputStream()) {
-            var bytes = is.readAllBytes();
-            try {
-                var s3Error = S3Error.fromXml(new ByteArrayInputStream(bytes));
-                if ("NoSuchKey".equals(s3Error.code())) {
-                    throw new S3ClientNoSuchKeyException(rs.code(), s3Error.code(), s3Error.message(), s3Error.requestId());
-                }
-                throw new S3ClientErrorException(rs.code(), s3Error.code(), s3Error.message(), s3Error.requestId());
-            } catch (S3ClientException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new S3ClientResponseException("Unexpected response from s3: code=%s, body=%s".formatted(rs.code(), new String(bytes, StandardCharsets.UTF_8)), e, rs.code());
-            }
-        } catch (IOException e) {
-            throw new S3ClientUnknownException(e);
-        }
     }
 }
