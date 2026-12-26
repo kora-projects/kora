@@ -56,6 +56,7 @@ class ConfigValueMapperModuleTest {
             Map.entry("long", 1.5),
             Map.entry("uuid", "not-a-uuid"),
             Map.entry("size", "10 megs"),
+            Map.entry("negativeSize", -1),
             Map.entry("pattern", "("),
             Map.entry("localDate", "not-a-date"),
             Map.entry("localTime", "not-a-time"),
@@ -68,6 +69,7 @@ class ConfigValueMapperModuleTest {
         assertInvalid(module.longConfigValueMapper(), config, "svc.long");
         assertInvalid(module.uuidConfigValueMapper(), config, "svc.uuid");
         assertInvalid(module.sizeConfigValueMapper(), config, "svc.size");
+        assertInvalid(module.sizeConfigValueMapper(), config, "svc.negativeSize");
         assertInvalid(module.patternConfigValueMapper(), config, "svc.pattern");
         assertInvalid(module.localDateConfigValueMapper(), config, "svc.localDate");
         assertInvalid(module.localTimeConfigValueMapper(), config, "svc.localTime");

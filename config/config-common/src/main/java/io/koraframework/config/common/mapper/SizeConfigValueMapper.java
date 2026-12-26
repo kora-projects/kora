@@ -14,10 +14,10 @@ public final class SizeConfigValueMapper implements ConfigValueMapper<Size> {
             return null;
         }
 
-        return switch (value) {
+        return ConfigValueException.handle(value, v -> switch (v) {
             case ConfigValue.NumberValue number -> Size.ofBytesBinary(number.value().longValue());
-            case ConfigValue.StringValue string -> ConfigValueException.handle(value, v -> Size.parse(string.value()));
-            default -> throw ConfigValueException.unexpectedValueType(value, ConfigValue.StringValue.class);
-        };
+            case ConfigValue.StringValue string -> Size.parse(string.value());
+            default -> throw ConfigValueException.unexpectedValueType(v, ConfigValue.StringValue.class);
+        });
     }
 }
