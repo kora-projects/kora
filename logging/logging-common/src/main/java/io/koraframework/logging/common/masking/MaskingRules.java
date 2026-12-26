@@ -62,7 +62,7 @@ public class MaskingRules<T> extends MaskingPathRules implements Mapping.Mapping
          *
          * @param path     field names from the root, one element per name: a dot is a part of the name and {@code *}
          *                 matches any one name. A single name matches at any depth, so a single {@code *} matches every
-         *                 value
+         *                 value. An object or an array that a rule matches is masked as a whole
          * @param strategy strategy used to replace matched values
          * @throws IllegalArgumentException if {@code path} is empty
          */

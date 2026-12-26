@@ -118,7 +118,7 @@ public class MaskingPathRules {
         private Encoded(List<Rule> fields, List<Rule> paths, List<Rule> unmatched, Charset charset) {
             this.rules = encode(Stream.concat(
                 paths.stream().map(rule -> new Target(rule, false, true)),
-                fields.stream().map(rule -> new Target(rule, true, false))
+                fields.stream().map(rule -> new Target(new Rule(List.of(rule.path().getFirst()), rule.strategy()), true, false))
             ).toList(), charset);
             this.unmatched = encode(unmatched.stream().map(rule -> new Target(rule, rule.path().size() == 1, true)).toList(), charset);
         }
@@ -204,7 +204,7 @@ public class MaskingPathRules {
         private record EncodedRule(byte[][] names, boolean atAnyDepth, MaskingStrategy strategy) {
 
             boolean matches(byte[] source, int[] starts, int[] ends, int depth) {
-                if (this.atAnyDepth ? this.names.length > depth : this.names.length != depth) {
+                if (!this.atAnyDepth && this.names.length != depth) {
                     return false;
                 }
                 var offset = depth - this.names.length;

@@ -468,7 +468,12 @@ class MaskingRulesTest extends AbstractLogAspectTest {
     @Test
     void maskInTypeWithoutJson() throws Exception {
         super.compile(List.of(new LoggingAnnotationProcessor()), """
-            public record Info(@Mask(MaskingKeepLast.class) String secret, String login) {}
+            public interface HasToken {
+              @Mask(MaskingKeepLast.class)
+              String token();
+            }
+            """, """
+            public record Info(@Mask(MaskingKeepLast.class) String secret, String token, String login) implements HasToken {}
             """, """
             @Mask
             @Json
@@ -476,6 +481,7 @@ class MaskingRulesTest extends AbstractLogAspectTest {
             """).assertSuccess();
 
         assertThat(this.strategy("Order", "info", "secret")).isEqualTo(MaskingKeepLast.class);
+        assertThat(this.strategy("Order", "info", "token")).isEqualTo(MaskingKeepLast.class);
         assertThat(this.strategy("Order", "info", "login")).isNull();
     }
 

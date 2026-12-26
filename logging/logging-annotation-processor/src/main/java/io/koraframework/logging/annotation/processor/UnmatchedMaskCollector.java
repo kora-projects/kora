@@ -224,7 +224,7 @@ final class UnmatchedMaskCollector {
         var isSealed = type.getModifiers().contains(Modifier.SEALED);
         var isTraversed = isSealed || MaskingRulesProcessor.isJsonOrMasked(type);
         var typeMask = MaskingRulesProcessor.findMask(type);
-        var accessorMasks = this.accessorMasks(type, isTraversed);
+        var accessorMasks = this.accessorMasks(type);
         var nameConverter = CommonUtils.getNameConverter(type);
         var masks = new ArrayList<MaskedField>();
         var fields = new ArrayList<WrittenField>();
@@ -263,7 +263,7 @@ final class UnmatchedMaskCollector {
     /**
      * @return {@code @Mask} of the accessors by field name, those of the type itself take precedence over inherited ones
      */
-    private Map<String, AnnotationMirror> accessorMasks(TypeElement type, boolean withInherited) {
+    private Map<String, AnnotationMirror> accessorMasks(TypeElement type) {
         var masks = new HashMap<String, AnnotationMirror>();
         var supertypes = new LinkedHashSet<>(List.of(type));
         var queue = new ArrayDeque<>(supertypes);
@@ -279,7 +279,7 @@ final class UnmatchedMaskCollector {
                     }
                 }
             }
-            for (var supertype : withInherited ? this.types.directSupertypes(element.asType()) : List.<TypeMirror>of()) {
+            for (var supertype : this.types.directSupertypes(element.asType())) {
                 var superElement = (TypeElement) this.types.asElement(supertype);
                 if (supertypes.add(superElement)) {
                     queue.add(superElement);

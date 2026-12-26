@@ -480,7 +480,13 @@ class MaskingRulesTest : AbstractLogAspectTest() {
         compileRules(
             rulesOnly,
             """
-            data class Info(@Mask(MaskingKeepLast::class) val secret: String, val login: String)
+            interface HasToken {
+                @get:Mask(MaskingKeepLast::class)
+                val token: String
+            }
+            """.trimIndent(),
+            """
+            data class Info(@Mask(MaskingKeepLast::class) val secret: String, override val token: String, val login: String) : HasToken
             """.trimIndent(),
             """
             @Mask
@@ -490,6 +496,7 @@ class MaskingRulesTest : AbstractLogAspectTest() {
         )
 
         assertThat(strategy("Order", "info", "secret")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "info", "token")).isEqualTo(MaskingKeepLast::class.java)
         assertThat(strategy("Order", "info", "login")).isNull()
     }
 

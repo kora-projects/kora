@@ -192,7 +192,7 @@ internal class UnmatchedMaskCollector(
         val isSealed = type.modifiers.contains(Modifier.SEALED)
         val isTraversed = isSealed || type.isJsonOrMasked()
         val typeMask = type.findAnnotation(LoggingTypes.mask)
-        val accessorMasks = accessorMasks(type, isTraversed)
+        val accessorMasks = accessorMasks(type)
         val masks = ArrayList<MaskedField>()
         val fields = ArrayList<WrittenField>()
         val references = LinkedHashMap<String, KSClassDeclaration>()
@@ -240,10 +240,9 @@ internal class UnmatchedMaskCollector(
     /**
      * @return `@Mask` of the getters by property name, those of the type itself take precedence over inherited ones
      */
-    private fun accessorMasks(type: KSClassDeclaration, withInherited: Boolean): Map<String, KSAnnotation> {
+    private fun accessorMasks(type: KSClassDeclaration): Map<String, KSAnnotation> {
         val masks = HashMap<String, KSAnnotation>()
-        val supertypes = if (withInherited) type.getAllSuperTypes().map { it.declaration } else emptySequence()
-        val declarations = sequenceOf<KSDeclaration>(type) + supertypes
+        val declarations = sequenceOf<KSDeclaration>(type) + type.getAllSuperTypes().map { it.declaration }
         for (accessor in declarations.filterIsInstance<KSClassDeclaration>().flatMap { it.declarations }) {
             val name = accessor.simpleName.asString()
             if (accessor is KSPropertyDeclaration) {
