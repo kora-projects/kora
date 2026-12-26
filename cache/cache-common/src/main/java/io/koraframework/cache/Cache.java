@@ -13,7 +13,7 @@ import java.util.function.Function;
  */
 public interface Cache<K, V> {
 
-    default LoadableCache<K, V> asLoadableSimple(Function<K, @Nullable V> cacheLoader) {
+    default LoadableCache<K, V> asLoadableSimple(Function<K, ? extends @Nullable V> cacheLoader) {
         return new LoadableCacheImpl<>(this, (keys) -> {
             final Map<K, V> result = new HashMap<>();
 
