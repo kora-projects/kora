@@ -252,14 +252,17 @@ final class KafkaPublisherGenerator {
             methodBuilder.addStatement("var _topic = this.topicConfig.$N().topic()", topicVariable);
         }
         methodBuilder.addStatement("var _observation = this.telemetry.observeSend(_topic)");
+        var isAsync = CommonUtils.isFuture(publishMethod.getReturnType()) || CommonUtils.isCompletionStage(publishMethod.getReturnType());
         var code = CommonUtils.observe("_observation", "call", b -> {
+            b.addStatement("final $T _record", ParameterizedTypeName.get(producerRecord, ArrayTypeName.of(TypeName.BYTE), ArrayTypeName.of(TypeName.BYTE)));
+            b.beginControlFlow("try");
             if (publishData.recordVar() != null) {
                 var record = publishData.recordVar().getSimpleName();
                 b.addStatement("_observation.observeData($N.key(), $N.value())", record, record);
                 b.addStatement("var _headers = $N.headers()", record);
                 b.addStatement("var _key = $N.serialize($N.topic(), _headers, $N.key())", keyParserName, record, record);
                 b.addStatement("var _value = $N.serialize($N.topic(), _headers, $N.value())", valueParserName, record, record);
-                b.addStatement("var _record = new $T<>($N.topic(), $N.partition(), $N.timestamp(), _key, _value, _headers)", producerRecord, record, record, record);
+                b.addStatement("_record = new $T<>($N.topic(), $N.partition(), $N.timestamp(), _key, _value, _headers)", producerRecord, record, record, record);
             } else {
                 if (publishData.keyVar() != null) {
                     b.addStatement("_observation.observeData($N, $N)", publishData.keyVar().getSimpleName(), publishData.valueVar().getSimpleName());
@@ -278,13 +281,17 @@ final class KafkaPublisherGenerator {
                     b.addStatement("var _key = $N.serialize(_topic, _headers, $N)", keyParserName, publishData.keyVar().getSimpleName());
                 }
                 b.addStatement("var _value = $N.serialize(_topic, _headers, $N)", valueParserName, publishData.valueVar().getSimpleName());
-                b.addStatement("var _record = new $T<>(_topic, _partition, null, _key, _value, _headers)", producerRecord);
+                b.addStatement("_record = new $T<>(_topic, _partition, null, _key, _value, _headers)", producerRecord);
             }
             b.addStatement("_observation.observeRecord(_record)");
-            if (CommonUtils.isFuture(publishMethod.getReturnType()) || CommonUtils.isCompletionStage(publishMethod.getReturnType())) {
+            b.nextControlFlow("catch (Throwable _t)");
+            b.addStatement("_observation.observeError(_t)");
+            b.addStatement("_observation.end()");
+            b.addStatement("throw _t");
+            b.endControlFlow();
+            if (isAsync) {
                 b.addStatement("var _future = new $T<$T>()", CompletableFuture.class, KafkaClassNames.recordMetadata);
-                b.add("this.delegate.send(_record, (_meta, _ex) -> {$>\n");
-                b.addStatement("_observation.onCompletion(_meta, _ex)");
+                b.add("this.sendObserved(_record, _observation, (_meta, _ex) -> {$>\n");
                 if (publishData.callback() != null) {
                     b.addStatement("$N.onCompletion(_meta, _ex)", publishData.callback().getSimpleName());
                 }
@@ -296,16 +303,9 @@ final class KafkaPublisherGenerator {
                 b.add("$<\n});\n");
                 b.addStatement("return _future");
             } else {
+                var callback = publishData.callback() == null ? CodeBlock.of("null") : CodeBlock.of("$N", publishData.callback().getSimpleName());
                 b.add("try {$>\n");
-                b.add("return ");
-                if (publishData.callback() != null) {
-                    b.add("this.delegate.send(_record, (_meta, _ex) -> {$>\n");
-                    b.addStatement("_observation.onCompletion(_meta, _ex)");
-                    b.add("$N.onCompletion(_meta, _ex);", publishData.callback().getSimpleName());
-                    b.add("$<\n}).get();");
-                } else {
-                    b.add("this.delegate.send(_record, _observation).get();");
-                }
+                b.add("return this.sendObserved(_record, _observation, $L).get();", callback);
                 b.add("$<\n} catch (InterruptedException e) {$>\n");
                 b.add("throw new $T(e);", recordPublisherException);
                 b.add("$<\n} catch ($T e) {$>\n", ExecutionException.class);
@@ -334,7 +334,7 @@ final class KafkaPublisherGenerator {
 
         var constructor = MethodSpec.constructorBuilder();
         for (int i = 0; i < publishMethods.size(); i++) {
-            if (AnnotationUtils.isAnnotationPresent(publishMethods.get(0), kafkaTopicAnnotation)) {
+            if (AnnotationUtils.isAnnotationPresent(publishMethods.get(i), kafkaTopicAnnotation)) {
                 constructor.addParameter(publisherTopicConfig, "topic" + i);
             }
         }
@@ -359,17 +359,18 @@ final class KafkaPublisherGenerator {
             .addCode("return new $T(\n$>", configTypeName);
 
         var root = Objects.requireNonNull(AnnotationUtils.<String>parseAnnotationValueWithoutDefault(publisherAnnotation, "value"));
-        for (int i = 0; i < publishMethods.size(); i++) {
-            var method = publishMethods.get(i);
+        var first = true;
+        for (var method : publishMethods) {
             var annotation = AnnotationUtils.findAnnotation(method, kafkaTopicAnnotation);
             if (annotation != null) {
                 var path = Objects.requireNonNull(AnnotationUtils.<String>parseAnnotationValueWithoutDefault(annotation, "value"));
                 if (path.startsWith(".")) {
                     path = root + path;
                 }
-                if (i > 0) {
+                if (!first) {
                     m.addCode(",\n");
                 }
+                first = false;
                 m.addCode("mapper.mapOrThrow(config.get($S))", path);
             }
         }
