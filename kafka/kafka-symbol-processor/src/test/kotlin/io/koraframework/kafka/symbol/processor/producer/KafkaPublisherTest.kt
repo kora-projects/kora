@@ -455,4 +455,45 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
         )
         compileResult.assertSuccess()
     }
+
+    @Test
+    fun testPublisherWithRecordTypeAlias() {
+        compile0(
+            """
+            @KafkaPublisher("test")
+            interface TestProducer {
+              fun send(event: Event<Long>, callback: SendCallback)
+            }
+
+            typealias Event<V> = ProducerRecord<String, V>
+            typealias SendCallback = Callback
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val constructor = loadClass("\$TestProducer_Impl").constructors.single()
+        assertThat(constructor.genericParameterTypes.map { it.typeName }.filter { it.startsWith(Serializer::class.java.name) })
+            .containsExactly("${Serializer::class.java.name}<java.lang.String>", "${Serializer::class.java.name}<java.lang.Long>")
+    }
+
+    @Test
+    fun testPublisherWithHeadersAndCallbackTypeAliases() {
+        compile0(
+            """
+            @KafkaPublisher("test")
+            interface TestProducer {
+              @Topic("test.sendTopic")
+              fun send(value: String, headers: RecordHeaders, callback: SendCallback)
+            }
+
+            typealias RecordHeaders = Headers
+            typealias SendCallback = Callback
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val constructor = loadClass("\$TestProducer_Impl").constructors.single()
+        assertThat(constructor.genericParameterTypes.map { it.typeName }.filter { it.startsWith(Serializer::class.java.name) })
+            .containsExactly("${Serializer::class.java.name}<java.lang.String>")
+    }
 }

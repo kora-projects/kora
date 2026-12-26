@@ -1,6 +1,7 @@
 package io.koraframework.kafka.symbol.processor.utils
 
 import com.google.devtools.ksp.getDeclaredFunctions
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ParameterizedTypeName
@@ -11,6 +12,7 @@ import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kafka.symbol.processor.KafkaClassNames
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.TagUtils
 import io.koraframework.ksp.common.TagUtils.parseTag
 import io.koraframework.ksp.common.exception.ProcessingErrorException
@@ -34,14 +36,14 @@ object KafkaPublisherUtils {
     )
 
 
-    fun parsePublisherType(method: KSFunctionDeclaration): PublisherData {
+    fun parsePublisherType(method: KSFunctionDeclaration, resolver: Resolver): PublisherData {
         var key = null as KSValueParameter?
         var value = null as KSValueParameter?
         var headers = null as KSValueParameter?
         var record = null as KSValueParameter?
         var producerCallback = null as KSValueParameter?
         for (parameter in method.parameters) {
-            val type = parameter.type.toTypeName()
+            val type = parameter.type.resolve().expandAlias(resolver).toTypeName()
             if (type.isProducerCallback()) {
                 if (producerCallback != null) {
                     throw ProcessingErrorException(publisherSignatureError(method, "More than one Callback parameter was found.", "Keep only one Callback parameter."), parameter);
@@ -81,7 +83,7 @@ object KafkaPublisherUtils {
             value = parameter;
         }
         if (record != null) {
-            val recordType = record.type.resolve()
+            val recordType = record.type.resolve().expandAlias(resolver)
             val recordTypeName = recordType.toTypeName().copy(false, listOf()) as ParameterizedTypeName
             val keyType = recordTypeName.typeArguments[0]
             val valueType = recordTypeName.typeArguments[1]
@@ -93,12 +95,12 @@ object KafkaPublisherUtils {
             throw ProcessingErrorException(publisherSignatureError(method, "Key/value/headers signature has no @Topic annotation.", "Add @Topic to the publisher method, or use ProducerRecord if the topic should come from the record."), method);
         }
         requireNotNull(value)
-        val valueType = value.type.resolve().toTypeName().copy(false, listOf())
+        val valueType = value.type.resolve().expandAlias(resolver).toTypeName().copy(false, listOf())
         val valueTag = value.parseTag()
         if (key == null) {
             return PublisherData(null, null, valueType, valueTag, key, value, headers, record, producerCallback);
         }
-        val keyType = key.type.resolve().toTypeName().copy(false, listOf())
+        val keyType = key.type.resolve().expandAlias(resolver).toTypeName().copy(false, listOf())
         val keyTag = key.parseTag()
         return PublisherData(keyType, keyTag, valueType, valueTag, key, value, headers, record, producerCallback)
     }

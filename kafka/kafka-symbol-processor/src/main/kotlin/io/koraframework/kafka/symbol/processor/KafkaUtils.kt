@@ -11,6 +11,7 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.consumer
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.consumerRecord
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.consumerRecords
+import io.koraframework.kafka.symbol.processor.KafkaClassNames.headers
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.recordKeyDeserializationException
 import io.koraframework.kafka.symbol.processor.KafkaClassNames.recordValueDeserializationException
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
@@ -65,6 +66,8 @@ object KafkaUtils {
     }
 
     fun KSType.isConsumer() = isClass(consumer)
+
+    fun KSType.isHeaders() = isClass(headers)
 }
 
 
