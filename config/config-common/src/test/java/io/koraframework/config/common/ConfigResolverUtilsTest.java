@@ -1,13 +1,12 @@
-package io.koraframework.config.common.impl;
+package io.koraframework.config.common;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
-import io.koraframework.config.common.ConfigValue;
 
 import java.util.Map;
 
+import static io.koraframework.config.common.ConfigMappingUtils.fromMap;
 import static org.assertj.core.api.Assertions.assertThat;
-import static io.koraframework.config.common.util.ConfigMappingUtils.fromMap;
 
 class ConfigResolverUtilsTest {
     @Test

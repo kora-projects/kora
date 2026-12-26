@@ -1,11 +1,9 @@
-package io.koraframework.config.common.impl;
+package io.koraframework.config.common;
 
 import org.jspecify.annotations.Nullable;
-import io.koraframework.config.common.ConfigValuePath;
-import io.koraframework.config.common.PathElement;
 
-public record SimpleConfigValuePath(@Nullable PathElement last, @Nullable ConfigValuePath prev) implements ConfigValuePath {
-    public SimpleConfigValuePath {
+record SimpleConfigValuePath(@Nullable PathElement last, @Nullable ConfigValuePath prev) implements ConfigValuePath {
+    SimpleConfigValuePath {
         if (last == null && prev != null) {
             throw new IllegalArgumentException("Invalid config path: root path cannot have a previous path segment");
         }

@@ -3,9 +3,10 @@ package io.koraframework.config.yaml;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.config.common.ConfigModule;
 import io.koraframework.config.common.Config;
+import io.koraframework.config.common.ConfigMappingUtils;
+import io.koraframework.config.common.ConfigMergingUtils;
 import io.koraframework.config.common.annotation.ApplicationConfig;
-import io.koraframework.config.common.util.ConfigMappingUtils;
-import io.koraframework.config.common.util.ConfigMergingUtils;
+import io.koraframework.config.common.mapper.ConfigValueMapperModule;
 import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.FileConfigOrigin;
 import io.koraframework.config.common.origin.ResourceConfigOrigin;
@@ -17,7 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Map;
 
-public interface YamlConfigModule extends ConfigModule {
+public interface YamlConfigModule extends ConfigModule, ConfigValueMapperModule {
 
     @ApplicationConfig
     default ConfigOrigin applicationConfigOrigin() throws URISyntaxException {

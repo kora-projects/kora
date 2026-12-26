@@ -1,10 +1,10 @@
-package io.koraframework.config.common.util;
+package io.koraframework.config.common.mapper;
 
-public final class ConfigValueMapperUtils {
+final class ConfigValueMapperUtils {
 
     private ConfigValueMapperUtils() { }
 
-    public static String unicodeTrim(String s) {
+    static String unicodeTrim(String s) {
         // this is dumb because it looks like there aren't any whitespace
         // characters that need surrogate encoding. But, points for
         // pedantic correctness! It's future-proof or something.

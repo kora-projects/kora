@@ -245,7 +245,7 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
             nextControlFlow("else")
             addStatement(
                 "throw %T.unexpectedValueType(value, %T.StringValue::class.java)",
-                ClassName("io.koraframework.config.common.exception", "ConfigValueException"),
+                ClassName("io.koraframework.config.common", "ConfigValueException"),
                 CommonClassNames.configValue
             )
         }

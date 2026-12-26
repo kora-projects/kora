@@ -1,9 +1,5 @@
-package io.koraframework.config.common.util;
+package io.koraframework.config.common;
 
-import io.koraframework.config.common.Config;
-import io.koraframework.config.common.ConfigValue;
-import io.koraframework.config.common.ConfigValuePath;
-import io.koraframework.config.common.impl.SimpleConfig;
 import io.koraframework.config.common.origin.EnvironmentOrigin;
 import io.koraframework.config.common.origin.SystemPropertiesOrigin;
 
@@ -11,7 +7,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 
-public final class ConfigResolverUtils {
+final class ConfigResolverUtils {
 
     private ConfigResolverUtils() { }
 

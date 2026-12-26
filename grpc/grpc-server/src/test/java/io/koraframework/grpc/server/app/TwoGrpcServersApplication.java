@@ -4,8 +4,8 @@ import io.koraframework.common.annotation.KoraApp;
 import io.koraframework.common.annotation.FactoryModule;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.config.common.Config;
+import io.koraframework.config.common.ConfigMappingUtils;
 import io.koraframework.config.common.mapper.ConfigValueMapperModule;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 import io.koraframework.grpc.server.GrpcServerFactoryModule;
 import io.koraframework.grpc.server.GrpcServerModule;
 

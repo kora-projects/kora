@@ -1,10 +1,10 @@
 package io.koraframework.config.symbol.processor
 
+import io.koraframework.config.common.ConfigMappingUtils
 import io.koraframework.config.common.ConfigValue.NullValue
 import io.koraframework.config.common.ConfigValue.StringValue
-import io.koraframework.config.common.exception.ConfigValueException
+import io.koraframework.config.common.ConfigValueException
 import io.koraframework.config.common.mapper.ConfigValueMapper
-import io.koraframework.config.common.util.ConfigMappingUtils
 import io.koraframework.validation.common.Validator
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

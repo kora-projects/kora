@@ -1,6 +1,5 @@
 package io.koraframework.config.common;
 
-import io.koraframework.config.common.exception.ConfigValueException;
 import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;

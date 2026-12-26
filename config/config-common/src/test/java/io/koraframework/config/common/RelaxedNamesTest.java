@@ -4,8 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
+import static io.koraframework.config.common.ConfigMappingUtils.fromMap;
 import static org.assertj.core.api.Assertions.assertThat;
-import static io.koraframework.config.common.util.ConfigMappingUtils.fromMap;
 
 public class RelaxedNamesTest {
     @Test

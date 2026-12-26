@@ -1,10 +1,10 @@
 package io.koraframework.config.annotation.processor;
 
+import io.koraframework.config.common.ConfigMappingUtils;
 import io.koraframework.config.common.mapper.ConfigValueMapper;
 import io.koraframework.validation.common.Validator;
 import org.junit.jupiter.api.Test;
 import io.koraframework.config.common.Config;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 import org.mockito.Mockito;
 
 import java.util.List;

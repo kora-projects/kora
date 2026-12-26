@@ -1,6 +1,5 @@
-package io.koraframework.config.common.exception;
+package io.koraframework.config.common;
 
-import io.koraframework.config.common.ConfigValue;
 import io.koraframework.config.common.origin.ConfigOrigin;
 
 import java.util.function.Function;

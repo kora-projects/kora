@@ -2,7 +2,6 @@ package io.koraframework.config.common;
 
 import org.junit.jupiter.api.Test;
 import io.koraframework.config.common.mapper.PropertiesConfigValueMapper;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 
 import java.util.Map;
 

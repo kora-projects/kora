@@ -14,7 +14,7 @@ public final class Classes {
     public static final ClassName config = ClassName.get("io.koraframework.config.common", "Config");
     public static final ClassName configSource = ClassName.get("io.koraframework.config.common.annotation", "ConfigSource");
     public static final ClassName configValueExtractorAnnotation = ClassName.get("io.koraframework.config.common.annotation", "ConfigMapper");
-    public static final ClassName configValueException = ClassName.get("io.koraframework.config.common.exception", "ConfigValueException");
+    public static final ClassName configValueException = ClassName.get("io.koraframework.config.common", "ConfigValueException");
     public static final ClassName configValueExtractor = ClassName.get("io.koraframework.config.common.mapper", "ConfigValueMapper");
 
     public static final ClassName generated = ClassName.get("io.koraframework.common.annotation", "Generated");

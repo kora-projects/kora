@@ -1,8 +1,8 @@
 package io.koraframework.s3.client.symbol.processor
 
+import io.koraframework.config.common.ConfigMappingUtils
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.*
-import io.koraframework.config.common.util.ConfigMappingUtils
 import io.koraframework.s3.client.kora.S3Credentials
 import io.koraframework.s3.client.kora.model.request.DeleteObjectArgs
 import io.koraframework.s3.client.kora.symbol.processor.AbstractS3ClientTest

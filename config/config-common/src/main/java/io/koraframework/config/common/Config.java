@@ -1,8 +1,6 @@
 package io.koraframework.config.common;
 
 import io.koraframework.config.common.origin.ConfigOrigin;
-import io.koraframework.config.common.util.ConfigResolverUtils;
-import io.koraframework.config.common.util.ConfigValueExtractorUtils;
 
 /**
  * <b>Русский</b>: Базовое предоставления конфигурации в Kora.

@@ -1,11 +1,6 @@
-package io.koraframework.config.common.util;
+package io.koraframework.config.common;
 
 import org.jspecify.annotations.Nullable;
-import io.koraframework.config.common.Config;
-import io.koraframework.config.common.ConfigValue;
-import io.koraframework.config.common.ConfigValuePath;
-import io.koraframework.config.common.impl.SimpleConfig;
-import io.koraframework.config.common.impl.SimpleConfigValueOrigin;
 import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.ContainerConfigOrigin;
 

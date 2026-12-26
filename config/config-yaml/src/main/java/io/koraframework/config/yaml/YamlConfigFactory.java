@@ -1,5 +1,8 @@
 package io.koraframework.config.yaml;
 
+import io.koraframework.config.common.ConfigMappingUtils;
+import io.koraframework.config.common.SimpleConfig;
+import io.koraframework.config.common.SimpleConfigValueOrigin;
 import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.nodes.Node;
@@ -8,9 +11,6 @@ import org.snakeyaml.engine.v2.nodes.Tag;
 import io.koraframework.config.common.Config;
 import io.koraframework.config.common.ConfigValue;
 import io.koraframework.config.common.ConfigValuePath;
-import io.koraframework.config.common.util.ConfigMappingUtils;
-import io.koraframework.config.common.impl.SimpleConfig;
-import io.koraframework.config.common.impl.SimpleConfigValueOrigin;
 import io.koraframework.config.common.origin.ConfigOrigin;
 
 import java.io.InputStream;

@@ -6,6 +6,7 @@ import com.typesafe.config.impl.ConfigImpl;
 import io.koraframework.config.common.ConfigModule;
 import io.koraframework.config.common.Config;
 import io.koraframework.config.common.annotation.ApplicationConfig;
+import io.koraframework.config.common.mapper.ConfigValueMapperModule;
 import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.ContainerConfigOrigin;
 import io.koraframework.config.common.origin.FileConfigOrigin;
@@ -18,7 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-public interface HoconConfigModule extends ConfigModule {
+public interface HoconConfigModule extends ConfigModule, ConfigValueMapperModule {
 
     @ApplicationConfig
     default ConfigOrigin applicationConfigOrigin() throws URISyntaxException {

@@ -17,7 +17,7 @@ class JdbcAopTest : AbstractJdbcRepositoryTest() {
             import java.sql.*;
             
             import io.koraframework.config.common.Config
-            import io.koraframework.config.common.util.ConfigMappingUtils
+            import io.koraframework.config.common.ConfigMappingUtils
             import io.koraframework.logging.common.annotation.Log
         """.trimIndent()
     }

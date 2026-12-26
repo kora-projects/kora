@@ -18,7 +18,7 @@ class GrpcClientExtensionTest extends AbstractAnnotationProcessorTest {
             @io.koraframework.common.annotation.Module
             public interface ConfigModule extends io.koraframework.grpc.client.GrpcClientModule, io.koraframework.config.common.mapper.ConfigValueMapperModule {
               default io.koraframework.config.common.Config config() {
-                return io.koraframework.config.common.util.ConfigMappingUtils.fromMap(java.util.Map.of(
+                return io.koraframework.config.common.ConfigMappingUtils.fromMap(java.util.Map.of(
                   "grpcClient", java.util.Map.of(
                     "Events", java.util.Map.of(
                       "url", "http://localhost:8080",

@@ -60,7 +60,7 @@ object CommonClassNames {
     val generated = ClassName("io.koraframework.common.annotation", "Generated")
 
     val config = ClassName("io.koraframework.config.common", "Config")
-    val configValueException = ClassName("io.koraframework.config.common.exception", "ConfigValueException")
+    val configValueException = ClassName("io.koraframework.config.common", "ConfigValueException")
     val configValue = ClassName("io.koraframework.config.common", "ConfigValue")
     val configValueMapper = ClassName("io.koraframework.config.common.mapper", "ConfigValueMapper")
     val configMapperAnnotation = ClassName("io.koraframework.config.common.annotation", "ConfigMapper");

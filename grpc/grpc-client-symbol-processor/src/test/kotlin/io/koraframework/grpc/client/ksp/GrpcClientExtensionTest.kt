@@ -15,7 +15,7 @@ class GrpcClientExtensionTest : AbstractSymbolProcessorTest() {
             @io.koraframework.common.annotation.Module
             interface ConfigModule : io.koraframework.grpc.client.GrpcClientModule, io.koraframework.config.common.mapper.ConfigValueMapperModule {
               fun config(): io.koraframework.config.common.Config {
-                return io.koraframework.config.common.util.ConfigMappingUtils.fromMap(java.util.Map.of(
+                return io.koraframework.config.common.ConfigMappingUtils.fromMap(java.util.Map.of(
                   "grpcClient", java.util.Map.of(
                     "Events", java.util.Map.of(
                       "url", "http://localhost:8080",

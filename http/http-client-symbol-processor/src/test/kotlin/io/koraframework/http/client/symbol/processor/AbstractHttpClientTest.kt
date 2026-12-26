@@ -1,7 +1,7 @@
 package io.koraframework.http.client.symbol.processor
 
+import io.koraframework.config.common.ConfigMappingUtils
 import io.koraframework.config.common.mapper.*
-import io.koraframework.config.common.util.ConfigMappingUtils
 import io.koraframework.config.ksp.processor.ConfigParserSymbolProcessorProvider
 import io.koraframework.config.ksp.processor.ConfigSourceSymbolProcessorProvider
 import io.koraframework.http.client.common.HttpClient

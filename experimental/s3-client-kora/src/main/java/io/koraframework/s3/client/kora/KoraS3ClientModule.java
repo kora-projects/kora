@@ -3,7 +3,7 @@ package io.koraframework.s3.client.kora;
 import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.common.annotation.FactoryModule;
 import io.koraframework.config.common.ConfigValue;
-import io.koraframework.config.common.exception.ConfigValueException;
+import io.koraframework.config.common.ConfigValueException;
 import io.koraframework.config.common.mapper.ConfigValueMapper;
 import io.koraframework.s3.client.kora.telemetry.S3ClientTelemetryFactory;
 import io.koraframework.s3.client.kora.telemetry.impl.DefaultS3ClientLoggerFactory;

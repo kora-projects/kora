@@ -1,14 +1,8 @@
-package io.koraframework.config.common.util;
-
-import io.koraframework.config.common.Config;
-import io.koraframework.config.common.ConfigValue;
-import io.koraframework.config.common.ConfigValuePath;
-import io.koraframework.config.common.PathElement;
-import io.koraframework.config.common.exception.ConfigValueException;
+package io.koraframework.config.common;
 
 import java.util.LinkedList;
 
-public final class ConfigValueExtractorUtils {
+final class ConfigValueExtractorUtils {
 
     private ConfigValueExtractorUtils() { }
 

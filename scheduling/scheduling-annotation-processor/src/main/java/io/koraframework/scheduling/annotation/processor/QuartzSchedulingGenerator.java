@@ -90,7 +90,7 @@ public class QuartzSchedulingGenerator {
                     .nextControlFlow("else if (value instanceof $T.ObjectValue obj)", CommonClassNames.configValue)
                     .addStatement("return mapper.mapOrThrow(obj)")
                     .nextControlFlow("else")
-                    .addStatement("throw io.koraframework.config.common.exception.ConfigValueException.unexpectedValueType(value, $T.StringValue.class)", CommonClassNames.configValue)
+                    .addStatement("throw io.koraframework.config.common.ConfigValueException.unexpectedValueType(value, $T.StringValue.class)", CommonClassNames.configValue)
                     .endControlFlow();
 
                 module.addMethod(b.build());

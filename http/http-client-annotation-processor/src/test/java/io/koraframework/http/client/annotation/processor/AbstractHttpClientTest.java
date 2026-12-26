@@ -2,8 +2,8 @@ package io.koraframework.http.client.annotation.processor;
 
 import io.koraframework.annotation.processor.common.AbstractAnnotationProcessorTest;
 import io.koraframework.config.annotation.processor.processor.ConfigParserAnnotationProcessor;
+import io.koraframework.config.common.ConfigMappingUtils;
 import io.koraframework.config.common.mapper.*;
-import io.koraframework.config.common.util.ConfigMappingUtils;
 import io.koraframework.http.client.common.HttpClient;
 import io.koraframework.http.client.common.declarative.*;
 import io.koraframework.http.client.common.request.HttpClientRequest;
