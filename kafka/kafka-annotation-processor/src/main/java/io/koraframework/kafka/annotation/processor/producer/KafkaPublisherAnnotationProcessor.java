@@ -38,8 +38,8 @@ public class KafkaPublisherAnnotationProcessor extends AbstractKoraProcessor {
     @Override
     public void process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv, Map<ClassName, List<AnnotatedElement>> annotatedElements) {
         var producers = annotatedElements.getOrDefault(KafkaClassNames.kafkaPublisherAnnotation, List.of());
-        var publisherTransactionalGenerator = new KafkaPublisherTransactionalGenerator(types, elements, processingEnv);
-        var publisherGenerator = new KafkaPublisherGenerator(types, elements, processingEnv);
+        var publisherTransactionalGenerator = new KafkaPublisherTransactionalGenerator(elements, processingEnv);
+        var publisherGenerator = new KafkaPublisherGenerator(elements, processingEnv);
         var aopProxies = getAopProxies(annotatedElements);
         for (var aopProxy : aopProxies) {
             var publishMethods = new ArrayList<ExecutableElement>();

@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
-import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.*;
 
@@ -18,7 +17,7 @@ public class AopProcessor {
     private final List<KoraAspect> aspects;
     private final Types types;
 
-    public AopProcessor(Types types, Elements elements, List<KoraAspect> aspects) {
+    public AopProcessor(Types types, List<KoraAspect> aspects) {
         this.aspects = aspects;
         this.types = types;
     }

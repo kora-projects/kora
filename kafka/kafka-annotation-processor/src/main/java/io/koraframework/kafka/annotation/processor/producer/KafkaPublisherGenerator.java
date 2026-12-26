@@ -12,7 +12,6 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
-import javax.lang.model.util.Types;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
@@ -30,7 +29,7 @@ final class KafkaPublisherGenerator {
     private final Elements elements;
     private final ProcessingEnvironment processingEnv;
 
-    KafkaPublisherGenerator(Types types, Elements elements, ProcessingEnvironment processingEnv) {
+    KafkaPublisherGenerator(Elements elements, ProcessingEnvironment processingEnv) {
         this.elements = elements;
         this.processingEnv = processingEnv;
     }
