@@ -155,7 +155,7 @@ public final class GraphImpl implements InitializedGraph {
         logger.debug("Dependency container releasing...");
         final long started = started();
         try {
-            this.releaseNodes(this.objects, root);
+            this.releaseNodes(this.objects, root, new BitSet());
             logger.debug("Dependency container released in {}", tookForLogging(started));
         } catch (Exception e) {
             logger.debug("Dependency container releasing failed", e);
@@ -172,7 +172,7 @@ public final class GraphImpl implements InitializedGraph {
         var errors = tmpGraph.init(startFrom);
         if (!errors.isEmpty()) {
             try {
-                this.releaseNodes(tmpGraph.tmpArray, tmpGraph.initialized);
+                this.releaseNodes(tmpGraph.tmpArray, tmpGraph.initialized, new BitSet());
             } catch (Throwable e) {
                 this.logger.warn("Error on releasing temporary objects after init error", e);
             }
@@ -201,12 +201,9 @@ public final class GraphImpl implements InitializedGraph {
             newPromise.graph = GraphImpl.this;
         }
         try {
-            for (int i = tmpGraph.switchedOff.nextSetBit(0); i >= 0; i = tmpGraph.switchedOff.nextSetBit(i + 1)) {
-                if (!this.isInUse(oldObjects.get(i))) {
-                    tmpGraph.initialized.set(i);
-                }
-            }
-            this.releaseNodes(oldObjects, tmpGraph.initialized);
+            var keepObject = this.findSwitchedOffNodesOfHeldObjects(oldObjects, tmpGraph);
+            tmpGraph.initialized.or(tmpGraph.switchedOff);
+            this.releaseNodes(oldObjects, tmpGraph.initialized, keepObject);
         } catch (Throwable e) {
             this.logger.warn("Error on releasing temporary objects after init error", e);
         }
@@ -227,28 +224,47 @@ public final class GraphImpl implements InitializedGraph {
 
     /**
      * A factory can return an object that belongs to another component. When the condition of such a component stops
-     * matching, the object is still in use if any component of the current graph holds it, directly or as {@link Wrapped}.
+     * matching, its object is not released if a component of the current graph holds it, directly or as {@link Wrapped},
+     * or if another component releases it in the same refresh. Dependencies have lower indexes than their dependents, so
+     * of several components switched off together the owner releases the object and the ones that received it do not.
      */
-    private boolean isInUse(@Nullable Object object) {
+    private BitSet findSwitchedOffNodesOfHeldObjects(AtomicReferenceArray<@Nullable Object> oldObjects, TmpGraph tmpGraph) {
+        var result = new BitSet(oldObjects.length());
+        if (tmpGraph.switchedOff.isEmpty()) {
+            return result;
+        }
+        Set<Object> held = Collections.newSetFromMap(new IdentityHashMap<>());
         for (int i = 0; i < this.objects.length(); i++) {
-            var value = this.objects.get(i);
-            if (value == object || value instanceof Wrapped<?> wrapped && this.isWrapping(wrapped, object)) {
-                return true;
+            this.addHeldObjects(held, this.objects.get(i));
+        }
+        for (int i = tmpGraph.initialized.nextSetBit(0); i >= 0; i = tmpGraph.initialized.nextSetBit(i + 1)) {
+            this.addHeldObjects(held, oldObjects.get(i));
+        }
+        for (int i = tmpGraph.switchedOff.nextSetBit(0); i >= 0; i = tmpGraph.switchedOff.nextSetBit(i + 1)) {
+            var object = oldObjects.get(i);
+            if (held.contains(object)) {
+                result.set(i);
+            } else {
+                this.addHeldObjects(held, object);
             }
         }
-        return false;
+        return result;
     }
 
-    private boolean isWrapping(Wrapped<?> wrapped, @Nullable Object object) {
+    private void addHeldObjects(Set<Object> held, @Nullable Object object) {
         try {
-            return wrapped.value() == object;
-        } catch (RuntimeException e) {
-            this.logger.warn("Can't get a value of wrapper {}, treating it as not using the object that is being released", wrapped.getClass(), e);
-            return false;
+            while (object != null && held.add(object) && object instanceof Wrapped<?> wrapped) {
+                object = wrapped.value();
+            }
+        } catch (Throwable e) {
+            this.logger.warn("Can't get a value of wrapper {}, an object it holds may be released with a component whose condition failed", object.getClass(), e);
         }
     }
 
-    private void releaseNodes(AtomicReferenceArray<Object> objects, BitSet root) {
+    /**
+     * @param keepObject nodes that only keep the order: their dependencies wait for their dependents, but their objects are not released
+     */
+    private void releaseNodes(AtomicReferenceArray<Object> objects, BitSet root, BitSet keepObject) {
         if (root.isEmpty()) {
             return;
         }
@@ -283,7 +299,9 @@ public final class GraphImpl implements InitializedGraph {
 
                 lock.writeLock().lock();
                 try {
-                    this.release(objects, node);
+                    if (!keepObject.get(node.index)) {
+                        this.release(objects, node);
+                    }
                     future.complete(null);
                 } catch (Throwable t) {
                     future.completeExceptionally(t);
