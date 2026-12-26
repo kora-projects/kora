@@ -155,7 +155,7 @@ public final class GraphImpl implements InitializedGraph {
         logger.debug("Dependency container releasing...");
         final long started = started();
         try {
-            this.releaseNodes(this.objects, root);
+            this.releaseNodes(this.objects, root, new BitSet());
             logger.debug("Dependency container released in {}", tookForLogging(started));
         } catch (Exception e) {
             logger.debug("Dependency container releasing failed", e);
@@ -172,7 +172,7 @@ public final class GraphImpl implements InitializedGraph {
         var errors = tmpGraph.init(startFrom);
         if (!errors.isEmpty()) {
             try {
-                this.releaseNodes(tmpGraph.tmpArray, tmpGraph.initialized);
+                this.releaseNodes(tmpGraph.tmpArray, tmpGraph.initialized, new BitSet());
             } catch (Throwable e) {
                 this.logger.warn("Error on releasing temporary objects after init error", e);
             }
@@ -201,7 +201,9 @@ public final class GraphImpl implements InitializedGraph {
             newPromise.graph = GraphImpl.this;
         }
         try {
-            this.releaseNodes(oldObjects, tmpGraph.initialized);
+            var keepObject = this.findSwitchedOffNodesOfHeldObjects(oldObjects, tmpGraph);
+            tmpGraph.initialized.or(tmpGraph.switchedOff);
+            this.releaseNodes(oldObjects, tmpGraph.initialized, keepObject);
         } catch (Throwable e) {
             this.logger.warn("Error on releasing temporary objects after init error", e);
         }
@@ -220,7 +222,49 @@ public final class GraphImpl implements InitializedGraph {
         logger.trace("Dependency container refreshed, ");
     }
 
-    private void releaseNodes(AtomicReferenceArray<Object> objects, BitSet root) {
+    /**
+     * A factory can return an object that belongs to another component. When the condition of such a component stops
+     * matching, its object is not released if a component of the current graph holds it, directly or as {@link Wrapped},
+     * or if another component releases it in the same refresh. Dependencies have lower indexes than their dependents, so
+     * of several components switched off together the owner releases the object and the ones that received it do not.
+     */
+    private BitSet findSwitchedOffNodesOfHeldObjects(AtomicReferenceArray<@Nullable Object> oldObjects, TmpGraph tmpGraph) {
+        var result = new BitSet(oldObjects.length());
+        if (tmpGraph.switchedOff.isEmpty()) {
+            return result;
+        }
+        Set<Object> held = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < this.objects.length(); i++) {
+            this.addHeldObjects(held, this.objects.get(i));
+        }
+        for (int i = tmpGraph.initialized.nextSetBit(0); i >= 0; i = tmpGraph.initialized.nextSetBit(i + 1)) {
+            this.addHeldObjects(held, oldObjects.get(i));
+        }
+        for (int i = tmpGraph.switchedOff.nextSetBit(0); i >= 0; i = tmpGraph.switchedOff.nextSetBit(i + 1)) {
+            var object = oldObjects.get(i);
+            if (held.contains(object)) {
+                result.set(i);
+            } else {
+                this.addHeldObjects(held, object);
+            }
+        }
+        return result;
+    }
+
+    private void addHeldObjects(Set<Object> held, @Nullable Object object) {
+        try {
+            while (object != null && held.add(object) && object instanceof Wrapped<?> wrapped) {
+                object = wrapped.value();
+            }
+        } catch (Throwable e) {
+            this.logger.warn("Can't get a value of wrapper {}, an object it holds may be released with a component whose condition failed", object.getClass(), e);
+        }
+    }
+
+    /**
+     * @param keepObject nodes that only keep the order: their dependencies wait for their dependents, but their objects are not released
+     */
+    private void releaseNodes(AtomicReferenceArray<Object> objects, BitSet root, BitSet keepObject) {
         if (root.isEmpty()) {
             return;
         }
@@ -255,7 +299,9 @@ public final class GraphImpl implements InitializedGraph {
 
                 lock.writeLock().lock();
                 try {
-                    this.release(objects, node);
+                    if (!keepObject.get(node.index)) {
+                        this.release(objects, node);
+                    }
                     future.complete(null);
                 } catch (Throwable t) {
                     future.completeExceptionally(t);
@@ -278,7 +324,7 @@ public final class GraphImpl implements InitializedGraph {
     private <T> void release(AtomicReferenceArray<@Nullable Object> objects, NodeImpl<T> node) throws Throwable {
         @SuppressWarnings("unchecked")
         T object = (T) objects.get(node.index);
-        if (object == null) {
+        if (object == null || object instanceof ConditionFailedGraphValue) {
             return;
         }
         var i = node.interceptors.listIterator(node.interceptors.size());
@@ -338,6 +384,7 @@ public final class GraphImpl implements InitializedGraph {
         private final Collection<BasePromiseOf<?>> newPromises = new ConcurrentLinkedDeque<>();
         private final AtomicReferenceArray<@Nullable CompletableFuture<@Nullable Void>> inits;
         private final BitSet initialized;
+        private final BitSet switchedOff;
         private final boolean debugEnabled;
         @Nullable
         public volatile GraphImpl delegate;
@@ -350,6 +397,7 @@ public final class GraphImpl implements InitializedGraph {
             }
             this.inits = new AtomicReferenceArray<>(this.tmpArray.length());
             this.initialized = new BitSet(this.tmpArray.length());
+            this.switchedOff = new BitSet(this.tmpArray.length());
             this.debugEnabled = this.rootGraph.logger.isDebugEnabled();
         }
 
@@ -488,21 +536,25 @@ public final class GraphImpl implements InitializedGraph {
                 }
             }
             for (var interceptorNode : node.interceptors) {
-                var init = this.inits.get(toImpl(rootGraph.draw, interceptorNode).index);
-                if (init != null) {
-                    init.get();
+                try {
+                    var init = this.inits.get(toImpl(rootGraph.draw, interceptorNode).index);
+                    if (init != null) {
+                        init.get();
+                    }
+                } catch (ExecutionException _) {
+                    throw new DependencyInitializationFailedException();
                 }
             }
             if (oldObject != null && node.index != startFrom) {
                 var dependencyChanged = false;
                 for (var dependency : node.refreshDependencies) {
-                    if (rootGraph.get(dependency) != get(dependency)) { // ref equals is intended
+                    if (this.isChanged(dependency)) {
                         dependencyChanged = true;
                         break;
                     }
                 }
                 for (var dependency : node.interceptors) {
-                    if (rootGraph.get(dependency) != get(dependency)) { // ref equals is intended
+                    if (this.isChanged(dependency)) {
                         dependencyChanged = true;
                         break;
                     }
@@ -516,12 +568,21 @@ public final class GraphImpl implements InitializedGraph {
                     case GraphCondition.ConditionResult.Matched _ -> {}
                     case GraphCondition.ConditionResult.Failed failed -> {
                         this.rootGraph.logger.trace("Creating node {} canceled: {}", node.index, failed.reason());
+                        if (oldObject != null && !(oldObject instanceof ConditionFailedGraphValue)) {
+                            synchronized (TmpGraph.this) {
+                                this.switchedOff.set(node.index);
+                            }
+                        }
                         this.tmpArray.set(node.index, new ConditionFailedGraphValue(failed));
                         return;
                     }
                 }
             }
 
+            var interceptorObjects = new ArrayList<GraphInterceptor<T>>(node.interceptors.size());
+            for (var interceptorNode : node.interceptors) {
+                interceptorObjects.add(this.get(interceptorNode));
+            }
 
             if (this.rootGraph.logger.isTraceEnabled()) {
                 var dependenciesStr = node.createDependencies.stream().map(Node::toString).collect(Collectors.joining(",", "[", "]"));
@@ -529,6 +590,9 @@ public final class GraphImpl implements InitializedGraph {
             }
 
             var newObject = Objects.requireNonNull(node.factory.get(this));
+            if (newObject == oldObject) {
+                return;
+            }
             if (this.isUnchanged(newObject, oldObject)) {
                 if (newObject instanceof Lifecycle lifecycle) {
                     lifecycle.release();
@@ -550,9 +614,9 @@ public final class GraphImpl implements InitializedGraph {
             if (newObject instanceof Lifecycle lifecycle) {
                 this.initializeNode(node, lifecycle);
             }
-            for (var interceptorNode : node.interceptors) {
-                var interceptor = (NodeImpl<? extends GraphInterceptor<T>>) interceptorNode;
-                var interceptorObject = (GraphInterceptor<T>) this.get(interceptor);
+            for (int i = 0; i < interceptorObjects.size(); i++) {
+                var interceptor = (NodeImpl<? extends GraphInterceptor<T>>) node.interceptors.get(i);
+                var interceptorObject = interceptorObjects.get(i);
                 // todo handle somehow errors on that stage?
                 this.rootGraph.logger.trace("Intercepting init node {} of class {} with node {} of class {}", node.index, newObject.getClass(), interceptor.index, interceptorObject.getClass());
                 try {
@@ -580,6 +644,21 @@ public final class GraphImpl implements InitializedGraph {
             public Throwable fillInStackTrace() {
                 return this;
             }
+        }
+
+        /**
+         * Compares raw node values, because a condition-failed node has no value to get. A node whose condition failed
+         * before and after the refresh is unchanged for its consumers, even when the reason of the failure is different.
+         */
+        private boolean isChanged(Node<?> dependency) {
+            var index = toImpl(this.rootGraph.draw, dependency).index;
+            this.awaitInit(index, dependency);
+            var oldValue = this.rootGraph.objects.get(index);
+            var newValue = this.tmpArray.get(index);
+            if (oldValue instanceof ConditionFailedGraphValue && newValue instanceof ConditionFailedGraphValue) {
+                return false;
+            }
+            return oldValue != newValue; // ref equals is intended
         }
 
         /**
