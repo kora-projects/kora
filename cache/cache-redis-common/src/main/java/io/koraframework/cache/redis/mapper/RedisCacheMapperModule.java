@@ -582,7 +582,6 @@ public interface RedisCacheMapperModule {
                 if (itemAsBytes == null) {
                     items.add(NULL_KEY_ITEM);
                 } else {
-                    // length prefix keeps items containing the delimiter or the null marker unambiguous
                     var prefix = (itemAsBytes.length + ":").getBytes(StandardCharsets.UTF_8);
                     var prefixed = Arrays.copyOf(prefix, prefix.length + itemAsBytes.length);
                     System.arraycopy(itemAsBytes, 0, prefixed, prefix.length, itemAsBytes.length);
@@ -590,7 +589,7 @@ public interface RedisCacheMapperModule {
                 }
             }
 
-            if (value instanceof Set<?> && !(value instanceof SortedSet<?>)) {
+            if (!(value instanceof List<?>)) {
                 items.sort(Arrays::compare);
             }
             int length = 0;
