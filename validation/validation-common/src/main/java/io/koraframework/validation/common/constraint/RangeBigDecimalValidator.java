@@ -1,9 +1,9 @@
 package io.koraframework.validation.common.constraint;
 
+import io.koraframework.validation.common.RangeBoundary;
 import io.koraframework.validation.common.ValidationContext;
 import io.koraframework.validation.common.Validator;
 import io.koraframework.validation.common.Violation;
-import io.koraframework.validation.common.annotation.Range;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -17,7 +17,7 @@ final class RangeBigDecimalValidator implements Validator<BigDecimal> {
     private final Predicate<BigDecimal> fromPredicate;
     private final Predicate<BigDecimal> toPredicate;
 
-    RangeBigDecimalValidator(double fromDouble, double toDouble, Range.Boundary boundary) {
+    RangeBigDecimalValidator(double fromDouble, double toDouble, RangeBoundary boundary) {
         if (toDouble < fromDouble)
             throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
 

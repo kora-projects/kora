@@ -1,9 +1,9 @@
 package io.koraframework.validation.common.constraint;
 
+import io.koraframework.validation.common.RangeBoundary;
 import io.koraframework.validation.common.ValidationContext;
 import io.koraframework.validation.common.Validator;
 import io.koraframework.validation.common.Violation;
-import io.koraframework.validation.common.annotation.Range;
 
 import java.util.Collections;
 import java.util.List;
@@ -16,7 +16,7 @@ final class RangeLongNumberValidator<T extends Number> implements Validator<T> {
     private final Predicate<T> fromPredicate;
     private final Predicate<T> toPredicate;
 
-    RangeLongNumberValidator(double fromDouble, double toDouble, Range.Boundary boundary) {
+    RangeLongNumberValidator(double fromDouble, double toDouble, RangeBoundary boundary) {
         if (toDouble < fromDouble)
             throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
 

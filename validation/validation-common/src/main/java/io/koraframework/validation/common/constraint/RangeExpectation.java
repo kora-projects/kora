@@ -1,12 +1,12 @@
 package io.koraframework.validation.common.constraint;
 
-import io.koraframework.validation.common.annotation.Range;
+import io.koraframework.validation.common.RangeBoundary;
 
 final class RangeExpectation {
 
     private RangeExpectation() {}
 
-    static String of(Object from, Object to, Range.Boundary boundary) {
+    static String of(Object from, Object to, RangeBoundary boundary) {
         var fromSuffix = switch (boundary) {
             case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> "";
             case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> " (exclusive)";

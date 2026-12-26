@@ -89,7 +89,7 @@ public final class Classes {
     public static final ClassName negativeOrZero = ClassName.get("io.koraframework.validation.common.annotation", "NegativeOrZero");
     public static final ClassName size = ClassName.get("io.koraframework.validation.common.annotation", "Size");
     public static final ClassName pattern = ClassName.get("io.koraframework.validation.common.annotation", "Pattern");
-    public static final ClassName boundary = ClassName.get("io.koraframework.validation.common.annotation", "Range", "Boundary");
+    public static final ClassName boundary = ClassName.get("io.koraframework.validation.common", "RangeBoundary");
     public static final ClassName validationHttpServerInterceptor = ClassName.get("io.koraframework.validation.module.http.server", "ValidationHttpServerInterceptor");
 
     // Json
