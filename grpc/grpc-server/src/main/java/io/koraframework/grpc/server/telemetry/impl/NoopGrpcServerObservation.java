@@ -22,7 +22,7 @@ public final class NoopGrpcServerObservation implements GrpcServerObservation {
     }
 
     @Override
-    public void observeSendMessage(Object request) {
+    public void observeSendMessage(Object response) {
 
     }
 
@@ -47,7 +47,7 @@ public final class NoopGrpcServerObservation implements GrpcServerObservation {
     }
 
     @Override
-    public void observeReceiveMessage(Object response) {
+    public void observeReceiveMessage(Object request) {
 
     }
 
