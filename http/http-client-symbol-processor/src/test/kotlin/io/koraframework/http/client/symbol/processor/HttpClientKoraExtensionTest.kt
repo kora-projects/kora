@@ -21,6 +21,44 @@ class HttpClientKoraExtensionTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
+    fun largeClientWithUniqueMapperDependencies() {
+        val types = (0 until 128).joinToString("\n") { "class Payload$it" }
+        val routes = (0 until 128).joinToString("\n") {
+            """
+            @io.koraframework.http.common.annotation.HttpRoute(method = "POST", path = "/$it")
+            fun route$it(body: Payload$it): Payload$it
+            """.trimIndent()
+        }
+        compile0(listOf(KoraAppProcessorProvider(), HttpClientSymbolProcessorProvider()), types, """
+            @io.koraframework.http.client.common.annotation.HttpClient
+            interface TestClient {
+                $routes
+
+                @io.koraframework.http.common.annotation.HttpRoute(method = "POST", path = "/shared")
+                fun shared(body: Payload0): Payload0
+            }
+        """.trimIndent(), """
+            @KoraApp
+            interface TestApp {
+                fun client(): HttpClient = org.mockito.Mockito.mock(HttpClient::class.java)
+                fun telemetry(): HttpClientTelemetryFactory = org.mockito.Mockito.mock(HttpClientTelemetryFactory::class.java)
+                fun config(): io.koraframework.config.common.Config = org.mockito.Mockito.mock(io.koraframework.config.common.Config::class.java)
+                fun extractor(): ConfigValueMapper<`${'$'}TestClient_Config`> = error("unused")
+                fun <T> requestMapper(): io.koraframework.http.client.common.request.HttpClientRequestMapper<T> = error("unused")
+                fun <T> responseMapper(): HttpClientResponseMapper<T> = error("unused")
+
+                @Root
+                fun root(client: TestClient): String = ""
+            }
+        """.trimIndent()).assertSuccess()
+        val client = loadClass("\$TestClient_ClientImpl")
+        Assertions.assertThat(client.constructors.single().parameterCount).isEqualTo(5)
+        Assertions.assertThat(client.declaredClasses.map { it.constructors.single().parameterCount })
+            .containsExactlyInAnyOrder(250, 6)
+        Assertions.assertThat(loadClass("TestAppGraph").toGraphDraw().nodes).isNotEmpty()
+    }
+
+    @Test
     fun testExtension() {
         compile0(
             listOf(KoraAppProcessorProvider(), HttpClientSymbolProcessorProvider()),
