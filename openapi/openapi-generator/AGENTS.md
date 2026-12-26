@@ -1,8 +1,8 @@
 # OpenAPI generator
 
-The `kora` generator (`KoraCodegen`) has four modes, listed in `CodegenMode`: `java-client`, `java-server`, `kotlin-client` and `kotlin-server`. Java generators live in `javagen`, Kotlin generators in `kotlingen` under `src/main/kotlin`, and the two sets mirror each other.
+The `kora` generator (`KoraCodegen`) has four modes, listed in `CodegenMode`: `java-client`, `java-server`, `kotlin-client` and `kotlin-server`. Java generators live in `src/main/java/.../generator/javagen`, Kotlin generators in `src/main/kotlin/.../generator/kotlingen`, and the two sets mirror each other.
 
-- A change covers every mode it applies to. Models, naming and schema handling reach all four modes; a client or server change reaches both languages. The PR description names the modes covered, and says why any mode is left out.
+- A change covers every mode it applies to. Models, naming and schema handling reach all four modes; a client or server change reaches both languages. Say which modes you checked and why any mode is left out.
 - Logic both languages need (type mapping, naming, media types, discriminators, forms) lives in `AbstractGenerator` and `KoraCodegen`. Search there before writing a helper inside one generator.
 - Options are declared and parsed in `CodegenParams`. A new option is public API: its PR explains why the option is needed, its default, and why the default behaviour alone is not enough.
 
