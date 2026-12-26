@@ -514,4 +514,55 @@ class ModuleTest extends AbstractKoraAppTest {
         assertThat(draw.getNodes()).hasSize(3);
         draw.init();
     }
+
+    @Test
+    public void testAnnotatedModuleExtendsAnnotatedModule() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                default String root(Long l, Integer i) { return l + "" + i; }
+            }
+            """, """
+            @Module
+            public interface ParentModule {
+                default Long l() { return 5L; }
+            }
+            """, """
+            @Module
+            public interface ChildModule extends ParentModule {
+                default Integer i() { return 1; }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(3);
+        var graph = draw.init();
+        var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().get();
+        assertThat(graph.get(rootNode)).isEqualTo("51");
+    }
+
+    @Test
+    public void testApplicationOverridesInheritedGenericFactory() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends GenericModule<String> {
+                default String value() { return "value"; }
+
+                @Override
+                default Holder<String> holder(String value) { return new Holder<>("override: " + value); }
+
+                @Root
+                default Object root(Holder<String> holder) { return holder; }
+            }
+            """, """
+            public record Holder<T>(T value) { }
+            """, """
+            public interface GenericModule<T> {
+                default Holder<T> holder(T value) { return new Holder<>(value); }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(3);
+        var graph = draw.init();
+        var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(Object.class)).findFirst().orElseThrow();
+        assertThat(graph.get(rootNode).toString()).isEqualTo("Holder[value=override: value]");
+    }
 }
