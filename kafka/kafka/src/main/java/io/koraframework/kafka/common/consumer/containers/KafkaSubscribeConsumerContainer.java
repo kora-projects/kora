@@ -93,7 +93,6 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
             boolean isFirstPoll = true;
             KafkaConsumerPollObservation observation = null;
             while (isActive.get()) {
-                var isHandled = false;
                 try {
                     observation = this.telemetry.observePoll();
                     final ConsumerRecords<K, V> records;
@@ -110,12 +109,11 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
                         records = consumer.poll(config.pollTimeout());
                     }
 
-                    isHandled = true; // handler ends observation itself
                     handler.handle(observation, records, consumer, this.commitAllowed);
                     backoffTimeout.set(config.backoffTimeout().toMillis());
                 } catch (WakeupException ignore) {
                 } catch (Exception e) {
-                    if (observation != null && !isHandled) {
+                    if (observation != null) {
                         observation.observeError(e);
                         observation.end();
                     }

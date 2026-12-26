@@ -5,8 +5,10 @@ import ch.qos.logback.classic.Logger;
 import io.koraframework.kafka.common.consumer.$KafkaListenerConfig_ConfigValueMapper;
 import io.koraframework.kafka.common.consumer.KafkaListenerConfig;
 import io.koraframework.kafka.common.consumer.containers.handlers.impl.RecordHandler;
-import io.koraframework.kafka.common.consumer.telemetry.impl.NoopKafkaConsumerPollObservation;
+import io.koraframework.kafka.common.consumer.telemetry.impl.DefaultKafkaConsumerTelemetryFactory;
 import io.koraframework.kafka.common.consumer.telemetry.impl.NoopKafkaConsumerTelemetry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.CommonClientConfigs;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.IntegerDeserializer;
@@ -14,8 +16,6 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.AdditionalAnswers;
-import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 import io.koraframework.common.Either;
 import io.koraframework.kafka.common.consumer.containers.KafkaSubscribeConsumerContainer;
@@ -26,12 +26,12 @@ import io.koraframework.test.kafka.KafkaTestContainer;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -113,36 +113,29 @@ class KafkaSubscribeConsumerContainerTest {
     }
 
     @Test
-    void failedBatchEndsPollObservationOnce() throws InterruptedException {
+    void failedBatchIsReportedOnceInBatchDuration() throws InterruptedException {
         var testTopic = params.createTopic("fail-topic", 1);
         params.send("fail-topic", 0, "k", "v1");
         var config = config(params.bootstrapServers(), testTopic, null);
-        var observations = new CopyOnWriteArrayList<KafkaConsumerPollObservation>();
-        var telemetry = Mockito.mock(KafkaConsumerTelemetry.class);
-        Mockito.when(telemetry.observePoll()).thenAnswer(i -> {
-            var observation = Mockito.mock(KafkaConsumerPollObservation.class, AdditionalAnswers.delegatesTo(NoopKafkaConsumerPollObservation.INSTANCE));
-            observations.add(observation);
-            return observation;
-        });
-        var calls = new AtomicInteger();
+        var registry = new SimpleMeterRegistry();
+        var telemetry = new DefaultKafkaConsumerTelemetryFactory(null, registry, null, null).get("test", "test", config.driverProperties(),
+            new $KafkaConsumerTelemetryConfig_ConfigValueMapper.KafkaConsumerTelemetryConfig_Impl(
+                config.telemetry().logging(),
+                new $KafkaConsumerTelemetryConfig_KafkaConsumerMetricsConfig_ConfigValueMapper.KafkaConsumerMetricsConfig_Impl(false, true, new Duration[0], Map.of()),
+                config.telemetry().tracing()
+            ));
+        var reportedBeforeHandling = new LinkedBlockingQueue<Long>();
         var handler = new RecordHandler<String, String>(true, () -> (consumer, observation, record) -> {
-            calls.incrementAndGet();
+            reportedBeforeHandling.add(registry.find("messaging.process.batch.duration").timers().stream().mapToLong(Timer::count).sum());
             throw new IllegalStateException("boom");
         });
         var container = new KafkaSubscribeConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), handler, telemetry, null);
         try {
             container.init();
-            for (int i = 0; i < 200 && calls.get() < 1; i++) {
-                Thread.sleep(100);
-            }
-            Thread.sleep(300);
+            assertThat(reportedBeforeHandling.poll(20, TimeUnit.SECONDS)).isEqualTo(0);
+            assertThat(reportedBeforeHandling.poll(20, TimeUnit.SECONDS)).isEqualTo(1);
         } finally {
             container.release();
-        }
-
-        assertThat(calls.get()).isPositive();
-        for (var observation : observations) {
-            Mockito.verify(observation, Mockito.atMost(1)).end();
         }
     }
 

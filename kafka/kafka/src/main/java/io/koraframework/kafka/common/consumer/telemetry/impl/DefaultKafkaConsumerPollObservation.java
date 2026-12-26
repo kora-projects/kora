@@ -33,6 +33,7 @@ public class DefaultKafkaConsumerPollObservation implements KafkaConsumerPollObs
     private long startedRecordsHandle;
     @Nullable
     private Throwable error;
+    private boolean ended;
 
     public DefaultKafkaConsumerPollObservation(DefaultKafkaConsumerTelemetry.TelemetryContext context,
                                                DefaultKafkaConsumerLoggerFactory.DefaultKafkaConsumerLogger logger,
@@ -58,8 +59,15 @@ public class DefaultKafkaConsumerPollObservation implements KafkaConsumerPollObs
         return this.span;
     }
 
+    /**
+     * Both the records handler and the consumer container end the observation of a failed batch, the batch is reported once.
+     */
     @Override
     public void end() {
+        if (this.ended) {
+            return;
+        }
+        this.ended = true;
         if (records != null) {
             this.metrics.reportHandleRecordsBatchTook(records, startedRecordsHandle, error);
         }
@@ -75,8 +83,17 @@ public class DefaultKafkaConsumerPollObservation implements KafkaConsumerPollObs
         this.span.end();
     }
 
+    /**
+     * An error that differs from the one the batch ended with, such as a failed lag refresh after a handled batch, is only logged.
+     */
     @Override
     public void observeError(Throwable e) {
+        if (this.ended) {
+            if (e != this.error) {
+                this.logger.logPollEnd(this.records, e);
+            }
+            return;
+        }
         this.error = e;
         this.span.setStatus(StatusCode.ERROR);
     }

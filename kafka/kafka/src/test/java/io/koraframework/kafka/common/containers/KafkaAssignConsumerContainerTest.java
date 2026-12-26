@@ -18,25 +18,24 @@ import io.koraframework.common.Either;
 import io.koraframework.kafka.common.consumer.$KafkaListenerConfig_ConfigValueMapper;
 import io.koraframework.kafka.common.consumer.containers.KafkaAssignConsumerContainer;
 import io.koraframework.kafka.common.consumer.containers.handlers.impl.RecordHandler;
-import io.koraframework.kafka.common.consumer.telemetry.impl.NoopKafkaConsumerPollObservation;
 import io.koraframework.kafka.common.consumer.telemetry.impl.NoopKafkaConsumerTelemetry;
 import org.jspecify.annotations.Nullable;
-import org.mockito.AdditionalAnswers;
 import io.koraframework.kafka.common.consumer.telemetry.*;
 import io.koraframework.test.kafka.KafkaParams;
 import io.koraframework.test.kafka.KafkaTestContainer;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -140,24 +139,34 @@ class KafkaAssignConsumerContainerTest {
     }
 
     @Test
-    void failedFirstRecordIsRedeliveredAfterRestart() throws InterruptedException {
-        var testTopic = params.createTopic("retry-topic", 1);
+    void restartAfterFailedFirstBatchContinuesFromWhereReadingStarted() throws InterruptedException {
+        var testTopic = params.createTopic("retry-topic", 2);
         var config = config(params.bootstrapServers(), testTopic, Either.right(KafkaListenerConfig.Offset.latest), Duration.ofSeconds(30));
-        var attempts = new LinkedBlockingQueue<String>();
-        var calls = new AtomicInteger();
+        var handled = new LinkedBlockingQueue<String>();
+        var failed = new AtomicBoolean();
         var handler = new RecordHandler<String, String>(false, () -> (consumer, observation, record) -> {
-            attempts.add(record.value());
-            if (calls.getAndIncrement() == 0) {
+            handled.add(record.value());
+            if (failed.compareAndSet(false, true)) {
+                params.send("retry-topic", 1, "k", "sent-to-quiet-partition");
                 throw new IllegalStateException("transient error");
             }
         });
         var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), NoopKafkaConsumerTelemetry.INSTANCE, handler);
         try {
             container.init();
-            Thread.sleep(1000);
-            params.send("retry-topic", 0, "k", "v1");
-            assertThat(attempts.poll(20, TimeUnit.SECONDS)).isEqualTo("v1");
-            assertThat(attempts.poll(20, TimeUnit.SECONDS)).as("failed record must be redelivered after restart").isEqualTo("v1");
+            String failedRecord = null;
+            for (int i = 0; i < 100 && failedRecord == null; i++) {
+                params.send("retry-topic", 0, "k", "v" + i);
+                failedRecord = handled.poll(200, TimeUnit.MILLISECONDS);
+            }
+            assertThat(failedRecord).isNotNull();
+
+            var expected = new HashSet<>(Set.of(failedRecord, "sent-to-quiet-partition"));
+            while (!expected.isEmpty()) {
+                var record = handled.poll(10, TimeUnit.SECONDS);
+                assertThat(record).as("records %s must be delivered after restart", expected).isNotNull();
+                expected.remove(record);
+            }
         } finally {
             container.release();
         }
@@ -189,40 +198,6 @@ class KafkaAssignConsumerContainerTest {
             assertThatThrownBy(container::init).hasMessage("KafkaListener 'kafka.ordersConsumer' failed to start, due to timeout in 0.001s");
         } finally {
             container.release();
-        }
-    }
-
-    @Test
-    void failedBatchEndsPollObservationOnce() throws InterruptedException {
-        var testTopic = params.createTopic("fail-topic", 1);
-        params.send("fail-topic", 0, "k", "v1");
-        var config = config(params.bootstrapServers(), testTopic, Either.right(KafkaListenerConfig.Offset.earliest), null);
-        var observations = new CopyOnWriteArrayList<KafkaConsumerPollObservation>();
-        var telemetry = Mockito.mock(KafkaConsumerTelemetry.class);
-        Mockito.when(telemetry.observePoll()).thenAnswer(i -> {
-            var observation = Mockito.mock(KafkaConsumerPollObservation.class, AdditionalAnswers.delegatesTo(NoopKafkaConsumerPollObservation.INSTANCE));
-            observations.add(observation);
-            return observation;
-        });
-        var calls = new AtomicInteger();
-        var handler = new RecordHandler<String, String>(false, () -> (consumer, observation, record) -> {
-            calls.incrementAndGet();
-            throw new IllegalStateException("boom");
-        });
-        var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new StringDeserializer(), telemetry, handler);
-        try {
-            container.init();
-            for (int i = 0; i < 200 && calls.get() < 1; i++) {
-                Thread.sleep(100);
-            }
-            Thread.sleep(300);
-        } finally {
-            container.release();
-        }
-
-        assertThat(calls.get()).isPositive();
-        for (var observation : observations) {
-            Mockito.verify(observation, Mockito.atMost(1)).end();
         }
     }
 

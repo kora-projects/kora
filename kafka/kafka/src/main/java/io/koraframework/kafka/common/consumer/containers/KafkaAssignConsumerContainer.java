@@ -12,6 +12,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.Deserializer;
@@ -138,25 +139,17 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                                 } else if (config.offset().left() != null) {
                                     var resetToDuration = Objects.requireNonNull(config.offset().left());
                                     var resetTo = Instant.now().minus(resetToDuration).toEpochMilli();
-                                    var resetToOffsetAndTimestamp = consumer.offsetsForTimes(Map.of(partition, resetTo)).get(partition);
-                                    if (resetToOffsetAndTimestamp == null) { // no records newer than epochMillis
-                                        logger.atTrace()
-                                            .addKeyValue("listenerName", this.listenerConfig)
-                                            .log("{} seeking offset to 'latest' cause no records after epochMillis '{}' for partition: {}", listenerLogName, resetTo, partition);
-                                        consumer.seekToEnd(List.of(partition));
-                                    } else {
-                                        var resetToOffset = resetToOffsetAndTimestamp.offset();
-                                        logger.atTrace()
-                                            .addKeyValue("listenerName", this.listenerConfig)
-                                            .log("{} seeking offset to '{}' to epochMillis '{}' for partition: {}", listenerLogName, resetToOffset, resetTo, partition);
-                                        consumer.seek(partition, resetToOffset);
-                                        logger.atDebug()
-                                            .addKeyValue("listenerName", this.listenerConfig)
-                                            .log("{} succeeded seek offset to '{}' to epochMillis '{}' for partition: {}", listenerLogName, resetToOffset, resetTo, partition);
-                                    }
+                                    var endOffset = consumer.endOffsets(List.of(partition)).get(partition);
+                                    var resetToRecord = consumer.offsetsForTimes(Map.of(partition, resetTo)).get(partition);
+                                    var resetToOffset = resetToRecord == null ? endOffset : resetToRecord.offset();
+                                    logger.atTrace()
+                                        .addKeyValue("listenerName", this.listenerConfig)
+                                        .log("{} seeking offset to '{}' to epochMillis '{}' for partition: {}", listenerLogName, resetToOffset, resetTo, partition);
+                                    consumer.seek(partition, resetToOffset);
+                                    logger.atDebug()
+                                        .addKeyValue("listenerName", this.listenerConfig)
+                                        .log("{} succeeded seek offset to '{}' to epochMillis '{}' for partition: {}", listenerLogName, resetToOffset, resetTo, partition);
                                 }
-                                // remember the position, so after restart the consumer seeks here instead of resetting the partition again
-                                this.offsets.put(partition, consumer.position(partition) - 1);
                             } else {
                                 var nextOffset = offset + 1;
                                 logger.atTrace()
@@ -191,7 +184,6 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                 }
 
                 KafkaConsumerPollObservation observation = null;
-                var isHandled = false;
                 try {
                     observation = this.telemetry.observePoll();
                     final ConsumerRecords<K, V> records;
@@ -210,7 +202,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                         records = consumer.poll(config.pollTimeout());
                     }
 
-                    isHandled = true; // handler ends observation itself
+                    this.rememberStartOffsets(consumer, partitions, records);
                     handler.handle(observation, records, consumer, false);
                     for (var partition : records.partitions()) {
                         var partitionRecords = records.records(partition);
@@ -224,7 +216,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                     backoffTimeout.set(config.backoffTimeout().toMillis());
                 } catch (WakeupException ignore) {
                 } catch (Exception e) {
-                    if (observation != null && !isHandled) {
+                    if (observation != null) {
                         observation.observeError(e);
                         observation.end();
                     }
@@ -251,6 +243,29 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                 .log("{} poll loop got unhandled exception", listenerLogName, e);
         } finally {
             consumers.remove(consumer);
+        }
+    }
+
+    /**
+     * Remembers where reading of each partition started, so that a restart after a failed batch continues from there and does not apply {@link KafkaListenerConfig#offset()} again.
+     * A partition whose position is not known yet, for example because it has no leader, is left for the next poll and does not hold back the others.
+     */
+    private void rememberStartOffsets(Consumer<K, V> consumer, List<TopicPartition> partitions, ConsumerRecords<K, V> records) {
+        synchronized (this.offsets) {
+            for (var partition : partitions) {
+                if (this.offsets.get(partition) != null) {
+                    continue;
+                }
+                var partitionRecords = records.records(partition);
+                if (!partitionRecords.isEmpty()) {
+                    this.offsets.put(partition, partitionRecords.getFirst().offset() - 1);
+                    continue;
+                }
+                try {
+                    this.offsets.put(partition, consumer.position(partition, Duration.ZERO) - 1);
+                } catch (TimeoutException ignore) {
+                }
+            }
         }
     }
 
