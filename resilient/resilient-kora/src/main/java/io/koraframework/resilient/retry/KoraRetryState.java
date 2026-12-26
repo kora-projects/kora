@@ -9,17 +9,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 record KoraRetryState(
     String name,
-    long started,
-    long delayNanos,
-    long delayStepNanos,
+    KoraRetry retry,
     int attemptsMax,
     RetryPredicate failurePredicate,
     RetryObservation observation,
     AtomicInteger attempts,
     AtomicBoolean terminalFailure,
     AtomicBoolean budgetDenied,
-    RetryConfig.BackoffConfig backoff,
-    RetryConfig.JitterConfig jitter,
     @Nullable RetryBudget retryBudget
 ) implements Retry.RetryState {
 
@@ -36,7 +32,7 @@ record KoraRetryState(
 
     @Override
     public long getDelayNanos() {
-        return delayForAttempt(attempts.get());
+        return retry.delayNanos(attempts.get());
     }
 
     @Override
@@ -76,7 +72,7 @@ record KoraRetryState(
                 observation.recordExhausted(StopReason.EXHAUSTED_ATTEMPTS, attemptsMax);
             } else if (attemptsUsed > 0) {
                 for (int i = 1; i < attemptsUsed; i++) {
-                    final long attemptDelay = computedDelayForAttempt(i);
+                    final long attemptDelay = retry.computedDelayNanos(i);
                     observation.recordAttempt(attemptDelay);
                 }
             }
@@ -86,36 +82,6 @@ record KoraRetryState(
         } finally {
             observation.end();
         }
-    }
-
-    private long delayForAttempt(int attempt) {
-        var computed = computedDelayForAttempt(attempt);
-        if (!isJitterEnabled() || computed <= 0) {
-            return computed;
-        }
-        var jitterBound = (long) (computed * jitter.ratio());
-        if (jitterBound <= 0) {
-            return computed;
-        }
-        var minimum = computed - jitterBound;
-        return minimum + KoraRetry.randomNanos(jitterBound);
-    }
-
-    private long computedDelayForAttempt(int attempt) {
-        if (backoff == null) {
-            return delayNanos + delayStepNanos * (attempt - 1);
-        }
-
-        var delay = delayNanos * Math.pow(backoff.multiplier(), attempt - 1);
-        var computed = delay >= Long.MAX_VALUE ? Long.MAX_VALUE : (long) delay;
-        if (backoff.delayMax() == null) {
-            return computed;
-        }
-        return Math.min(computed, backoff.delayMax().toNanos());
-    }
-
-    private boolean isJitterEnabled() {
-        return jitter != null && jitter.type() == RetryConfig.JitterType.FULL && jitter.ratio() > 0;
     }
 
     @Override

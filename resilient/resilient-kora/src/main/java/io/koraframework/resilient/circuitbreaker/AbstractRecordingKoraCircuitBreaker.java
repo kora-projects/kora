@@ -85,6 +85,11 @@ abstract class AbstractRecordingKoraCircuitBreaker extends AbstractKoraCircuitBr
         }
     }
 
+    static int nextPowerOfTwo(int value) {
+        var highest = Integer.highestOneBit(value);
+        return highest == value ? value : highest << 1;
+    }
+
     static int stripeIndex(int stripeMask) {
         var x = (int) Thread.currentThread().threadId();
         x ^= x >>> 16;

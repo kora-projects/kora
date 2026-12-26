@@ -18,7 +18,7 @@ import java.util.function.LongSupplier;
 abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
 
     static final long CLOSED_STATE = 1L << 63;
-    static final long HALF_OPEN_COUNTER_MASK = 0xFFFFL;
+    private static final long HALF_OPEN_COUNTER_MASK = 0xFFFFL;
     private static final long HALF_OPEN_STATE = 1L << 62;
     private static final long HALF_OPEN_INCREMENT_SUCCESS = 1L << 16;
 

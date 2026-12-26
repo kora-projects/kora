@@ -25,9 +25,9 @@ import java.util.function.LongSupplier;
  * state sign             start time of open state (millis)
  * <p>
  * Half open {@link #state}
- * 01 | 00000000000000 | 0000000000000000 | 0000000000000000 | 0000000000000000
- * ^                           ^                   ^                  ^
- * state sign     error count (16 bit)   success count (16 bits)   acquired count (16 bits)
+ * 01 | 000000000000000000000000000000 | 0000000000000000 | 0000000000000000
+ * ^                                             ^                  ^
+ * state sign                         success count (16 bits)   acquired count (16 bits)
  * --------------------------------------------------------------------------------------------------
  */
 @SuppressWarnings("ConstantConditions")
@@ -53,10 +53,6 @@ final class FixedWindowKoraCircuitBreaker extends AbstractKoraCircuitBreaker {
 
     private int countClosedTotal(long value) {
         return (int) (value & CLOSED_COUNTER_MASK);
-    }
-
-    private int countHalfOpenError(long value) {
-        return (int) ((value >> 32) & HALF_OPEN_COUNTER_MASK);
     }
 
     @Override
@@ -146,7 +142,6 @@ final class FixedWindowKoraCircuitBreaker extends AbstractKoraCircuitBreaker {
                 .append(", total=").append(countClosedTotal(value))
                 .append(", windowSize=").append(config.countBased().windowSize());
             case HALF_OPEN -> sb.append(", success=").append(countHalfOpenSuccess(value))
-                .append(", errors=").append(countHalfOpenError(value))
                 .append(", acquired=").append(countHalfOpenAcquired(value))
                 .append(", permitted=").append(config.permittedCallsInHalfOpenState());
             case OPEN -> sb.append(", openForNanos=").append(Math.max(0, currentElapsedNanos() - value))

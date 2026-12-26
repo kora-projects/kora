@@ -131,11 +131,6 @@ final class StripedApproxKoraCircuitBreaker extends AbstractRecordingKoraCircuit
         return (counters >>> IGNORED_SHIFT) & COUNTER_MASK;
     }
 
-    private static int nextPowerOfTwo(int value) {
-        var highest = Integer.highestOneBit(value);
-        return highest == value ? value : highest << 1;
-    }
-
     record Snapshot(long total, long failures, long ignored) {}
 
     private static final class Stripe {

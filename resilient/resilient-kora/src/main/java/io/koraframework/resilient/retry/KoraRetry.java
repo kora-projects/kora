@@ -79,17 +79,13 @@ public class KoraRetry implements Retry {
         }
         return new KoraRetryState(
             name,
-            System.nanoTime(),
-            delayNanos,
-            delayStepNanos,
+            this,
             attempts,
             failurePredicate,
             telemetry.observe(),
             new AtomicInteger(0),
             new AtomicBoolean(false),
             new AtomicBoolean(false),
-            config.backoff(),
-            config.jitter(),
             retryBudget
         );
     }
@@ -361,7 +357,7 @@ public class KoraRetry implements Retry {
         return config.jitter() != null && config.jitter().type() == RetryConfig.JitterType.FULL && config.jitter().ratio() > 0;
     }
 
-    static long randomNanos(long inclusiveBound) {
+    private static long randomNanos(long inclusiveBound) {
         if (inclusiveBound == Long.MAX_VALUE) {
             return ThreadLocalRandom.current().nextLong(Long.MAX_VALUE);
         }

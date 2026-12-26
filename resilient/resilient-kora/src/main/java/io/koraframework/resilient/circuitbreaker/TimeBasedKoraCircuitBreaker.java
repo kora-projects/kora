@@ -155,11 +155,6 @@ final class TimeBasedKoraCircuitBreaker extends AbstractRecordingKoraCircuitBrea
             : (int) (bucketPosition % buckets.length);
     }
 
-    private static int nextPowerOfTwo(int value) {
-        var highest = Integer.highestOneBit(value);
-        return highest == value ? value : highest << 1;
-    }
-
     private static long ceilDiv(long value, long divisor) {
         return value / divisor + (value % divisor == 0 ? 0 : 1);
     }
