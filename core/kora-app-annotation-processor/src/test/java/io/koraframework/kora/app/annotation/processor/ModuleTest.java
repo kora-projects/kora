@@ -1,9 +1,13 @@
 package io.koraframework.kora.app.annotation.processor;
 
+import io.koraframework.annotation.processor.common.CompileResult;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ModuleTest extends AbstractKoraAppTest {
 
@@ -395,4 +399,119 @@ class ModuleTest extends AbstractKoraAppTest {
         draw.init();
     }
 
+    @Test
+    public void testModuleExtendsGenericInterfaceFails() {
+        assertThatThrownBy(() -> compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default String value() { return "value"; }
+
+                @Root
+                default Object root(Holder<String> holder) { return holder; }
+            }
+            """, """
+            public record Holder<T>(T value) {}
+            """, """
+            public interface GenericModule<T> {
+                default Holder<T> holder(T value) { return new Holder<>(value); }
+            }
+            """, """
+            @Module
+            public interface StringModule extends GenericModule<String> {}
+            """))
+            .isInstanceOf(CompileResult.CompilationFailedException.class)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<")
+            .hasMessageContaining("Declare the type parameter on the factory method");
+    }
+
+    @Test
+    public void testModuleExtendsGenericInterfaceTransitivelyFails() {
+        assertThatThrownBy(() -> compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default String value() { return "value"; }
+
+                @Root
+                default Object root(Holder<String> holder) { return holder; }
+            }
+            """, """
+            public record Holder<T>(T value) {}
+            """, """
+            public interface GenericModule<T> {
+                default Holder<T> holder(T value) { return new Holder<>(value); }
+            }
+            """, """
+            public interface StringBaseModule extends GenericModule<String> {}
+            """, """
+            @Module
+            public interface StringModule extends StringBaseModule {}
+            """))
+            .isInstanceOf(CompileResult.CompilationFailedException.class)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<");
+    }
+
+    @Test
+    public void testKoraAppExtendsGenericInterface() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends GenericModule<String> {
+                default String value() { return "value"; }
+
+                @Root
+                default Object root(Holder<String> holder) { return holder; }
+            }
+            """, """
+            public record Holder<T>(T value) {}
+            """, """
+            public interface GenericModule<T> {
+                default Holder<T> holder(T value) { return new Holder<>(value); }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(3);
+        draw.init();
+    }
+
+    @Test
+    void testSubmoduleLibraryCompilesWithoutGraph() {
+        var result = compile(List.of(new KoraAppProcessor(), new KoraSubmoduleProcessor()), """
+            public interface GenericBase<T> {}
+            """, """
+            @Module
+            public interface StringModule extends GenericBase<String> {
+                default String value() { return "value"; }
+            }
+            """, """
+            @KoraSubmodule
+            public interface Library {}
+            """);
+        result.assertSuccess();
+        assertThat(result.loadClass("LibrarySubmoduleImpl").getDeclaredMethods())
+            .anyMatch(method -> method.getReturnType().equals(String.class));
+    }
+
+    @Test
+    void testGenericFactoryMethodOnModule() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                default String value() { return "value"; }
+
+                @Root
+                default Object root(Holder<String> holder) { return holder; }
+            }
+            """, """
+            public record Holder<T>(T value) {}
+            """, """
+            @Module
+            public interface FactoryModule {
+                default <T> Holder<T> holder(T value) { return new Holder<>(value); }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(3);
+        draw.init();
+    }
 }
