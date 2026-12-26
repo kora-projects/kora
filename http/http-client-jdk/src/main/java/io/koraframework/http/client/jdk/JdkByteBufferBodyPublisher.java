@@ -36,7 +36,7 @@ public class JdkByteBufferBodyPublisher implements HttpRequest.BodyPublisher {
         public void request(long n) {
             if (n > 0 && this.completed.compareAndSet(false, true)) {
                 try {
-                    this.subscriber.onNext(this.content);
+                    this.subscriber.onNext(this.content.duplicate());
                 } catch (Exception e) {
                     this.subscriber.onError(e);
                     return;

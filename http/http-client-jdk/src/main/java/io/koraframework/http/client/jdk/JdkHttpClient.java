@@ -101,6 +101,10 @@ public class JdkHttpClient implements HttpClient {
                     }
                     throw new HttpClientUnknownException(ex);
                 }
+            } finally {
+                if (bodyPublisher instanceof SubscriptionTrackingBodyPublisher p) {
+                    p.stop();
+                }
             }
         } catch (IOException e) {
             throw new HttpClientUnknownException(e);
@@ -167,10 +171,21 @@ public class JdkHttpClient implements HttpClient {
             }
             delegate.subscribe(subscriber);
         }
+
+        /**
+         * Ends a body writer that is still waiting for demand: the JDK client does not always cancel the subscription of a failed request.
+         */
+        private void stop() {
+            if (delegate instanceof RequestBodyPublisher streaming && streaming.subscription != null) {
+                streaming.subscription.cancel();
+            }
+        }
     }
 
     private static class RequestBodyPublisher implements HttpRequest.BodyPublisher {
         private final HttpBodyOutput httpBodyOutput;
+        @Nullable
+        private volatile StreamSubscription subscription;
 
         private RequestBodyPublisher(HttpBodyOutput httpBodyOutput) {
             this.httpBodyOutput = httpBodyOutput;
@@ -183,7 +198,9 @@ public class JdkHttpClient implements HttpClient {
 
         @Override
         public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-            subscriber.onSubscribe(new StreamSubscription(httpBodyOutput, subscriber));
+            var subscription = new StreamSubscription(httpBodyOutput, subscriber);
+            this.subscription = subscription;
+            subscriber.onSubscribe(subscription);
         }
     }
 
@@ -248,7 +265,7 @@ public class JdkHttpClient implements HttpClient {
             };
             try (var stream = new BufferedOutputStream(out); this.body) {
                 body.write(stream);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 if (!cancelled) {
                     subscriber.onError(new HttpClientEncoderException(e));
                 }

@@ -24,6 +24,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -317,6 +318,7 @@ class JdkHttpClientTest extends HttpClientTest {
         };
         assertThat(postWithRedirect(new JsonHttpBodyOutput<>(writer, "bob"))).isEqualTo("{\"name\":\"bob\"}".getBytes(StandardCharsets.UTF_8));
         assertThat(postWithRedirect(HttpBodyOutput.octetStream(os -> os.write("hello".getBytes(StandardCharsets.UTF_8))))).isEqualTo("hello".getBytes(StandardCharsets.UTF_8));
+        assertThat(postWithRedirect(HttpBody.octetStream(ByteBuffer.allocateDirect(5).put("hello".getBytes(StandardCharsets.UTF_8)).flip()))).isEqualTo("hello".getBytes(StandardCharsets.UTF_8));
         var multipart = MultipartWriterUtils.write("b0undary", List.of(new FormMultipart.FormPart.MultipartData("field", "value")));
         assertThat(new String(postWithRedirect(multipart), StandardCharsets.UTF_8))
             .isEqualTo("--b0undary\r\ncontent-disposition: form-data; name=\"field\"\r\ncontent-type: text/plain;charset=utf-8\r\n\r\nvalue\r\n--b0undary--");
@@ -346,6 +348,54 @@ class JdkHttpClientTest extends HttpClientTest {
             return received.get("/target");
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void errorInStreamingBodyFailsRequest() throws Exception {
+        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient(), Duration.ofSeconds(5));
+            var error = new StackOverflowError();
+            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/")
+                .body(HttpBodyOutput.octetStream(os -> {
+                    throw error;
+                }))
+                .build();
+
+            assertThatThrownBy(() -> client.execute(request).close())
+                .isInstanceOf(HttpClientEncoderException.class)
+                .hasCause(error);
+        }
+    }
+
+    @Test
+    void streamingBodyWriterStopsWhenRequestTimesOut() throws Exception {
+        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (var socket = serverSocket.accept()) {
+                    readHead(socket.getInputStream());
+                    writeResponse(socket.getOutputStream(), "413 Content Too Large", "", "");
+                    Thread.sleep(10_000);
+                } catch (IOException | InterruptedException ignored) {
+                }
+            });
+            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient(), Duration.ofMillis(500));
+            var writerStopped = new CountDownLatch(1);
+            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/")
+                .body(HttpBodyOutput.octetStream(os -> {
+                    try {
+                        for (int i = 0; i < 4096; i++) {
+                            os.write(new byte[16 * 1024]);
+                        }
+                    } finally {
+                        writerStopped.countDown();
+                    }
+                }))
+                .build();
+
+            assertThatThrownBy(() -> client.execute(request).close())
+                .isInstanceOf(HttpClientTimeoutException.class);
+            assertThat(writerStopped.await(3, TimeUnit.SECONDS)).isTrue();
         }
     }
 
