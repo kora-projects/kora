@@ -589,4 +589,80 @@ class AnnotationConfigTest : AbstractConfigTest() {
             .isEqualTo(instance2)
     }
 
+    @Test
+    fun testIntAndLongRejectInexactValues() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            interface TestConfig {
+              fun intValue(): Int
+              fun longValue(): Long?
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("intValue" to "42", "longValue" to 3_000_000_000L)).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", 42, 3_000_000_000L))
+        assertThatThrownBy { mapper.map(ConfigMappingUtils.fromMap(mapOf("intValue" to 3_000_000_000L)).root()) }
+            .isInstanceOf(ConfigValueException::class.java)
+            .hasMessageContaining("at path: 'ROOT.intValue'")
+        assertThatThrownBy { mapper.map(ConfigMappingUtils.fromMap(mapOf("intValue" to "1.9")).root()) }
+            .isInstanceOf(ConfigValueException::class.java)
+            .hasMessageContaining("at path: 'ROOT.intValue'")
+        assertThatThrownBy { mapper.map(ConfigMappingUtils.fromMap(mapOf("intValue" to 1, "longValue" to 1.5)).root()) }
+            .isInstanceOf(ConfigValueException::class.java)
+            .hasMessageContaining("at path: 'ROOT.longValue'")
+    }
+
+    @Test
+    fun testMapNullAsEmptyObjectFalse() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper(mapNullAsEmptyObject = false)
+            interface TestConfig {
+              fun value(): String
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf<String, Any>()).get("value"))).isNull()
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("value" to "test")).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "test"))
+    }
+
+    @Test
+    fun testValWithDefaultGetter() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            interface TestConfig {
+              val name: String
+              val port: Int get() = 8080
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("name" to "test", "port" to 81)).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "test", 81))
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("name" to "test")).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "test", 8080))
+    }
+
+    @Test
+    fun testDefaultReadsRequiredValues() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            interface TestConfig {
+              val host: String
+              fun path(): String
+              val hostUrl: String get() = "http://" + host
+              fun pathUrl(): String? = hostUrl + path()
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h", "path" to "/p")).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "h", "http://h", "/p", "http://h/p"))
+    }
 }
