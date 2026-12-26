@@ -48,7 +48,7 @@ public final class KoraZeebeClient implements Wrapped<CamundaClient>, Lifecycle 
                     throw new IllegalStateException("ZeebeClient topology is unavailable for gRPC URL: " + clientConfiguration.getGrpcAddress());
                 }
             } catch (IllegalStateException e) {
-                throw new RuntimeException(e.getMessage());
+                throw new RuntimeException(e.getMessage(), e);
             } catch (Exception e) {
                 throw new RuntimeException("ZeebeClient failed to start after timeout '%s' for gRPC URL '%s', due to: %s".formatted(
                     initTimeout, clientConfiguration.getGrpcAddress(), e.getMessage()), e);
