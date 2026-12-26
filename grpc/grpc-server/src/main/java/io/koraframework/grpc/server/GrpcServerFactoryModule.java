@@ -52,7 +52,7 @@ public class GrpcServerFactoryModule {
                                                         @Tag(Tag.Factory.class) List<DynamicServerInterceptor> interceptors,
                                                         @Tag(Tag.Factory.class) @Nullable ServerCredentials serverCredentials,
                                                         @Tag(Tag.Factory.class) @Nullable Configurer<ForwardingServerBuilder<?>> configurer,
-                                                        @Tag(Tag.Factory.class) GrpcServerTelemetryFactory telemetryFactory) {
+                                                        GrpcServerTelemetryFactory telemetryFactory) {
         if (serverCredentials == null) {
             serverCredentials = InsecureServerCredentials.create();
         }
@@ -61,7 +61,7 @@ public class GrpcServerFactoryModule {
             .directExecutor()
             .addTransportFilter(VirtualThreadExecutorTransportFilter.INSTANCE)
             .callExecutor(VirtualThreadExecutorTransportFilter.INSTANCE)
-            .maxInboundMessageSize(((int) grpcServerConfig.maxMessageSize().toBytes()));
+            .maxInboundMessageSize((int) Math.min(grpcServerConfig.maxMessageSize().toBytes(), Integer.MAX_VALUE));
 
         if (grpcServerConfig.maxConnectionAge() != null) {
             builder.maxConnectionAge(grpcServerConfig.maxConnectionAge().toMillis(), TimeUnit.MILLISECONDS);

@@ -5,6 +5,7 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import com.squareup.kotlinpoet.tags.TypeAliasTag
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.cookie
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.header
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.httpRoute
@@ -22,7 +23,6 @@ import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.query
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.stringParameterReader
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
-import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isList
 import io.koraframework.ksp.common.CommonClassNames.isSet
@@ -33,12 +33,15 @@ import io.koraframework.ksp.common.TagUtils.parseTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
 import io.koraframework.ksp.common.parseMappingData
 import io.koraframework.ksp.common.exception.ProcessingErrorException
+import java.util.Locale
 
+
+private val DEPRECATED = Deprecated::class.asClassName()
 
 class RouteProcessor {
     data class Route(val method: String, val pathTemplate: String)
 
-    internal fun buildHttpRouteFunction(declaration: KSClassDeclaration, rootPath: String, function: KSFunctionDeclaration): FunSpec.Builder {
+    internal fun buildHttpRouteFunction(declaration: KSClassDeclaration, rootPath: String, function: KSFunctionDeclaration, generatedNames: MutableSet<String>): FunSpec.Builder {
         if (function.isSuspend()) {
             throw ProcessingErrorException(
                 """
@@ -70,18 +73,23 @@ class RouteProcessor {
             )
         }
         val requestMappingData = extractRoute(rootPath, function)
-        val parent = function.parent as KSClassDeclaration
-        val funName = requestMappingData.funName()
+        val funName = requestMappingData.funName(function, generatedNames)
         val returnType = function.returnType!!.resolve()
         val returnTypeName = returnType.toTypeName()
+        if (returnTypeName.isNullable && returnTypeName.copy(nullable = false) == httpServerResponse) {
+            throw ProcessingErrorException(
+                "HTTP controller methods must return a non-null HttpServerResponse. Return HttpServerResponse.of(204) for no content.",
+                function
+            )
+        }
         val interceptors = declaration.findRepeatableAnnotation(interceptWith, interceptWithContainer).asSequence()
-            .plus(function.findRepeatableAnnotation(interceptWith, interceptWithContainer))
+            .plus(function.overrideChain().toList().asReversed().flatMap { it.findRepeatableAnnotation(interceptWith, interceptWithContainer) })
             .map { it.parseInterceptor() }
             .distinct()
             .toList()
 
         val tags = declaration.parseTag()
-        val paramSpecBuilder = ParameterSpec.builder("_controller", parent.toClassName())
+        val paramSpecBuilder = ParameterSpec.builder("_controller", declaration.toClassName())
         if (tags != null) {
             paramSpecBuilder.addAnnotation(tags.toTagAnnotation())
         }
@@ -94,38 +102,61 @@ class RouteProcessor {
         }
 
         val bodyParams = mutableListOf<KSValueParameter>()
-        function.parameters.forEach {
-            when {
-                it.isAnnotationPresent(query) -> {
-                    if (it.type.resolve().isCollection()) {
-                        funBuilder.addQueryParameterMapper(it, it.type.resolve().arguments[0].toTypeName())
+        val requestMappers = HashMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>()
+        val parameterAnnotations = function.parameters.indices.map { function.findMappingAnnotation(it) }
+        function.parameters.forEachIndexed { index, it ->
+            val annotation = parameterAnnotations[index]
+            when (annotation?.annotationType?.toTypeName()) {
+                query -> {
+                    val type = it.expandedType()
+                    if (type.isCollection()) {
+                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addQueryParameterMapper(it)
                     }
                 }
 
-                it.isAnnotationPresent(header) -> {
-                    if (it.type.resolve().isCollection()) {
-                        funBuilder.addHeaderParameterMapper(it, it.type.resolve().arguments[0].toTypeName())
+                header -> {
+                    val type = it.expandedType()
+                    if (type.isCollection()) {
+                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addHeaderParameterMapper(it)
                     }
                 }
 
-                it.isAnnotationPresent(path) -> funBuilder.addPathParameterMapper(it)
-                it.isAnnotationPresent(cookie) -> funBuilder.addCookieParameterMapper(it)
+                path -> {
+                    val name = annotation!!.findValueNoDefault<String>("value").let { value ->
+                        if (value.isNullOrBlank()) it.name!!.asString() else value
+                    }
+                    if (!requestMappingData.pathTemplate.contains("{$name}")) {
+                        throw ProcessingErrorException("Path parameter '$name' is not present in the request mapping path", it)
+                    }
+                    funBuilder.addPathParameterMapper(it)
+                }
+
+                cookie -> funBuilder.addCookieParameterMapper(it)
                 else -> {
                     val type = it.type.toTypeName()
                     if (type != httpServerRequest) {
-                        funBuilder.addRequestParameterMapper(it)
+                        funBuilder.addRequestParameterMapper(it, requestMappers)
                         bodyParams.add(it)
                     }
                 }
             }
         }
+        val suppressions = mutableListOf<String>()
         if (bodyParams.isNotEmpty()) {
             // request mappers are cast to a nullable type argument below
-            funBuilder.addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "UNCHECKED_CAST").build())
+            suppressions.add("UNCHECKED_CAST")
+        }
+        if (function.findAnnotation(DEPRECATED) != null || declaration.findAnnotation(DEPRECATED) != null ||
+            function.parentDeclaration?.findAnnotation(DEPRECATED) != null
+        ) {
+            suppressions.add("DEPRECATION")
+        }
+        if (suppressions.isNotEmpty()) {
+            funBuilder.addAnnotation(AnnotationSpec.builder(Suppress::class).addMember(suppressions.joinToString { "%S" }, *suppressions.toTypedArray()).build())
         }
         funBuilder.addResponseMapper(function)
 
@@ -155,7 +186,9 @@ class RouteProcessor {
                 funBuilder.addParameter(builder.build())
             }
 
-            function.parameters.forEach { funBuilder.generateParameterDeclaration(it, requestName) }
+            function.parameters.forEachIndexed { index, parameter ->
+                funBuilder.generateParameterDeclaration(parameter, parameterAnnotations[index], requestName)
+            }
 
             val params = function.parameters.joinToString(",") { it.name!!.asString() }
             for (param in bodyParams) {
@@ -179,7 +212,7 @@ class RouteProcessor {
             } else if (returnTypeName == httpServerResponse) {
                 addStatement("return@process _result")
             } else {
-                addStatement("return@process _responseMapper.apply(_request, _result)")
+                addStatement("return@process _responseMapper.apply(%N, _result)", requestName)
             }
 
         }
@@ -191,32 +224,35 @@ class RouteProcessor {
         return funBuilder
     }
 
-    private fun FunSpec.Builder.generateParameterDeclaration(param: KSValueParameter, requestName: String) {
-        param.findAnnotation(query)?.let {
-            return parseQueryParameter(param, it)
-        }
-        param.findAnnotation(header)?.let {
-            return parseHeaderParameter(param, it)
-        }
-        param.findAnnotation(path)?.let {
-            return parsePathParameter(param, it)
-        }
-        param.findAnnotation(cookie)?.let {
-            return parseCookieParameter(param, it)
-        }
-        val type = param.type.toTypeName()
-        if (type == httpServerRequest) {
+    private fun FunSpec.Builder.generateParameterDeclaration(param: KSValueParameter, annotation: KSAnnotation?, requestName: String) {
+        if (annotation != null) {
+            when (annotation.annotationType.toTypeName()) {
+                query -> parseQueryParameter(param, annotation, requestName)
+                header -> parseHeaderParameter(param, annotation, requestName)
+                path -> parsePathParameter(param, annotation, requestName)
+                cookie -> parseCookieParameter(param, annotation, requestName)
+                else -> error("Unexpected HTTP parameter annotation: $annotation")
+            }
+        } else if (param.type.toTypeName() == httpServerRequest) {
             addStatement("val %N = %N", param.name!!.asString(), requestName)
         }
     }
 
     private fun extractRoute(rootPath: String, declaration: KSFunctionDeclaration): Route {
-        val httpRoute = declaration.findAnnotation(httpRoute)!!
+        val httpRoute = declaration.findHttpRoute()!!
         val method = httpRoute.findValueNoDefault<String>("method")!!
-        val path = httpRoute.findValueNoDefault<String>("path")!!
-        val finalPath = "$rootPath${path}"
+        var path = httpRoute.findValueNoDefault<String>("path")!!
+        if (path.isNotEmpty() && !path.startsWith("/")) {
+            path = "/$path"
+        }
+        var controllerPath = rootPath
+        if (controllerPath.isNotEmpty() && !controllerPath.startsWith("/")) {
+            controllerPath = "/$controllerPath"
+        }
+        controllerPath = controllerPath.removeSuffix("/")
+        val finalPath = "$controllerPath$path".ifEmpty { "/" }
         validateWildcard(finalPath, declaration)
-        return Route(method, finalPath)
+        return Route(method.uppercase(Locale.ROOT), finalPath)
     }
 
     private fun validateWildcard(path: String, declaration: KSFunctionDeclaration) {
@@ -249,7 +285,7 @@ class RouteProcessor {
         }
     }
 
-    private fun FunSpec.Builder.parsePathParameter(parameter: KSValueParameter, annotation: KSAnnotation) {
+    private fun FunSpec.Builder.parsePathParameter(parameter: KSValueParameter, annotation: KSAnnotation, requestName: String) {
         val name = annotation.findValueNoDefault<String>("value").let {
             if (it.isNullOrBlank()) {
                 parameter.name!!.asString()
@@ -258,20 +294,20 @@ class RouteProcessor {
             }
         }
         val parameterName = parameter.name!!.asString()
-        val parameterTypeName = parameter.type.toTypeName()
+        val parameterTypeName = parameter.expandedTypeName()
         val extractor = ExtractorFunctions.path[parameterTypeName]
         if (extractor != null) {
-            addStatement("val %N = %M(_request, %S)", parameterName, extractor, name)
+            addStatement("val %N = %M(%N, %S)", parameterName, extractor, requestName, name)
         } else {
             val stringExtractor = ExtractorFunctions.path[STRING]!!
             val readerParameterName = "_${parameterName}StringParameterReader"
             addCode("val %N = ", parameterName).check400 {
-                addStatement("%N.read(%M(_request, %S))", readerParameterName, stringExtractor, name)
+                addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
             }
         }
     }
 
-    private fun FunSpec.Builder.parseHeaderParameter(parameter: KSValueParameter, annotation: KSAnnotation) {
+    private fun FunSpec.Builder.parseHeaderParameter(parameter: KSValueParameter, annotation: KSAnnotation, requestName: String) {
         val name = annotation.findValueNoDefault<String>("value").let {
             if (it.isNullOrBlank()) {
                 parameter.name!!.asString()
@@ -281,36 +317,37 @@ class RouteProcessor {
         }
 
         val parameterName = parameter.name!!.asString()
-        val parameterTypeName = parameter.type.toTypeName()
+        val parameterType = parameter.expandedType()
+        val parameterTypeName = parameter.expandedTypeName(parameterType)
         val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName]
         if (supportedTypeExtractor != null) {
-            addStatement("val %N = %M(_request, %S)", parameterName, supportedTypeExtractor, name)
+            addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
         }
-        if (parameter.type.resolve().isList()) {
+        if (parameterType.isList()) {
             val readerParameterName = "_${parameterName}StringParameterReader"
             if (parameterTypeName.isNullable) {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeListNullable")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             } else {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeList")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             }
-        } else if (parameter.type.resolve().isSet()) {
+        } else if (parameterType.isSet()) {
             val readerParameterName = "_${parameterName}StringParameterReader"
             if (parameterTypeName.isNullable) {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeSetNullable")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             } else {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseHeaderSomeSet")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             }
         } else {
@@ -318,18 +355,18 @@ class RouteProcessor {
             if (parameterTypeName.isNullable) {
                 val stringExtractor = ExtractorFunctions.header[STRING.copy(true)]!!
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S)?.let(%N::read)", stringExtractor, name, readerParameterName)
+                    addStatement("%M(%N, %S)?.let(%N::read)", stringExtractor, requestName, name, readerParameterName)
                 }
             } else {
                 val stringExtractor = ExtractorFunctions.header[STRING]!!
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%N.read(%M(_request, %S))", readerParameterName, stringExtractor, name)
+                    addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
                 }
             }
         }
     }
 
-    private fun FunSpec.Builder.parseCookieParameter(parameter: KSValueParameter, annotation: KSAnnotation) {
+    private fun FunSpec.Builder.parseCookieParameter(parameter: KSValueParameter, annotation: KSAnnotation, requestName: String) {
         val name = annotation.findValueNoDefault<String>("value").let {
             if (it.isNullOrBlank()) {
                 parameter.name!!.asString()
@@ -338,28 +375,28 @@ class RouteProcessor {
             }
         }
         val parameterName = parameter.name!!.asString()
-        val parameterTypeName = parameter.type.toTypeName()
+        val parameterTypeName = parameter.expandedTypeName()
         val supportedTypeExtractor = ExtractorFunctions.cookie[parameterTypeName]
         if (supportedTypeExtractor != null) {
-            addStatement("val %N = %M(_request, %S)", parameterName, supportedTypeExtractor, name)
+            addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
         }
         if (parameterTypeName.isNullable) {
             val stringExtractor = ExtractorFunctions.cookie[STRING.copy(true)]!!
             val readerParameterName = "_${parameterName}StringParameterReader"
             addCode("val %N = ", parameterName).check400 {
-                addStatement("%M(_request, %S)?.let(%N::read)", stringExtractor, name, readerParameterName)
+                addStatement("%M(%N, %S)?.let(%N::read)", stringExtractor, requestName, name, readerParameterName)
             }
         } else {
             val stringExtractor = ExtractorFunctions.cookie[STRING]!!
             val readerParameterName = "_${parameterName}StringParameterReader"
             addCode("val %N = ", parameterName).check400 {
-                addStatement("%N.read(%M(_request, %S))", readerParameterName, stringExtractor, name)
+                addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
             }
         }
     }
 
-    private fun FunSpec.Builder.parseQueryParameter(parameter: KSValueParameter, annotation: KSAnnotation) {
+    private fun FunSpec.Builder.parseQueryParameter(parameter: KSValueParameter, annotation: KSAnnotation, requestName: String) {
         val name = annotation.findValueNoDefault<String>("value").let {
             if (it.isNullOrBlank()) {
                 parameter.name!!.asString()
@@ -368,36 +405,37 @@ class RouteProcessor {
             }
         }
         val parameterName = parameter.name!!.asString()
-        val parameterTypeName = parameter.type.toTypeName()
+        val parameterType = parameter.expandedType()
+        val parameterTypeName = parameter.expandedTypeName(parameterType)
         val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName]
         if (supportedTypeExtractor != null) {
-            addStatement("val %N = %M(_request, %S)", parameterName, supportedTypeExtractor, name)
+            addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
         }
-        if (parameter.type.resolve().isList()) {
+        if (parameterType.isList()) {
             val readerParameterName = "_${parameterName}StringParameterReader"
             if (parameterTypeName.isNullable) {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeListNullable")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             } else {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeList")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             }
-        } else if (parameter.type.resolve().isSet()) {
+        } else if (parameterType.isSet()) {
             val readerParameterName = "_${parameterName}StringParameterReader"
             if (parameterTypeName.isNullable) {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeSetNullable")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             } else {
                 val extractor = MemberName("io.koraframework.http.server.common.request.HttpRequestHandlerUtils", "parseQuerySomeSet")
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S, %N)", extractor, name, readerParameterName)
+                    addStatement("%M(%N, %S, %N)", extractor, requestName, name, readerParameterName)
                 }
             }
         } else {
@@ -405,13 +443,13 @@ class RouteProcessor {
                 val stringExtractor = ExtractorFunctions.query[STRING.copy(true)]!!
                 val readerParameterName = "_${parameterName}StringParameterReader"
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%M(_request, %S)?.let(%N::read)", stringExtractor, name, readerParameterName)
+                    addStatement("%M(%N, %S)?.let(%N::read)", stringExtractor, requestName, name, readerParameterName)
                 }
             } else {
                 val stringExtractor = ExtractorFunctions.query[STRING]!!
                 val readerParameterName = "_${parameterName}StringParameterReader"
                 addCode("val %N = ", parameterName).check400 {
-                    addStatement("%N.read(%M(_request, %S))", readerParameterName, stringExtractor, name)
+                    addStatement("%N.read(%M(%N, %S))", readerParameterName, stringExtractor, requestName, name)
                 }
             }
         }
@@ -430,13 +468,41 @@ class RouteProcessor {
         }
     }
 
-    private fun FunSpec.Builder.addQueryParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.query, parameter, parameter.type.toTypeName())
+    private fun FunSpec.Builder.addQueryParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.query, parameter, parameter.expandedTypeName())
     private fun FunSpec.Builder.addQueryParameterMapper(parameter: KSValueParameter, parameterTypeName: TypeName) = addStringParameterMapper(ExtractorFunctions.query, parameter, parameterTypeName)
-    private fun FunSpec.Builder.addHeaderParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.header, parameter, parameter.type.toTypeName())
+    private fun FunSpec.Builder.addHeaderParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.header, parameter, parameter.expandedTypeName())
     private fun FunSpec.Builder.addHeaderParameterMapper(parameter: KSValueParameter, parameterTypeName: TypeName) = addStringParameterMapper(ExtractorFunctions.header, parameter, parameterTypeName)
-    private fun FunSpec.Builder.addPathParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.path, parameter, parameter.type.toTypeName())
-    private fun FunSpec.Builder.addCookieParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.cookie, parameter, parameter.type.toTypeName())
-    private fun FunSpec.Builder.addRequestParameterMapper(parameter: KSValueParameter) {
+    private fun FunSpec.Builder.addPathParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.path, parameter, parameter.expandedTypeName())
+    private fun FunSpec.Builder.addCookieParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.cookie, parameter, parameter.expandedTypeName())
+
+    private fun KSValueParameter.expandedTypeName(expandedType: KSType = expandedType()): TypeName {
+        var typeName = type.toTypeName()
+        var nullable = expandedType.isMarkedNullable || typeName.isNullable
+        while (true) {
+            val underlying = typeName.tag<TypeAliasTag>()?.abbreviatedType ?: break
+            typeName = underlying
+            nullable = nullable || typeName.isNullable
+        }
+        return typeName.copy(nullable = nullable)
+    }
+
+    /** The parameter type with typealiases expanded; nullable if the use site or any expansion step is nullable. */
+    private fun KSValueParameter.expandedType(): KSType {
+        var type = this.type.resolve()
+        var nullable = type.isMarkedNullable
+        var declaration = type.declaration
+        while (declaration is KSTypeAlias) {
+            type = declaration.type.resolve()
+            nullable = nullable || type.isMarkedNullable
+            declaration = type.declaration
+        }
+        return if (nullable) type.makeNullable() else type
+    }
+
+    private fun FunSpec.Builder.addRequestParameterMapper(
+        parameter: KSValueParameter,
+        requestMappers: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>
+    ) {
         val paramName = parameter.name!!.asString()
         val paramType = parameter.type.toTypeName()
         val mapperName = "_${paramName}Mapper"
@@ -445,7 +511,13 @@ class RouteProcessor {
         val mapperType = mappingMapper?.toTypeName() ?: httpServerRequestMapper.parameterizedBy(paramType.copy(false))
         val b = ParameterSpec.builder(mapperName, mapperType)
         mapping?.toTagAnnotation()?.let(b::addAnnotation)
-        addParameter(b.build())
+        val mapper = b.build()
+        val existing = requestMappers.putIfAbsent(mapper.type to mapper.annotations, mapper)
+        if (existing == null) {
+            addParameter(mapper)
+        } else {
+            addStatement("val %N = %N", mapper, existing)
+        }
     }
 
     private fun FunSpec.Builder.addStringParameterMapper(knownMappers: Map<TypeName, MemberName>, parameter: KSValueParameter, parameterTypeName: TypeName) {
@@ -470,11 +542,19 @@ class RouteProcessor {
     }
 
 
-    private fun Route.funName(): String {
+    private fun Route.funName(function: KSFunctionDeclaration, generatedNames: MutableSet<String>): String {
         val suffix = if (pathTemplate.endsWith("/")) "_trailing_slash" else ""
-        return method.lowercase() + pathTemplate.split(Regex("[^A-Za-z0-9]+"))
+        val name = method.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_") + pathTemplate.split(Regex("[^A-Za-z0-9]+"))
             .filter { it.isNotBlank() }
             .joinToString("_", "_", suffix)
+        // distinct routes may map to the same name, e.g. /files and /files/*
+        var uniqueName = name
+        var i = 1
+        while (!generatedNames.add(uniqueName)) {
+            uniqueName = name + "_" + function.simpleName.asString() + (if (i == 1) "" else i.toString())
+            i++
+        }
+        return uniqueName
     }
 
 
@@ -494,3 +574,13 @@ class RouteProcessor {
         }
     }
 }
+
+internal fun KSFunctionDeclaration.overrideChain(): Sequence<KSFunctionDeclaration> = generateSequence(this) { it.findOverridee() as? KSFunctionDeclaration }
+
+internal fun KSFunctionDeclaration.findHttpRoute(): KSAnnotation? = overrideChain().firstNotNullOfOrNull { it.findAnnotation(httpRoute) }
+
+private fun KSFunctionDeclaration.findMappingAnnotation(index: Int): KSAnnotation? =
+    overrideChain().firstNotNullOfOrNull { method ->
+        val parameter = method.parameters[index]
+        listOf(query, header, path, cookie).firstNotNullOfOrNull { parameter.findAnnotation(it) }
+    }
