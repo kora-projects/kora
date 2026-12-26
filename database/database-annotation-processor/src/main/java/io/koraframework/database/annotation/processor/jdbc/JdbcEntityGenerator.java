@@ -4,6 +4,7 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.database.annotation.processor.DbEntityReadHelper;
@@ -100,6 +101,9 @@ public class JdbcEntityGenerator {
                 JdbcTypes.RESULT_SET_MAPPER, ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror()))
             ))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = MethodSpec.methodBuilder("apply")
@@ -153,6 +157,9 @@ public class JdbcEntityGenerator {
             .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
             .addSuperinterface(ParameterizedTypeName.get(JdbcTypes.RESULT_SET_MAPPER, resultType))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = MethodSpec.methodBuilder("apply")
@@ -220,6 +227,9 @@ public class JdbcEntityGenerator {
                 JdbcTypes.ROW_MAPPER, TypeName.get(entity.typeMirror())
             ))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = MethodSpec.methodBuilder("apply")
@@ -265,6 +275,9 @@ public class JdbcEntityGenerator {
                 JdbcTypes.RESULT_SET_MAPPER, TypeName.get(entity.typeMirror())
             ))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(elements, entity.typeElement())) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = MethodSpec.methodBuilder("apply")
