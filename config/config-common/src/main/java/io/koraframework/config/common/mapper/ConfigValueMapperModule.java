@@ -56,7 +56,7 @@ public interface ConfigValueMapperModule {
 
     @DefaultComponent
     default ConfigValueMapper<BigInteger> bigIntegerConfigValueMapper() {
-        return new NumberConfigValueMapper().andThen(v -> v == null ? null : v.toBigInteger());
+        return new NumberConfigValueMapper().andThen(v -> v == null ? null : v.toBigIntegerExact());
     }
 
     @DefaultComponent
