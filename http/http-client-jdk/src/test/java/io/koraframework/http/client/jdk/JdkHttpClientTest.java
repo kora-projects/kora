@@ -25,15 +25,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintWriter;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketAddress;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JdkHttpClientTest extends HttpClientTest {
@@ -534,7 +540,86 @@ class JdkHttpClientTest extends HttpClientTest {
             assertThat(error.get(10, TimeUnit.SECONDS)).isInstanceOf(HttpClientUnknownException.class).hasCauseInstanceOf(InterruptedException.class);
             assertThat(interrupted).isTrue();
             assertThat(body.usedBy).containsOnly(thread);
+            try (var socket = serverSocket.accept()) {
+                socket.setSoTimeout(10_000);
+                assertThatCode(() -> readUntilClosed(socket)).doesNotThrowAnyException();
+            }
         }
+    }
+
+    private static byte[] readUntilClosed(Socket socket) throws IOException {
+        var received = new ByteArrayOutputStream();
+        try {
+            socket.getInputStream().transferTo(received);
+        } catch (SocketTimeoutException e) {
+            throw e;
+        } catch (SocketException connectionReset) {
+            return received.toByteArray();
+        }
+        return received.toByteArray();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Timeout(30)
+    void bodyWithRefusedChunkIsNeverCompleted(boolean interruptStatusIsKept) throws Exception {
+        var received = new CompletableFuture<String>();
+        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (var socket = serverSocket.accept()) {
+                    var request = new StringBuilder();
+                    var in = socket.getInputStream();
+                    int c;
+                    while (request.indexOf("\r\n0\r\n\r\n") < 0 && (c = in.read()) >= 0) {
+                        request.append((char) c);
+                    }
+                    received.complete(request.toString());
+                    writeResponse(socket.getOutputStream(), "200 OK", "", "");
+                } catch (IOException connectionReset) {
+                    received.complete("");
+                }
+            });
+            var client = new JdkHttpClient(java.net.http.HttpClient.newHttpClient());
+            var body = HttpBodyOutput.octetStream(os -> {
+                var writer = new PrintWriter(os);
+                writer.println("first");
+                writer.flush();
+                Thread.currentThread().interrupt();
+                writer.println("second".repeat(10_000));
+                writer.flush();
+                if (!interruptStatusIsKept) {
+                    Thread.interrupted();
+                    writer.println("third");
+                    writer.flush();
+                }
+            });
+            var request = HttpClientRequest.post("http://127.0.0.1:" + serverSocket.getLocalPort() + "/").body(body).build();
+
+            assertThatThrownBy(() -> client.execute(request).close())
+                .isInstanceOf(interruptStatusIsKept ? HttpClientUnknownException.class : HttpClientEncoderException.class);
+            assertThat(Thread.interrupted()).isEqualTo(interruptStatusIsKept);
+            assertThat(received.get(10, TimeUnit.SECONDS)).doesNotEndWith("\r\n0\r\n\r\n");
+        }
+    }
+
+    @Test
+    void failureOfTransportKeepsTypeAndShowsCaller() {
+        var proxySelector = new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                throw new IllegalStateException("proxy selector");
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress sa, IOException e) {
+            }
+        };
+        var client = new JdkHttpClient(java.net.http.HttpClient.newBuilder().proxy(proxySelector).build());
+        var request = HttpClientRequest.post("http://127.0.0.1:1/").body(HttpBodyOutput.octetStream(os -> os.write(1))).build();
+
+        assertThatThrownBy(() -> client.execute(request).close())
+            .isInstanceOf(IllegalStateException.class)
+            .satisfies(e -> assertThat(e.getStackTrace()).anyMatch(frame -> frame.getMethodName().contains("failureOfTransportKeepsTypeAndShowsCaller")));
     }
 
     private static final class LargeBody extends InputStream {

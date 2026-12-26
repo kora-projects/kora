@@ -28,6 +28,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Stream;
 
 public class JdkHttpClient implements HttpClient {
     private final java.net.http.HttpClient httpClient;
@@ -133,6 +134,14 @@ public class JdkHttpClient implements HttpClient {
             .where(MDC.VALUE, MDC.VALUE.isBound() ? MDC.get() : new MDC());
         var response = new FutureTask<HttpResponse<InputStream>>(() -> context.call(() -> this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream()))) {
             @Override
+            protected void set(HttpResponse<InputStream> value) {
+                super.set(value);
+                if (this.isCancelled()) {
+                    closeAbandoned(value);
+                }
+            }
+
+            @Override
             protected void done() {
                 body.signalChange();
             }
@@ -144,13 +153,31 @@ public class JdkHttpClient implements HttpClient {
         } catch (ExecutionException e) {
             switch (e.getCause()) {
                 case IOException io -> throw io;
-                case RuntimeException runtime -> throw runtime;
-                case Error error -> throw error;
+                case RuntimeException runtime -> throw withCallerFrames(runtime, e);
+                case Error error -> throw withCallerFrames(error, e);
                 default -> throw new IOException(e.getCause());
             }
-        } finally {
-            response.cancel(true);
+        } catch (InterruptedException | RuntimeException | Error e) {
+            if (!response.cancel(true) && response.state() == Future.State.SUCCESS) {
+                closeAbandoned(response.resultNow());
+            }
+            throw e;
         }
+    }
+
+    private static void closeAbandoned(HttpResponse<InputStream> response) {
+        try {
+            new JdkHttpClientResponse(response).close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    /**
+     * An exception of the send thread does not show who called {@link #execute}; the {@link ExecutionException} was created by the caller.
+     */
+    private static <T extends Throwable> T withCallerFrames(T thrown, ExecutionException caller) {
+        thrown.setStackTrace(Stream.of(thrown.getStackTrace(), caller.getStackTrace()).flatMap(Arrays::stream).toArray(StackTraceElement[]::new));
+        return thrown;
     }
 
     static boolean isRestrictedHeader(String name) {
@@ -261,7 +288,8 @@ public class JdkHttpClient implements HttpClient {
         }
 
         /**
-         * Its mutable state is guarded by the lock of the publisher. Chunks are copied, because writers reuse their buffers.
+         * The state shared with the JDK client is guarded by the lock of the publisher. Chunks are copied, because writers reuse their buffers.
+         * Once a chunk is refused the body is never completed, even if {@link HttpBodyOutput#write} hides the exception as {@link java.io.PrintWriter} does.
          */
         private final class StreamSubscription implements Flow.Subscription {
             private final Flow.Subscriber<? super ByteBuffer> subscriber;
@@ -270,6 +298,8 @@ public class JdkHttpClient implements HttpClient {
             private boolean cancelled = false;
             @Nullable
             private IllegalArgumentException invalidDemand;
+            @Nullable
+            private Throwable refusal;
 
             private StreamSubscription(Flow.Subscriber<? super ByteBuffer> subscriber) {
                 this.subscriber = subscriber;
@@ -309,7 +339,7 @@ public class JdkHttpClient implements HttpClient {
                 return current == this && !cancelled && !response.isDone();
             }
 
-            private void write(Future<?> response) {
+            private void write(Future<?> response) throws InterruptedException {
                 Throwable failure = null;
                 try (body) {
                     var out = new BufferedOutputStream(new OutputStream() {
@@ -320,15 +350,28 @@ public class JdkHttpClient implements HttpClient {
 
                         @Override
                         public void write(byte[] b, int off, int len) throws IOException {
-                            awaitDemand(response);
-                            subscriber.onNext(ByteBuffer.wrap(Arrays.copyOfRange(b, off, off + len)));
+                            if (refusal != null) {
+                                throw new IOException("An earlier chunk of the request body was refused", refusal);
+                            }
+                            try {
+                                awaitDemand(response);
+                                subscriber.onNext(ByteBuffer.wrap(Arrays.copyOfRange(b, off, off + len)));
+                            } catch (Throwable e) {
+                                refusal = e;
+                                throw e;
+                            }
                         }
                     });
                     body.write(out);
                     out.flush();
+                    if (refusal != null) {
+                        throw refusal;
+                    }
                 } catch (Throwable e) {
-                    if (Thread.currentThread().isInterrupted()) {
-                        return;
+                    if (!response.isDone() && Thread.interrupted()) {
+                        var interrupted = new InterruptedException("Interrupted while writing the request body");
+                        interrupted.addSuppressed(e);
+                        throw interrupted;
                     }
                     failure = new HttpClientEncoderException(e);
                 }
