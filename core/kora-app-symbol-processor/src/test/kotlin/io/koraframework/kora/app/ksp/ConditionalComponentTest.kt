@@ -5,6 +5,7 @@ import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.util.function.Supplier
 
 class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
     class MatchesCondition : GraphCondition {
@@ -370,6 +371,14 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
         assertThat(graph.get(rootNode)).isEqualTo("null,null,null,null,null")
     }
 
+    @Test
+    fun testSeveralConditionalCandidatesAsOptionalPromise() {
+        val draw = compileSeveralConditionalCandidates("MatchesCondition")
+        val graph = draw.init()
+        val promiseNode = draw.nodes.first { it.type().toString().contains("Supplier") }
+        assertThat((graph.get(promiseNode) as Supplier<*>).get()).isEqualTo("TestClass1")
+    }
+
     private fun compileSeveralConditionalCandidates(firstCondition: String) = compile(
         """
         @KoraApp
@@ -379,6 +388,10 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
                 return listOf(n, o.orElse(null), nv?.get(), vo.get().orElse(null), ov.map { it.get() }.orElse(null))
                     .joinToString(",") { it?.javaClass?.simpleName ?: "null" }
             }
+
+            @Root
+            fun promise(promise: Optional<PromiseOf<TestInterface>>): java.util.function.Supplier<String> =
+                java.util.function.Supplier { promise.get().get().get().javaClass.simpleName }
 
             @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition::class)
             fun matches(): GraphCondition { return io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition() }

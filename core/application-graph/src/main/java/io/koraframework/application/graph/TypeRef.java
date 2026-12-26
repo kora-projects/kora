@@ -50,7 +50,6 @@ public class TypeRef<T> implements ParameterizedType {
         return result;
     }
 
-    // equals and hashCode follow the JDK implementation, so these types are equal to the ones obtained via reflection
     private record WildcardTypeImpl(Type[] upperBounds, Type[] lowerBounds) implements WildcardType {
         @Override
         public Type[] getUpperBounds() {

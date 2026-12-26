@@ -78,7 +78,7 @@ public sealed interface ComponentDependency {
                     case VALUE_OF -> {
                         b.add("g.getOneValueOf(");
                     }
-                    case PROMISE_OF -> {
+                    case PROMISE_OF, NULLABLE_PROMISE_OF -> {
                         b.add("g.getOnePromiseOf(");
                     }
                     case ONE_NULLABLE -> {
@@ -93,10 +93,10 @@ public sealed interface ComponentDependency {
                             Dependency cannot be injected when several @Conditional components match it:
                               type: %s%s
 
-                            Exactly one of the candidates is chosen at runtime, which is only supported for T, @Nullable T, Optional<T>, ValueOf<T> and PromiseOf<T>.
+                            Exactly one of the candidates is chosen at runtime, so the graph node is not known at compile time.
 
                             Fix:
-                              - Request the dependency as one of the supported forms.
+                              - Request T, ValueOf<T> or PromiseOf<T>, which can be @Nullable or Optional.
                               - Add different @Tag(...) annotations to candidates and request the needed tag.
                             """.formatted(DependencySourceFormatter.type(claim.type()), DependencySourceFormatter.locationSection(claim.source())).stripTrailing(), claim.source());
                     }

@@ -85,6 +85,30 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
+    fun testTypeRefOfArraysAndStarProjection() {
+        val draw = compile(
+            """
+            class Holder<T>(val ref: TypeRef<T>)
+            """.trimIndent(),
+            """
+            @KoraApp
+            interface ExampleApplication {
+                fun <T> holder(ref: TypeRef<T>): Holder<T> = Holder(ref)
+
+                @Root
+                fun root(a: Holder<Array<Int>>, l: Holder<List<Array<out String>>>, g: Holder<List<Array<List<Int>>>>, s: Holder<Map<String, *>>): Array<Any> = arrayOf(a.ref, l.ref, g.ref, s.ref)
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val refs = (graph.get(draw.nodes.first { it.type() == Array<Any>::class.java }) as Array<*>).map { it as TypeRef<*> }
+        Assertions.assertThat(refs[0].rawType).isEqualTo(Array<Int>::class.java)
+        Assertions.assertThat(refs[1].actualTypeArguments).containsExactly(Array<String>::class.java)
+        Assertions.assertThat(refs[2]).hasToString("java.util.List<java.util.List<java.lang.Integer>[]>")
+        Assertions.assertThat(refs[3]).hasToString("java.util.Map<java.lang.String, ?>")
+    }
+
+    @Test
     fun testOptionalValueOf() {
         val draw = compile(
             """

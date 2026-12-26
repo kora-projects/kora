@@ -5,6 +5,8 @@ import io.koraframework.application.graph.GraphCondition;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.util.function.Supplier;
+
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 public class ConditionalComponentTest extends AbstractKoraAppTest {
@@ -388,6 +390,14 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
         Assertions.assertThat(graph.get(rootNode)).isEqualTo("null,null,null,null,null");
     }
 
+    @Test
+    public void testSeveralConditionalCandidatesAsOptionalPromise() {
+        var draw = compileSeveralConditionalCandidates("MatchesCondition");
+        var graph = draw.init();
+        var promiseNode = draw.getNodes().stream().filter(n -> n.type().toString().contains("Supplier")).findFirst().get();
+        Assertions.assertThat(((Supplier<?>) graph.get(promiseNode)).get()).isEqualTo("TestClass1");
+    }
+
     private ApplicationGraphDraw compileSeveralConditionalCandidates(String firstCondition) {
         return compile("""
             @KoraApp
@@ -395,6 +405,11 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                 @Root
                 default String root(@Nullable TestInterface n, Optional<TestInterface> o, @Nullable ValueOf<TestInterface> nv, ValueOf<Optional<TestInterface>> vo, Optional<ValueOf<TestInterface>> ov) {
                     return name(n) + "," + name(o.orElse(null)) + "," + name(nv == null ? null : nv.get()) + "," + name(vo.get().orElse(null)) + "," + name(ov.map(ValueOf::get).orElse(null));
+                }
+
+                @Root
+                default java.util.function.Supplier<String> promise(Optional<PromiseOf<TestInterface>> promise) {
+                    return () -> name(promise.orElseThrow().get().orElseThrow());
                 }
 
                 private static String name(@Nullable Object o) { return o == null ? "null" : o.getClass().getSimpleName(); }
