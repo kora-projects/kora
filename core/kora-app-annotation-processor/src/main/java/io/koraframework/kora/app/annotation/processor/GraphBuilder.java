@@ -482,10 +482,12 @@ public class GraphBuilder {
             type.superclass(typeName);
         }
         var proxyMethods = proxyMethods(ctx, typeElement);
+        var lifecycleMethods = new ArrayList<ExecutableElement>();
         for (var methods : proxyMethods.overridden()) {
             var methodElement = methods.getFirst();
             var method = overriding(ctx, (DeclaredType) typeMirror, methods);
             if (isLifecycleMethod(ctx, typeMirror, methodElement)) {
+                lifecycleMethods.add(methodElement);
                 type.addMethod(method.build());
                 continue;
             }
@@ -507,15 +509,30 @@ public class GraphBuilder {
             ctx.messager.printMessage(Diagnostic.Kind.WARNING, """
                 Proxy that breaks a dependency cycle does not delegate some methods:
                   type:    %s
-                  methods: %s
+                  methods:%s
 
                 A final method cannot be overridden, and a method with a body is delegated only when the type declares it.
                 A call to such a method runs on the proxy and not on the component.
+                If init(), release() or close() is among them, the graph calls it on the proxy as well as on the component.
 
                 Fix:
                   - Override the inherited methods in this type, make the final ones non-final.
                   - Depend on an interface that declares these methods.
-                """.formatted(DependencySourceFormatter.type(typeMirror), methodNames(proxyMethods.notDelegated())).stripTrailing(), typeElement);
+                """.formatted(DependencySourceFormatter.type(typeMirror), methodList(proxyMethods.notDelegated())).stripTrailing(), typeElement);
+        }
+        if (!lifecycleMethods.isEmpty()) {
+            ctx.messager.printMessage(Diagnostic.Kind.WARNING, """
+                Proxy that breaks a dependency cycle ignores calls to lifecycle methods:
+                  type:    %s
+                  methods:%s
+
+                These methods do nothing on the proxy, because the graph itself calls them on the component.
+                A component that got the proxy cannot use them to start or stop this component.
+
+                Fix:
+                  - Do not call these methods from other components.
+                  - Declare a separate method for the work that other components have to start.
+                """.formatted(DependencySourceFormatter.type(typeMirror), methodList(lifecycleMethods)).stripTrailing(), typeElement);
         }
         var javaFile = JavaFile.builder(packageElement.getQualifiedName().toString(), type.build());
         try {
@@ -561,7 +578,7 @@ public class GraphBuilder {
                 result.overridden().add(List.of(method));
             } else if (isAbstract) {
                 if (!OBJECT_METHODS.contains(entry.getKey())) {
-                    result.overridden().add(methods);
+                    result.overridden().add(entry.getValue());
                 }
             } else {
                 result.notDelegated().add(method);
@@ -585,8 +602,8 @@ public class GraphBuilder {
         return methodType.getTypeVariables().size() != method.getTypeParameters().size();
     }
 
-    private static String methodNames(List<ExecutableElement> methods) {
-        return methods.stream().map(m -> m.getSimpleName() + "()").distinct().collect(Collectors.joining(", "));
+    private static String methodList(List<ExecutableElement> methods) {
+        return methods.stream().map(m -> "\n    - " + DependencySourceFormatter.compactSignature(m)).collect(Collectors.joining());
     }
 
     /**
@@ -699,7 +716,7 @@ public class GraphBuilder {
             }
             var notOverridable = proxyMethods(ctx, typeElement).notOverridable();
             if (!notOverridable.isEmpty()) {
-                throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override graphRefreshed() and all abstract methods, but in %s it cannot override: %s.".formatted(type, methodNames(notOverridable)),
+                throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override graphRefreshed() and all abstract methods, but in %s it cannot override: %s.".formatted(type, notOverridable.stream().map(DependencySourceFormatter::compactSignature).collect(Collectors.joining(", "))),
                     "Depend on another interface implemented by the component instead of %s, so Kora can break the cycle with a proxy.".formatted(type));
             }
             var proxyDependencyClaim = new DependencyClaim(

@@ -20,7 +20,10 @@ public class PromisedProxyTest extends AbstractKoraAppTest {
             }
             interface Forward extends First<String>, Second {}
             interface Backward extends Second, First<String> {}
-            abstract class Target implements Forward, Backward {}
+            abstract class Base {
+                public abstract Object same() throws Exception;
+            }
+            abstract class Target extends Base implements Forward, Backward {}
             static Target createTarget() {
                 return new Target() {
                     public String get() { return "get"; }
@@ -36,6 +39,7 @@ public class PromisedProxyTest extends AbstractKoraAppTest {
             class Base {
                 public String inherited() { return "<" + value() + ">"; }
                 public String value() { return "base"; }
+                public String value(String a, java.util.List<String> b) { return "base"; }
             }
             class Target extends Base {
                 String value = "proxy";
@@ -43,6 +47,7 @@ public class PromisedProxyTest extends AbstractKoraAppTest {
                 public static void create() {}
                 public final String declared() { return "[" + value() + "]"; }
                 public String value() { return value; }
+                public String value(int a) { return value; }
             }
             static Target createTarget() {
                 var target = new Target();
@@ -55,8 +60,12 @@ public class PromisedProxyTest extends AbstractKoraAppTest {
             .extracting(w -> w.getMessage(Locale.US))
             .filteredOn(w -> w.contains("does not delegate some methods"))
             .singleElement().asString()
-            .contains("ExampleApplication.Target")
-            .containsPattern("methods: (inherited\\(\\), declared|declared\\(\\), inherited)\\(\\)\n");
+            .contains("type:    " + testPackage() + ".ExampleApplication.Target\n")
+            .contains("ExampleApplication.Base#inherited()\n")
+            .contains("ExampleApplication.Base#value(String, List<String>)\n")
+            .contains("ExampleApplication.Target#declared()\n")
+            .doesNotContain("Target#value")
+            .doesNotContain("Base#value()");
     }
 
     @Test
@@ -126,6 +135,13 @@ public class PromisedProxyTest extends AbstractKoraAppTest {
                 };
             }
             """, "target.calls()")).isEqualTo("init;refreshed;");
+
+        assertThat(compileResult.warnings())
+            .extracting(w -> w.getMessage(Locale.US))
+            .filteredOn(w -> w.contains("ignores calls to lifecycle methods"))
+            .singleElement().asString()
+            .contains("Lifecycle#init()\n")
+            .contains("Lifecycle#release()\n");
     }
 
     /**

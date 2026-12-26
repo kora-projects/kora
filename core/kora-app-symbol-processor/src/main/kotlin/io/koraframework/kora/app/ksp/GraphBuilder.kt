@@ -497,9 +497,10 @@ class GraphBuilder {
             type.superclass(typeName)
         }
 
-        val finalFunctions = linkedSetOf<String>()
-        for (fn in claimTypeDeclaration.getAllFunctions()) {
-            if (fn.functionKind != FunctionKind.MEMBER || fn.isConstructor() || fn.isPrivate() || fn.isProtectedFor(claimTypeDeclaration)) {
+        val finalFunctions = mutableListOf<KSFunctionDeclaration>()
+        val lifecycleFunctions = mutableListOf<KSFunctionDeclaration>()
+        for (fn in memberFunctions(claimTypeDeclaration)) {
+            if (fn.isProtectedFor(claimTypeDeclaration)) {
                 continue
             }
             if (fn.simpleName.asString() in setOf("equals", "hashCode", "toString")) {
@@ -509,7 +510,7 @@ class GraphBuilder {
                 continue
             }
             if (!fn.isOpen()) {
-                finalFunctions.add(fn.simpleName.asString() + "()")
+                finalFunctions.add(fn)
                 continue
             }
             val funTpr = fn.typeParameters.toTypeParameterResolver(typeTpr)
@@ -521,6 +522,7 @@ class GraphBuilder {
                 method.addModifiers(KModifier.SUSPEND)
             }
             if (isLifecycleFunction(claimTypeDeclaration, fn)) {
+                lifecycleFunctions.add(fn)
                 type.addFunction(method.build())
                 continue
             }
@@ -540,19 +542,38 @@ class GraphBuilder {
             method.addCode(")\n")
             type.addFunction(method.build())
         }
+        val claimTypeName = DependencySourceFormatter.type(claimTypeDeclaration.asType(listOf()))
         if (finalFunctions.isNotEmpty()) {
             ctx.kspLogger.warn(
                 """
-                Proxy that breaks a dependency cycle does not delegate final functions:
-                  type:      ${DependencySourceFormatter.type(claimTypeDeclaration.asType(listOf()))}
-                  functions: ${finalFunctions.joinToString(", ")}
-
-                The proxy cannot override a final function, so its call runs on the proxy and not on the component.
-
-                Fix:
-                  - Make these functions open.
-                  - Depend on an interface implemented by this class instead of the class itself.
-                """.trimIndent(),
+                |Proxy that breaks a dependency cycle does not delegate final functions:
+                |  type:      $claimTypeName
+                |  functions:${functionList(finalFunctions)}
+                |
+                |The proxy cannot override a final function, so its call runs on the proxy and not on the component.
+                |If init(), release() or close() is among them, the graph calls it on the proxy as well as on the component.
+                |
+                |Fix:
+                |  - Make these functions open.
+                |  - Depend on an interface that declares these functions.
+                """.trimMargin(),
+                claimTypeDeclaration
+            )
+        }
+        if (lifecycleFunctions.isNotEmpty()) {
+            ctx.kspLogger.warn(
+                """
+                |Proxy that breaks a dependency cycle ignores calls to lifecycle functions:
+                |  type:      $claimTypeName
+                |  functions:${functionList(lifecycleFunctions)}
+                |
+                |These functions do nothing on the proxy, because the graph itself calls them on the component.
+                |A component that got the proxy cannot use them to start or stop this component.
+                |
+                |Fix:
+                |  - Do not call these functions from other components.
+                |  - Declare a separate function for the work that other components have to start.
+                """.trimMargin(),
                 claimTypeDeclaration
             )
         }
@@ -610,27 +631,39 @@ class GraphBuilder {
     private fun KSDeclaration.isProtectedFor(type: KSClassDeclaration) = this.isProtected()
         && !(this.isDeclaredInJava() && this.packageName.asString() == type.packageName.asString())
 
+    private fun functionList(functions: List<KSFunctionDeclaration>) = functions.joinToString("") { "\n    - " + DependencySourceFormatter.compactSignature(it) }
+
     /**
-     * Members a promised proxy has to override and cannot.
+     * Members a promised proxy has to override and cannot, because they are final or protected.
      */
     private fun notOverridableMembers(declaration: KSClassDeclaration): List<String> {
-        val functions = declaration.getAllFunctions()
-            .filter { it.functionKind == FunctionKind.MEMBER && !it.isConstructor() && !it.isPrivate() }
-            .filter {
-                val name = it.simpleName.asString()
-                when {
-                    name == "graphRefreshed" && it.parameters.isEmpty() -> !it.isOpen()
-                    it.isAbstract -> it.isProtectedFor(declaration) || it.extensionReceiver != null || name in setOf("equals", "hashCode", "toString") && !it.isDeclaredInJava()
-                    else -> it.isOpen() && !it.isProtected() && it.extensionReceiver != null
-                }
-            }
-            .map { it.simpleName.asString() + "()" }
+        val functions = memberFunctions(declaration)
+            .filter { if (it.simpleName.asString() == "graphRefreshed" && it.parameters.isEmpty()) !it.isOpen() else it.isAbstract && it.isProtectedFor(declaration) }
+            .map { DependencySourceFormatter.compactSignature(it) }
         val abstractProtectedProperties = declaration.getAllProperties()
             .filter { it.isProtected() && it.isAbstract() }
         val properties = proxiedProperties(declaration)
-            .filter { !it.isOpen() || it.extensionReceiver != null || it.setter?.modifiers?.contains(Modifier.PROTECTED) == true }
-        return (functions + (abstractProtectedProperties + properties).map { it.simpleName.asString() }).distinct().toList()
+            .filter { !it.isOpen() || it.setter?.modifiers?.contains(Modifier.PROTECTED) == true }
+        return functions.toList() + (abstractProtectedProperties + properties).map { it.simpleName.asString() }
     }
+
+    /**
+     * Members the generator of a promised proxy does not support: member extensions and abstract functions
+     * named like the functions of [Any].
+     */
+    private fun unsupportedMembers(declaration: KSClassDeclaration): List<String> {
+        val functions = memberFunctions(declaration)
+            .filter { !it.isProtectedFor(declaration) && it.isOpen() }
+            .filter { it.extensionReceiver != null || it.isAbstract && it.simpleName.asString() in setOf("equals", "hashCode", "toString") && !it.isDeclaredInJava() }
+            .map { DependencySourceFormatter.compactSignature(it) }
+        val properties = proxiedProperties(declaration)
+            .filter { it.extensionReceiver != null }
+            .map { it.simpleName.asString() }
+        return (functions + properties).toList()
+    }
+
+    private fun memberFunctions(declaration: KSClassDeclaration) = declaration.getAllFunctions()
+        .filter { it.functionKind == FunctionKind.MEMBER && !it.isConstructor() && !it.isPrivate() }
 
     private fun cycleException(cycleStart: ResolutionFrame.Component, requester: ResolutionFrame.Component, claim: DependencyClaim, note: String, fix: String? = null): CircularDependencyException {
         // frames from the first occurrence of the component up to the requester form the cycle
@@ -681,6 +714,11 @@ class GraphBuilder {
             if (notOverridable.isNotEmpty()) {
                 throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $type it cannot override: ${notOverridable.joinToString(", ")}.",
                     "Depend on another interface implemented by the component instead of $type, or make these members open and public, so Kora can break the cycle with a proxy.")
+            }
+            val unsupported = unsupportedMembers(claimTypeDeclaration)
+            if (unsupported.isNotEmpty()) {
+                throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy, but the proxy does not support member extensions and abstract functions named equals, hashCode or toString, and $type has: ${unsupported.joinToString(", ")}.",
+                    "Depend on another interface implemented by the component instead of $type, or rename these functions and declare extensions outside of the type, so Kora can break the cycle with a proxy.")
             }
             val proxyDependencyClaim = DependencyClaim(
                 dependencyClaim.type, CommonClassNames.promisedProxy.canonicalName, dependencyClaim.claimType, dependencyClaim.source

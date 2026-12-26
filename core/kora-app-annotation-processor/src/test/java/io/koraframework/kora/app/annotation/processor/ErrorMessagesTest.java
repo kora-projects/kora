@@ -125,7 +125,7 @@ public class ErrorMessagesTest extends AbstractKoraAppTest {
 
         assertThat(message)
             .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy only if the proxy can override graphRefreshed() and all abstract methods, but in %s.ExampleApplication.Class1 it cannot override: compute().".formatted(testPackage()));
+            .contains("Kora can break a cycle with a proxy only if the proxy can override graphRefreshed() and all abstract methods, but in %s.ExampleApplication.Class1 it cannot override: java.util.concurrent.RecursiveTask#compute().".formatted(testPackage()));
     }
 
     @Test

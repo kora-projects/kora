@@ -108,7 +108,38 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
         val app = testPackage() + ".ExampleApplication"
         assertThat(message)
             .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $app.Class1 it cannot override: hidden(), value.")
+            .contains("Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $app.Class1 it cannot override: $app.Class1#hidden(), value.")
+    }
+
+    @Test
+    fun cycleThroughTypeWithMembersUnsupportedByProxyHasNote() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface Class1 {
+                    val String.extensionProperty: String
+                    fun String.extension(value: Int): String
+                    override fun toString(): String
+                }
+                class Class2(val value: Class1)
+
+                @Root
+                fun class1(value: Class2): Class1 = TODO()
+
+                fun class2(value: Class1) = Class2(value)
+            }
+            """.trimIndent()
+        )
+
+        val app = testPackage() + ".ExampleApplication"
+        assertThat(message)
+            .contains("Circular dependency found:")
+            .contains("the proxy does not support member extensions and abstract functions named equals, hashCode or toString, and $app.Class1 has:")
+            .contains("$app.Class1#extension(Int)")
+            .contains("$app.Class1#toString()")
+            .contains("extensionProperty")
+            .doesNotContain("open and public")
     }
 
     @Test
