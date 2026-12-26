@@ -519,10 +519,7 @@ public final class GraphImpl implements InitializedGraph {
                     case GraphCondition.ConditionResult.Matched _ -> {}
                     case GraphCondition.ConditionResult.Failed failed -> {
                         this.rootGraph.logger.trace("Creating node {} canceled: {}", node.index, failed.reason());
-                        if (oldObject instanceof ConditionFailedGraphValue) {
-                            return; // still absent: keep the old value, so consumers see no change
-                        }
-                        if (oldObject != null) {
+                        if (oldObject != null && !(oldObject instanceof ConditionFailedGraphValue)) {
                             synchronized (TmpGraph.this) {
                                 this.initialized.set(node.index);
                             }
@@ -540,6 +537,9 @@ public final class GraphImpl implements InitializedGraph {
             }
 
             var newObject = Objects.requireNonNull(node.factory.get(this));
+            if (newObject == oldObject) {
+                return;
+            }
             if (this.isUnchanged(newObject, oldObject)) {
                 try {
                     if (newObject instanceof Lifecycle lifecycle) {
@@ -598,12 +598,18 @@ public final class GraphImpl implements InitializedGraph {
         }
 
         /**
-         * Compares raw node values, so a condition-failed node is compared like any other instead of throwing on access.
+         * Compares raw node values, because a condition-failed node has no value to get. A node whose condition failed
+         * before and after the refresh is unchanged for its consumers, even when the reason of the failure is different.
          */
         private boolean isChanged(Node<?> dependency) {
             var index = toImpl(this.rootGraph.draw, dependency).index;
             this.awaitInit(index, dependency);
-            return this.rootGraph.objects.get(index) != this.tmpArray.get(index); // ref equals is intended
+            var oldValue = this.rootGraph.objects.get(index);
+            var newValue = this.tmpArray.get(index);
+            if (oldValue instanceof ConditionFailedGraphValue && newValue instanceof ConditionFailedGraphValue) {
+                return false;
+            }
+            return oldValue != newValue; // ref equals is intended
         }
 
         /**

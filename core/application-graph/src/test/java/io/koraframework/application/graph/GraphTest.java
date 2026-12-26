@@ -126,6 +126,8 @@ class GraphTest {
         var newObject3 = graph.object3();
         var newObject4 = graph.object4();
 
+        graph.object1().verifyNotReleased();
+
         assertThat(newObject3).isSameAs(oldObject3);
         graph.factory3().verifyCount(1);
 
@@ -438,6 +440,25 @@ class GraphTest {
                 }
             }
         }
+    }
+
+    @Test
+    void refreshUpdatesReasonOfStillFailedCondition() {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var version = new AtomicInteger(0);
+        var configNode = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> version.incrementAndGet());
+        var conditionNode = draw.addNode(GraphCondition.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
+            var config = g.get(configNode);
+            return (GraphCondition) () -> GraphCondition.ConditionResult.failed("config " + config);
+        });
+        var conditionalNode = draw.addNode(String.class, null, g -> g.condition(conditionNode).eval(),
+            List.of(conditionNode), List.of(conditionNode), List.of(), _ -> "value");
+        var graph = draw.init();
+
+        graph.refresh(configNode);
+
+        assertThatThrownBy(() -> graph.get(conditionalNode))
+            .hasMessage("Graph node value was not initialized because condition failed: config 2");
     }
 
     @Test
