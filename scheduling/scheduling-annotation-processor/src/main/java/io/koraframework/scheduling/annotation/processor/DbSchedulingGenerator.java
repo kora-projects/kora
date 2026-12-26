@@ -20,7 +20,6 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.Elements;
 import java.time.Duration;
-import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 public final class DbSchedulingGenerator {
@@ -112,8 +111,8 @@ public final class DbSchedulingGenerator {
             }
             component
                 .addStatement("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S)", SCHEDULER_TYPE, type, method.getSimpleName())
-                .addStatement("var initialDelay = $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
-                .addStatement("var delay = $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit)
+                .addStatement("var initialDelay = $L", SchedulingAnnotationProcessor.duration(initialDelay, unit))
+                .addStatement("var delay = $L", SchedulingAnnotationProcessor.duration(delay, unit))
                 .addStatement("return new $T(telemetry, $L, $S, initialDelay, delay, true)", fixedDelayJobClassName, SchedulingAnnotationProcessor.jobRunnable(method), name);
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
@@ -146,7 +145,7 @@ public final class DbSchedulingGenerator {
             }
             component
                 .addCode("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S);\n", SCHEDULER_TYPE, type, method.getSimpleName())
-                .addCode("var delay = $T.of($L, $T.$L);\n", Duration.class, delay, ChronoUnit.class, unit)
+                .addCode("var delay = $L;\n", SchedulingAnnotationProcessor.duration(delay, unit))
                 .addCode("return new $T(telemetry, $L, $S, delay, true);\n", runOnceJobClassName, SchedulingAnnotationProcessor.jobRunnable(method), name);
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
@@ -217,7 +216,7 @@ public final class DbSchedulingGenerator {
         return MethodSpec.methodBuilder(name)
             .returns(Duration.class)
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .addStatement("return $T.of($L, $T.$L)", Duration.class, value, ChronoUnit.class, unit)
+            .addStatement("return $L", SchedulingAnnotationProcessor.duration(value, unit))
             .build();
     }
 

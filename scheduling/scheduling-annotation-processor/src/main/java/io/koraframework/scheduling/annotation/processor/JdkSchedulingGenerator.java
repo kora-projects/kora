@@ -9,7 +9,6 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 import java.time.Duration;
-import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 public class JdkSchedulingGenerator {
@@ -139,7 +138,7 @@ public class JdkSchedulingGenerator {
             }
             componentMethod
                 .addStatement("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S)", SCHEDULER_TYPE, type, method.getSimpleName())
-                .addStatement("var delay = $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit);
+                .addStatement("var delay = $L", SchedulingAnnotationProcessor.duration(delay, unit));
         } else {
             var config = TypeSpec.interfaceBuilder(configClassName)
                 .addOriginatingElement(method)
@@ -158,7 +157,7 @@ public class JdkSchedulingGenerator {
                 config.addMethod(MethodSpec.methodBuilder("delay")
                     .returns(Duration.class)
                     .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit)
+                    .addStatement("return $L", SchedulingAnnotationProcessor.duration(delay, unit))
                     .build()
                 );
             }
@@ -198,8 +197,8 @@ public class JdkSchedulingGenerator {
             }
             componentMethod
                 .addStatement("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S)", SCHEDULER_TYPE, type, method.getSimpleName())
-                .addStatement("var initialDelay = $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
-                .addStatement("var delay = $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit);
+                .addStatement("var initialDelay = $L", SchedulingAnnotationProcessor.duration(initialDelay, unit))
+                .addStatement("var delay = $L", SchedulingAnnotationProcessor.duration(delay, unit));
         } else {
             var config = TypeSpec.interfaceBuilder(configClassName)
                 .addOriginatingElement(method)
@@ -219,14 +218,14 @@ public class JdkSchedulingGenerator {
                 config.addMethod(MethodSpec.methodBuilder("delay")
                     .returns(Duration.class)
                     .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $T.of($L, $T.$L)", Duration.class, delay, ChronoUnit.class, unit)
+                    .addStatement("return $L", SchedulingAnnotationProcessor.duration(delay, unit))
                     .build()
                 );
             }
             config.addMethod(MethodSpec.methodBuilder("initialDelay")
                 .returns(Duration.class)
                 .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addStatement("return $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
+                .addStatement("return $L", SchedulingAnnotationProcessor.duration(initialDelay, unit))
                 .build()
             );
             module.addMethod(configComponent(packageName, configClassName, configName));
@@ -266,8 +265,8 @@ public class JdkSchedulingGenerator {
             }
             componentMethod
                 .addStatement("var telemetry = telemetryFactory.get($S, null, null, $T.class, $S)", SCHEDULER_TYPE, type, method.getSimpleName())
-                .addStatement("var initialDelay = $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
-                .addStatement("var period = $T.of($L, $T.$L)", Duration.class, period, ChronoUnit.class, unit);
+                .addStatement("var initialDelay = $L", SchedulingAnnotationProcessor.duration(initialDelay, unit))
+                .addStatement("var period = $L", SchedulingAnnotationProcessor.duration(period, unit));
         } else {
             var config = TypeSpec.interfaceBuilder(configClassName)
                 .addOriginatingElement(method)
@@ -285,14 +284,14 @@ public class JdkSchedulingGenerator {
                 config.addMethod(MethodSpec.methodBuilder("period")
                     .returns(Duration.class)
                     .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                    .addStatement("return $T.of($L, $T.$L)", Duration.class, period, ChronoUnit.class, unit)
+                    .addStatement("return $L", SchedulingAnnotationProcessor.duration(period, unit))
                     .build()
                 );
             }
             config.addMethod(MethodSpec.methodBuilder("initialDelay")
                 .returns(Duration.class)
                 .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-                .addStatement("return $T.of($L, $T.$L)", Duration.class, initialDelay, ChronoUnit.class, unit)
+                .addStatement("return $L", SchedulingAnnotationProcessor.duration(initialDelay, unit))
                 .build()
             );
             module.addMethod(configComponent(packageName, configClassName, configName));

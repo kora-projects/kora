@@ -5,6 +5,7 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ParameterSpec
 import com.squareup.kotlinpoet.asClassName
 import com.squareup.kotlinpoet.ksp.toAnnotationSpec
@@ -34,13 +35,23 @@ internal fun conditionalOf(type: KSClassDeclaration): List<AnnotationSpec> = lis
 )
 
 /**
- * The `unit` of a scheduling annotation: the generated job converts it with `Duration.of`, which rejects estimated units longer than a day.
+ * The `unit` of a scheduling annotation. A month and longer units have no fixed length.
  */
 internal fun durationUnit(annotation: KSAnnotation, function: KSFunctionDeclaration): ClassName {
     val unit = annotation.findEnumValue("unit")!!
-    val chronoUnit = ChronoUnit.valueOf(unit.simpleName)
-    if (chronoUnit.isDurationEstimated && chronoUnit != ChronoUnit.DAYS) {
-        throw ProcessingErrorException("Unit ChronoUnit.${chronoUnit.name} has an estimated duration and can't be used for a scheduled job, use DAYS or a smaller unit", function)
+    if (ChronoUnit.valueOf(unit.simpleName) > ChronoUnit.WEEKS) {
+        throw ProcessingErrorException(
+            """
+            Unit ChronoUnit.${unit.simpleName} of the scheduled function `${function.qualifiedName?.asString()}` has no fixed length.
+
+            Fix: use ChronoUnit.WEEKS or a smaller unit, or a CRON annotation for a calendar schedule.
+            """.trimIndent(), function
+        )
     }
     return unit
 }
+
+/**
+ * `Duration.of` doesn't accept `ChronoUnit.WEEKS`, although a week is always seven days.
+ */
+internal fun duration(amount: Long, unit: ClassName): CodeBlock = CodeBlock.of("%L.duration.multipliedBy(%L)", unit, amount)

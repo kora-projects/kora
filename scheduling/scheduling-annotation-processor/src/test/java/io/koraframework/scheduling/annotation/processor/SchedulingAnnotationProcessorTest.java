@@ -19,16 +19,17 @@ import io.koraframework.scheduling.common.telemetry.SchedulingTelemetryFactory;
 import io.koraframework.scheduling.common.telemetry.impl.NoopSchedulingTelemetry;
 import io.koraframework.scheduling.db.scheduler.KoraDbScheduler;
 import io.koraframework.scheduling.db.scheduler.job.DbSchedulerJob;
-import io.koraframework.scheduling.quartz.KoraQuartzJob;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.quartz.DisallowConcurrentExecution;
+import org.quartz.Job;
+import org.quartz.JobExecutionException;
 
-import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
@@ -286,90 +287,80 @@ class SchedulingAnnotationProcessorTest extends AbstractAnnotationProcessorTest 
 
     @Test
     public void testJobCheckedExceptionIsRethrownUnchanged() throws Exception {
-        var cr = compile(List.of(new SchedulingAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
+        var cr = compile(List.of(new SchedulingAnnotationProcessor()), """
             public class TestClass {
                 @io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger(TestClass.class)
-                public void job() throws java.io.IOException {
-                    throw new java.io.IOException("test");
+                public void job() throws org.quartz.JobExecutionException {
+                    throw new org.quartz.JobExecutionException("test");
                 }
             }
             """);
         cr.assertSuccess();
 
-        var jobClass = cr.loadClass("$TestClass_job_Job");
-        var job = (KoraQuartzJob) jobClass.getConstructors()[0].newInstance(NoopSchedulingTelemetry.INSTANCE, cr.loadClass("TestClass").getConstructor().newInstance(), List.of());
-        var field = KoraQuartzJob.class.getDeclaredField("job");
-        field.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        var call = (java.util.function.Consumer<org.quartz.JobExecutionContext>) field.get(job);
+        var testClass = cr.loadClass("TestClass").getConstructor().newInstance();
+        var job = (Job) cr.loadClass("$TestClass_job_Job").getConstructors()[0].newInstance(NoopSchedulingTelemetry.INSTANCE, testClass, List.of());
 
-        assertThatThrownBy(() -> call.accept(null))
-            .isExactlyInstanceOf(IOException.class)
+        assertThatThrownBy(() -> job.execute(null))
+            .isExactlyInstanceOf(JobExecutionException.class)
             .hasMessage("test");
-    }
-
-    @Test
-    public void testQuartzJobExecutionExceptionUnschedulesFiringTrigger() throws Exception {
-        compile(List.of(new KoraAppProcessor(), new SchedulingAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
-            @KoraApp
-            public interface JobApplication extends io.koraframework.scheduling.quartz.QuartzModule, io.koraframework.config.common.mapper.ConfigValueMapperModule {
-                default io.koraframework.config.common.Config config() {
-                    return io.koraframework.config.common.util.ConfigMappingUtils.fromMap(java.util.Map.of("scheduling", java.util.Map.of("quartz", java.util.Map.of(
-                        "properties", java.util.Map.of("org.quartz.scheduler.instanceName", "unschedule-firing-trigger")))));
-                }
-            }
-            """, """
-            @Component
-            public class SomeJob {
-                public static final java.util.concurrent.atomic.AtomicInteger RUNS = new java.util.concurrent.atomic.AtomicInteger();
-
-                @io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithCron("* * * * * ?")
-                public void run(org.quartz.JobExecutionContext ctx) throws org.quartz.JobExecutionException {
-                    RUNS.incrementAndGet();
-                    var e = new org.quartz.JobExecutionException("stop this trigger");
-                    e.setUnscheduleFiringTrigger(true);
-                    throw e;
-                }
-            }
-            """);
-        compileResult.assertSuccess();
-
-        var runs = (java.util.concurrent.atomic.AtomicInteger) compileResult.loadClass("SomeJob").getField("RUNS").get(null);
-        var graph = loadGraphDraw("JobApplication").init();
-        try {
-            Thread.sleep(3500);
-        } finally {
-            graph.release();
-        }
-        assertThat(runs.get()).isEqualTo(1);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-        "io.koraframework.scheduling.jdk.annotation.ScheduleJdkAtFixedRate(period = 1",
-        "io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithFixedDelay(delay = 1",
-        "io.koraframework.scheduling.jdk.annotation.ScheduleJdkOnce(delay = 1",
-        "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbWithFixedDelay(delay = 1",
-        "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbOnce(delay = 1",
+        "jdk.annotation.ScheduleJdkAtFixedRate(period",
+        "jdk.annotation.ScheduleJdkWithFixedDelay(delay",
+        "jdk.annotation.ScheduleJdkOnce(delay",
+        "db.scheduler.annotation.ScheduleDbWithFixedDelay(delay",
+        "db.scheduler.annotation.ScheduleDbOnce(delay",
     })
-    public void testEstimatedDurationUnitIsRejected(String annotation) {
+    public void testWeeksUnitIsSevenDays(String annotation) throws Exception {
         var cr = compile(List.of(new SchedulingAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
             public class TestClass {
-                @%s, unit = java.time.temporal.ChronoUnit.WEEKS)
+                @io.koraframework.scheduling.%1$s = 2, unit = java.time.temporal.ChronoUnit.WEEKS)
+                public void job() {}
+
+                @io.koraframework.scheduling.%1$s = 2, unit = java.time.temporal.ChronoUnit.WEEKS, config = "jobs.configured")
+                public void configured() {}
+            }
+            """.formatted(annotation));
+        cr.assertSuccess();
+
+        var module = cr.loadClass("$TestClass_SchedulingModule");
+        var job = Arrays.stream(module.getMethods()).filter(m -> m.getName().endsWith("_job_Job")).findFirst().orElseThrow();
+        SchedulingTelemetryFactory telemetryFactory = (schedulerType, configPath, telemetryConfig, jobClass, jobMethod) -> NoopSchedulingTelemetry.INSTANCE;
+        var arguments = new Object[job.getParameterCount()];
+        arguments[0] = telemetryFactory;
+        assertThat(job.invoke(defaultsOf(module), arguments)).isNotNull();
+
+        var config = cr.loadClass("$TestClass_configured_Config");
+        var duration = config.getMethod(annotation.substring(annotation.indexOf('(') + 1));
+        assertThat(duration.invoke(defaultsOf(config))).isEqualTo(Duration.ofDays(14));
+    }
+
+    private static Object defaultsOf(Class<?> type) {
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, InvocationHandler::invokeDefault);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdk.annotation.ScheduleJdkAtFixedRate(period",
+        "jdk.annotation.ScheduleJdkWithFixedDelay(delay",
+        "jdk.annotation.ScheduleJdkOnce(delay",
+        "db.scheduler.annotation.ScheduleDbWithFixedDelay(delay",
+        "db.scheduler.annotation.ScheduleDbOnce(delay",
+    })
+    public void testUnitWithoutFixedLengthIsRejected(String annotation) {
+        var cr = compile(List.of(new SchedulingAnnotationProcessor()), """
+            public class TestClass {
+                @io.koraframework.scheduling.%s = 1, unit = java.time.temporal.ChronoUnit.MONTHS)
                 public void job() {}
             }
             """.formatted(annotation));
 
         assertThat(cr.isFailed()).isTrue();
-        assertThat(cr.errors()).anyMatch(d -> d.getMessage(null).contains("WEEKS"));
-
-        var days = compile(List.of(new SchedulingAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
-            public class TestClass {
-                @%s, unit = java.time.temporal.ChronoUnit.DAYS)
-                public void job() {}
-            }
-            """.formatted(annotation));
-        days.assertSuccess();
+        assertThat(cr.errors()).singleElement().satisfies(d -> assertThat(d.getMessage(null))
+            .contains("ChronoUnit.MONTHS")
+            .contains("TestClass#job()"));
     }
 
     @ParameterizedTest

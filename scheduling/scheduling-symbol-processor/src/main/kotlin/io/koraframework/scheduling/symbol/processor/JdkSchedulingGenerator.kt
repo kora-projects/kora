@@ -105,14 +105,14 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
                 throw ProcessingErrorException(missingSchedulingParameterError("ScheduleJdkAtFixedRate", function, "period", "config"), function)
             }
             componentFunction
-                .addStatement("val initialDelay = %T.of(%L, %L)", Duration::class, initialDelay, unit)
-                .addStatement("val period = %T.of(%L, %L)", Duration::class, period, unit)
+                .addStatement("val initialDelay = %L", duration(initialDelay, unit))
+                .addStatement("val period = %L", duration(period, unit))
                 .addStatement("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S)", schedulerType, typeClassName, function.simpleName.getShortName())
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("period", Duration::class.asClassName(), period?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
-                ConfigParameter("initialDelay", Duration::class.asClassName(), CodeBlock.of("%T.of(%L, %L)", Duration::class, initialDelay, unit)),
+                ConfigParameter("period", Duration::class.asClassName(), period?.let { duration(it, unit) }),
+                ConfigParameter("initialDelay", Duration::class.asClassName(), duration(initialDelay, unit)),
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
 
@@ -150,13 +150,13 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
             }
             componentFunction
                 .addStatement("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S)", schedulerType, typeClassName, function.simpleName.getShortName())
-                .addStatement("val initialDelay = %T.of(%L, %L)", Duration::class, initialDelay, unit)
-                .addStatement("val delay = %T.of(%L, %L)", Duration::class, delay, unit)
+                .addStatement("val initialDelay = %L", duration(initialDelay, unit))
+                .addStatement("val delay = %L", duration(delay, unit))
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
-                ConfigParameter("initialDelay", Duration::class.asClassName(), CodeBlock.of("%T.of(%L, %L)", Duration::class, initialDelay, unit)),
+                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { duration(it, unit) }),
+                ConfigParameter("initialDelay", Duration::class.asClassName(), duration(initialDelay, unit)),
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
 
@@ -193,11 +193,11 @@ class JdkSchedulingGenerator(val environment: SymbolProcessorEnvironment) {
             }
             componentFunction
                 .addStatement("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S)", schedulerType, typeClassName, function.simpleName.getShortName())
-                .addStatement("val delay = %T.of(%L, %L)", Duration::class, delay, unit)
+                .addStatement("val delay = %L", duration(delay, unit))
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) })
+                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { duration(it, unit) })
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
 

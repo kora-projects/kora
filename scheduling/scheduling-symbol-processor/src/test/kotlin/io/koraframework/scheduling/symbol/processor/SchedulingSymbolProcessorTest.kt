@@ -12,6 +12,7 @@ import org.quartz.DisallowConcurrentExecution
 import io.koraframework.ksp.common.AbstractSymbolProcessorTest
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.symbolProcess
+import io.koraframework.scheduling.common.telemetry.impl.NoopSchedulingTelemetry
 import io.koraframework.scheduling.symbol.processor.jdk.ScheduledJdkAtFixedDelayTest
 import io.koraframework.scheduling.symbol.processor.jdk.ScheduledJdkAtFixedRateTest
 import io.koraframework.scheduling.symbol.processor.jdk.ScheduledJdkOnceTest
@@ -19,6 +20,9 @@ import io.koraframework.scheduling.symbol.processor.jdk.ScheduledJdkWithCronTest
 import io.koraframework.scheduling.symbol.processor.db.ScheduledDbTest
 import io.koraframework.scheduling.symbol.processor.quartz.ScheduledQuartzWithCron
 import io.koraframework.scheduling.symbol.processor.quartz.ScheduledQuartzWithTrigger
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Proxy
+import java.time.Duration
 import kotlin.reflect.KClass
 import org.assertj.core.api.Assertions.assertThatThrownBy
 
@@ -181,37 +185,67 @@ internal class SchedulingSymbolProcessorTest : AbstractSymbolProcessorTest() {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "io.koraframework.scheduling.jdk.annotation.ScheduleJdkAtFixedRate(period = 1",
-            "io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithFixedDelay(delay = 1",
-            "io.koraframework.scheduling.jdk.annotation.ScheduleJdkOnce(delay = 1",
-            "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbWithFixedDelay(delay = 1",
-            "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbOnce(delay = 1",
+            "jdk.annotation.ScheduleJdkAtFixedRate(period",
+            "jdk.annotation.ScheduleJdkWithFixedDelay(delay",
+            "jdk.annotation.ScheduleJdkOnce(delay",
+            "db.scheduler.annotation.ScheduleDbWithFixedDelay(delay",
+            "db.scheduler.annotation.ScheduleDbOnce(delay",
         ]
     )
-    fun testEstimatedDurationUnitIsRejected(annotation: String) {
+    fun testWeeksUnitIsSevenDays(annotation: String) {
+        compile0(
+            listOf(SchedulingSymbolProcessorProvider()),
+            """
+            class TestClass {
+                @io.koraframework.scheduling.$annotation = 2, unit = java.time.temporal.ChronoUnit.WEEKS)
+                fun job() {}
+
+                @io.koraframework.scheduling.$annotation = 2, unit = java.time.temporal.ChronoUnit.WEEKS, config = "jobs.configured")
+                fun configured() {}
+            }
+            """.trimIndent()
+        ).assertSuccess()
+
+        val module = loadClass("\$TestClass_SchedulingModule")
+        val job = module.methods.single { it.name.endsWith("_job_Job") }
+        val arguments = job.parameterTypes.map { type ->
+            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, _, _ -> NoopSchedulingTelemetry.INSTANCE }
+        }
+        assertThat(job.invoke(defaultsOf(module), *arguments.toTypedArray())).isNotNull()
+
+        val config = loadClass("\$TestClass_configured_Config")
+        val duration = config.getMethod(annotation.substringAfter('('))
+        assertThat(duration.invoke(defaultsOf(config))).isEqualTo(Duration.ofDays(14))
+    }
+
+    private fun defaultsOf(type: Class<*>): Any = Proxy.newProxyInstance(type.classLoader, arrayOf(type), InvocationHandler::invokeDefault)
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "jdk.annotation.ScheduleJdkAtFixedRate(period",
+            "jdk.annotation.ScheduleJdkWithFixedDelay(delay",
+            "jdk.annotation.ScheduleJdkOnce(delay",
+            "db.scheduler.annotation.ScheduleDbWithFixedDelay(delay",
+            "db.scheduler.annotation.ScheduleDbOnce(delay",
+        ]
+    )
+    fun testUnitWithoutFixedLengthIsRejected(annotation: String) {
         assertThatThrownBy {
             compile0(
                 listOf(SchedulingSymbolProcessorProvider()),
                 """
                 class TestClass {
-                    @$annotation, unit = java.time.temporal.ChronoUnit.WEEKS)
+                    @io.koraframework.scheduling.$annotation = 1, unit = java.time.temporal.ChronoUnit.MONTHS)
                     fun job() {}
                 }
                 """.trimIndent()
             )
         }.isInstanceOfSatisfying(ProcessingErrorException::class.java) {
-            assertThat(it.message).contains("WEEKS")
+            assertThat(it.message)
+                .contains("ChronoUnit.MONTHS")
+                .contains("TestClass.job")
         }
-
-        compile0(
-            listOf(SchedulingSymbolProcessorProvider()),
-            """
-            class TestClass {
-                @$annotation, unit = java.time.temporal.ChronoUnit.DAYS)
-                fun job() {}
-            }
-            """.trimIndent()
-        ).assertSuccess()
     }
 
     @ParameterizedTest

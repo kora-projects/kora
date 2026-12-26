@@ -100,15 +100,25 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
     }
 
     /**
-     * The {@code unit} of a scheduling annotation: the generated job converts it with {@code Duration.of}, which rejects estimated units longer than a day.
+     * The {@code unit} of a scheduling annotation. A month and longer units have no fixed length.
      */
     static VariableElement durationUnit(Elements elements, Element method, AnnotationMirror annotation) {
         var unit = AnnotationUtils.<VariableElement>parseAnnotationValue(elements, annotation, "unit");
-        var chronoUnit = ChronoUnit.valueOf(unit.getSimpleName().toString());
-        if (chronoUnit.isDurationEstimated() && chronoUnit != ChronoUnit.DAYS) {
-            throw new ProcessingErrorException("Unit ChronoUnit.%s has an estimated duration and can't be used for a scheduled job, use DAYS or a smaller unit".formatted(chronoUnit.name()), method, annotation);
+        if (ChronoUnit.valueOf(unit.getSimpleName().toString()).compareTo(ChronoUnit.WEEKS) > 0) {
+            throw new ProcessingErrorException("""
+                Unit ChronoUnit.%s of the scheduled method '%s#%s' has no fixed length.
+
+                Fix: use ChronoUnit.WEEKS or a smaller unit, or a CRON annotation for a calendar schedule.
+                """.formatted(unit.getSimpleName(), method.getEnclosingElement(), method).trim(), method, annotation);
         }
         return unit;
+    }
+
+    /**
+     * {@code Duration.of} doesn't accept {@code ChronoUnit.WEEKS}, although a week is always seven days.
+     */
+    static CodeBlock duration(long amount, VariableElement unit) {
+        return CodeBlock.of("$T.$L.getDuration().multipliedBy($L)", ChronoUnit.class, unit, amount);
     }
 
     private JdkSchedulingGenerator jdkGenerator;
