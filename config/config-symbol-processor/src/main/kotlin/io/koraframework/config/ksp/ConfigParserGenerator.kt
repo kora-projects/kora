@@ -238,34 +238,37 @@ class ConfigParserGenerator(private val resolver: Resolver) {
     }
 
     private fun buildDefaultsType(type: KSType, typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec? {
-        var hasDefaults = false
-        val defaults = TypeSpec.objectBuilder(typeDecl.simpleName.asString() + "_Defaults")
+        if (fields.none { it.hasDefault }) {
+            return null
+        }
+        val defaults = TypeSpec.classBuilder(typeDecl.simpleName.asString() + "_Defaults")
             .addModifiers(KModifier.PRIVATE)
             .addSuperinterface(type.toTypeName())
         for (tp in typeDecl.typeParameters) {
             defaults.addTypeVariable(tp.toTypeVariableName(typeDecl.typeParameters.toTypeParameterResolver()))
         }
+        implementFields(defaults, fields.filter { !it.hasDefault })
+        return defaults.build()
+    }
+
+    private fun implementFields(type: TypeSpec.Builder, fields: List<ConfigField>) {
+        val constructor = FunSpec.constructorBuilder()
         for (field in fields) {
-            if (field.hasDefault) {
-                hasDefaults = true
-                continue
-            }
+            constructor.addParameter(field.name, field.typeName)
             if (field.isVal) {
-                val p = PropertySpec.builder(field.name, field.typeName, KModifier.OVERRIDE)
-                    .getter(FunSpec.getterBuilder().addStatement("TODO()").build())
-                defaults.addProperty(p.build())
-                continue
+                type.addProperty(PropertySpec.builder(field.name, field.typeName, KModifier.OVERRIDE).initializer("%N", field.name).build())
+            } else {
+                type.addProperty(PropertySpec.builder(field.name, field.typeName, KModifier.PRIVATE).initializer("%N", field.name).build())
+                type.addFunction(
+                    FunSpec.builder(field.name)
+                        .addModifiers(KModifier.OVERRIDE)
+                        .returns(field.typeName)
+                        .addStatement("return this.%N", field.name)
+                        .build()
+                )
             }
-            val m = FunSpec.builder(field.name)
-                .addModifiers(KModifier.OVERRIDE)
-                .returns(field.typeName)
-            m.addStatement("TODO()")
-            defaults.addFunction(m.build())
         }
-        if (hasDefaults) {
-            return defaults.build()
-        }
-        return null
+        type.primaryConstructor(constructor.build())
     }
 
     private fun buildConstructor(parser: TypeSpec.Builder, targetType: KSType, fields: List<ConfigField>): FunSpec {
@@ -317,9 +320,6 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             rootParse.returns(typeName.copy(true))
             rootParse.addStatement("val _config = _sourceValue.asObject()")
         }
-        val isDataClassWithDefaults = typeDecl.classKind == ClassKind.CLASS
-            && typeDecl.modifiers.contains(Modifier.DATA)
-            && fields.any { it.hasDefault }
         val isPojo = typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()
 
         // Parse required fields first
@@ -329,23 +329,22 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             }
         }
 
-        if (isDataClassWithDefaults) {
-            // Create local _defaults using parsed required fields (Kotlin fills in default values)
-            val requiredNamedArgs = fields.filter { !it.hasDefault }.joinToCode(",\n") { CodeBlock.of("%N = %N", it.name, it.name) }
-            rootParse.addStatement("val _defaults = %T(%L)", implClassName, requiredNamedArgs)
-        }
         if (isPojo) {
             // todo generics?
             rootParse.addStatement("val _defaults = %T()", typeDecl.toTypeName())
-        }
-        val defaults = when {
-            isDataClassWithDefaults || isPojo -> CodeBlock.of("%N", "_defaults")
-            else -> CodeBlock.of("%T", implClassName.peerClass(typeDecl.simpleName.asString() + "_Defaults"))
+        } else if (fields.any { it.hasDefault }) {
+            val defaultsClassName = if (typeDecl.classKind == ClassKind.INTERFACE) {
+                implClassName.peerClass(typeDecl.simpleName.asString() + "_Defaults")
+            } else {
+                implClassName
+            }
+            val requiredNamedArgs = fields.filter { !it.hasDefault }.joinToCode(",\n") { CodeBlock.of("%N = %N", it.name, it.name) }
+            rootParse.addStatement("val _defaults = %T(%L)", defaultsClassName, requiredNamedArgs)
         }
 
         for (field in fields) {
             if (field.hasDefault) {
-                rootParse.addStatement("val %N = this.%N(%L, _config)", field.name, "parse_${field.name}", defaults)
+                rootParse.addStatement("val %N = this.%N(_defaults, _config)", field.name, "parse_${field.name}")
             }
         }
         if (typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()) {
@@ -444,24 +443,7 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             .addModifiers(KModifier.DATA)
             .generated(ConfigParserGenerator::class)
             .addSuperinterface(typeDecl.toTypeName(listOf()))
-        val constructor = FunSpec.constructorBuilder()
-        for (field in fields) {
-            constructor.addParameter(field.name, field.typeName)
-            if (field.isVal) {
-                b.addProperty(PropertySpec.builder(field.name, field.typeName, KModifier.OVERRIDE).initializer("%N", field.name).build())
-            } else {
-                b.addProperty(PropertySpec.builder(field.name, field.typeName, KModifier.PRIVATE).initializer("%N", field.name).build())
-            }
-            if (!field.isVal) {
-                b.addFunction(
-                    FunSpec.builder(field.name)
-                        .addModifiers(KModifier.OVERRIDE)
-                        .returns(field.typeName)
-                        .addStatement("return this.%N", field.name)
-                        .build()
-                )
-            }
-        }
+        implementFields(b, fields)
         if (fields.any { it.typeName is ParameterizedTypeName && it.typeName.rawType == ARRAY || it.typeName is ClassName && it.typeName.packageName == "kotlin" && it.typeName.simpleName.endsWith("Array") }) {
             val equals = FunSpec.builder("equals")
                 .addModifiers(KModifier.OVERRIDE)
@@ -482,7 +464,7 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             b.addFunction(equals.build())
 
         }
-        return b.primaryConstructor(constructor.build()).build()
+        return b.build()
     }
 
 

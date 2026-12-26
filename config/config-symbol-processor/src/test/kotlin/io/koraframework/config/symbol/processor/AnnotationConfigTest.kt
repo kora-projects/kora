@@ -647,4 +647,22 @@ class AnnotationConfigTest : AbstractConfigTest() {
         assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("name" to "test")).root()))
             .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "test", 8080))
     }
+
+    @Test
+    fun testDefaultReadsRequiredValues() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            interface TestConfig {
+              val host: String
+              fun path(): String
+              val hostUrl: String get() = "http://" + host
+              fun pathUrl(): String? = hostUrl + path()
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h", "path" to "/p")).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "h", "http://h", "/p", "http://h/p"))
+    }
 }
