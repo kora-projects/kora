@@ -1,0 +1,18 @@
+openapi: 3.0.3
+info: {title: Streaming response, version: '1'}
+paths:
+  /download:
+    get:
+      operationId: download
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Filename:
+              schema: {type: string}
+            Close:
+              schema: {type: string}
+          content:
+            application/octet-stream:
+              schema: {type: object}
+        '400': {description: Bad request}

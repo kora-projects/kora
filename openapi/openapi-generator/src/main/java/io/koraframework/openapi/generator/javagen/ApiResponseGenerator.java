@@ -16,6 +16,10 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
             .addAnnotation(generated())
             .addModifiers(Modifier.PUBLIC);
         for (var operation : ctx.getOperations().getOperation()) {
+            var responses = operation.responses.stream().filter(response -> !hasStreamingBody(response)).toList();
+            if (responses.isEmpty()) {
+                continue;
+            }
             var responseClassName = className.nestedClass(capitalize(operation.operationId) + "ApiResponse");
             if (operation.responses.size() == 1) {
                 b.addType(response(ctx, responseClassName, operation.responses.getFirst(), null));
@@ -24,12 +28,12 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
                     .addAnnotation(generated())
                     .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.SEALED);
                 var sharedResponses = params.codegenMode.isClient()
-                    ? sharedResponses(ctx, responseClassName, operation.responses)
+                    ? sharedResponses(ctx, responseClassName, responses)
                     : Map.<String, SharedResponse>of();
                 for (var sharedResponse : sharedResponses.values()) {
                     t.addType(sharedResponse.type);
                 }
-                for (var response : operation.responses) {
+                for (var response : responses) {
                     var codeResponseName = responseClassName.nestedClass(capitalize(operation.operationId) + (response.isDefault ? "Default" : response.code) + "ApiResponse");
                     var sharedResponse = response.dataType == null
                         ? null
