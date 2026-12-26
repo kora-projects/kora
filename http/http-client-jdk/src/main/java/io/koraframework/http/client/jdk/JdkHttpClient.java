@@ -28,7 +28,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.stream.Stream;
 
 public class JdkHttpClient implements HttpClient {
     private final java.net.http.HttpClient httpClient;
@@ -153,8 +152,8 @@ public class JdkHttpClient implements HttpClient {
         } catch (ExecutionException e) {
             switch (e.getCause()) {
                 case IOException io -> throw io;
-                case RuntimeException runtime -> throw withCallerFrames(runtime, e);
-                case Error error -> throw withCallerFrames(error, e);
+                case RuntimeException runtime -> throw runtime;
+                case Error error -> throw error;
                 default -> throw new IOException(e.getCause());
             }
         } catch (InterruptedException | RuntimeException | Error e) {
@@ -170,14 +169,6 @@ public class JdkHttpClient implements HttpClient {
             new JdkHttpClientResponse(response).close();
         } catch (IOException ignored) {
         }
-    }
-
-    /**
-     * An exception of the send thread does not show who called {@link #execute}; the {@link ExecutionException} was created by the caller.
-     */
-    private static <T extends Throwable> T withCallerFrames(T thrown, ExecutionException caller) {
-        thrown.setStackTrace(Stream.of(thrown.getStackTrace(), caller.getStackTrace()).flatMap(Arrays::stream).toArray(StackTraceElement[]::new));
-        return thrown;
     }
 
     static boolean isRestrictedHeader(String name) {

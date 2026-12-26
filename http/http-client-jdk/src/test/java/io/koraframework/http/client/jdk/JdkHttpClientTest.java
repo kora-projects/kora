@@ -603,11 +603,12 @@ class JdkHttpClientTest extends HttpClientTest {
     }
 
     @Test
-    void failureOfTransportKeepsTypeAndShowsCaller() {
+    void failureOfTransportReachesCallerUnchanged() {
+        var failure = new IllegalStateException("proxy selector");
         var proxySelector = new ProxySelector() {
             @Override
             public List<Proxy> select(URI uri) {
-                throw new IllegalStateException("proxy selector");
+                throw failure;
             }
 
             @Override
@@ -617,9 +618,7 @@ class JdkHttpClientTest extends HttpClientTest {
         var client = new JdkHttpClient(java.net.http.HttpClient.newBuilder().proxy(proxySelector).build());
         var request = HttpClientRequest.post("http://127.0.0.1:1/").body(HttpBodyOutput.octetStream(os -> os.write(1))).build();
 
-        assertThatThrownBy(() -> client.execute(request).close())
-            .isInstanceOf(IllegalStateException.class)
-            .satisfies(e -> assertThat(e.getStackTrace()).anyMatch(frame -> frame.getMethodName().contains("failureOfTransportKeepsTypeAndShowsCaller")));
+        assertThatThrownBy(() -> client.execute(request).close()).isSameAs(failure);
     }
 
     private static final class LargeBody extends InputStream {
