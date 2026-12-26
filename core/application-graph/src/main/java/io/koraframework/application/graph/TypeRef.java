@@ -64,6 +64,9 @@ public class TypeRef<T> implements ParameterizedType {
 
     @Override
     public int hashCode() {
+        if (this.actualTypeArguments.length == 0) {
+            return this.rawType.hashCode();
+        }
         return Arrays.hashCode(actualTypeArguments) ^ Objects.hashCode(getOwnerType()) ^ Objects.hashCode(rawType);
     }
 

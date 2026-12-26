@@ -30,6 +30,14 @@ class TypeRefTest {
         assertInterchangeable(typeRef, reflected);
     }
 
+    @Test
+    void typeRefWithoutArgumentsFindsValueStoredByClass() {
+        var map = new HashMap<Type, String>();
+        map.put(String.class, "found");
+
+        assertThat(map.get(TypeRef.of(String.class))).isEqualTo("found");
+    }
+
     private static void assertInterchangeable(TypeRef<?> typeRef, Type reflected) {
         assertThat(typeRef).isEqualTo(reflected);
         assertThat(reflected).isEqualTo(typeRef);
