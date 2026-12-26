@@ -3,6 +3,7 @@ package io.koraframework.kora.app.annotation.processor;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.kora.app.annotation.processor.component.*;
@@ -215,15 +216,16 @@ public class GraphBuilder {
                         if (nonDefaultComponents.size() == 1) {
                             dependencyDeclaration = nonDefaultComponents.getFirst();
                         } else {
-                            var allConditional = !nonDefaultComponents.isEmpty() && nonDefaultComponents.stream().allMatch(d -> d.declaration().condition() != null);
+                            var candidates = nonDefaultComponents.isEmpty() ? dependencyDeclarations : nonDefaultComponents;
+                            var allConditional = candidates.stream().allMatch(d -> d.declaration().condition() != null);
                             if (allConditional) {
                                 var resolvedConditional = new ArrayList<ResolvedComponent>();
-                                for (var nonDefaultComponent : nonDefaultComponents) {
-                                    var resolved = resolvedComponents.getByDeclaration(nonDefaultComponent);
+                                for (var candidate : candidates) {
+                                    var resolved = resolvedComponents.getByDeclaration(candidate);
                                     if (resolved != null) {
                                         resolvedConditional.add(resolved);
                                     } else {
-                                        this.addResolveComponentFrame(componentFrame.withCurrentDependency(currentDependency), nonDefaultComponent);
+                                        this.addResolveComponentFrame(componentFrame.withCurrentDependency(currentDependency), candidate);
                                         continue frame;
                                     }
                                 }
@@ -281,7 +283,7 @@ public class GraphBuilder {
                     resolvedDependencies.add(new ComponentDependency.NullDependency(dependencyClaim));
                     continue dependency;
                 }
-                if (dependencyClaim.type() instanceof DeclaredType dt && ((TypeElement) dt.asElement()).getQualifiedName().contentEquals("java.util.Optional")) {
+                if (CommonUtils.isOptional(dependencyClaim.type())) {
                     var optionalDeclaration = new ComponentDeclaration.OptionalComponent(dependencyClaim.type(), dependencyClaim.tag());
                     var declIdx = this.declarations.add(optionalDeclaration);
                     stack.addLast(componentFrame.withCurrentDependency(currentDependency));
@@ -397,7 +399,8 @@ public class GraphBuilder {
         var hasNonDefault = dependencies.stream().anyMatch(d -> !d.declaration().isDefault());
         for (var dependency : dependencies) {
             if (dependency.declaration().isDefault() && hasNonDefault) {
-                // default components are not part of All<T> if there are non default candidates
+                // we should not force default component resolving if there are other candidates
+                // it may appear later as direct dependency though, but let us just not think about it right now
                 continue;
             }
             var resolved = resolvedComponents.getByDeclaration(dependency);

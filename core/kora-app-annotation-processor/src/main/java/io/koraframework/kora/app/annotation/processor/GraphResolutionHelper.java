@@ -77,7 +77,7 @@ public final class GraphResolutionHelper {
                   component:  %s
 
                 Fix:
-                  - Request Node<Wrapped<T>> instead: graph operations on the node work with the wrapper.
+                  - Request Node<? extends Wrapped<T>> instead: graph operations on the node work with the wrapper.
                 """.formatted(
                 DependencySourceFormatter.type(dependencyClaim.type()),
                 resolvedComponent.declaration().declarationString()
@@ -109,14 +109,9 @@ public final class GraphResolutionHelper {
     public static List<ComponentDependency.SingleDependency> findDependenciesForAllOf(ProcessingContext ctx, DependencyClaim dependencyClaim, List<DeclarationWithIndex> declarations, ResolvedComponents resolvedComponents) {
         var claimType = dependencyClaim.claimType();
         var result = new ArrayList<ComponentDependency.SingleDependency>();
-        var hasNonDefault = declarations.stream().anyMatch(d -> dependencyClaim.tagsMatches(d.declaration().tag()) && !d.declaration().isDefault());
         for (var declarationWithIndex : declarations) {
             var declaration = declarationWithIndex.declaration();
             if (!dependencyClaim.tagsMatches(declaration.tag())) {
-                continue;
-            }
-            if (declaration.isDefault() && hasNonDefault) {
-                // default component is overridden by non default candidates even if someone requested it directly
                 continue;
             }
             var component = resolvedComponents.getByDeclaration(declarationWithIndex);

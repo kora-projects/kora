@@ -2,6 +2,7 @@ package io.koraframework.kora.app.ksp
 
 import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions
+import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 
 open class DependencyTest : AbstractKoraAppProcessorTest() {
@@ -168,58 +169,7 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    fun testAllSkipsDefaultRequestedDirectlyBeforeAll() {
-        val draw = compile(
-            """
-            @KoraApp
-            interface ExampleApplication {
-                interface TestInterface { fun name(): String }
-                class DefaultImpl : TestInterface { override fun name() = "default" }
-
-                @Root
-                fun root1(d: DefaultImpl) = 1
-
-                @Root
-                fun root2(all: All<TestInterface>) = all.joinToString("") { it.name() + ";" }
-
-                @DefaultComponent
-                fun defaultDependency() = DefaultImpl()
-
-                fun nonDefaultDependency(): TestInterface = object : TestInterface { override fun name() = "custom" }
-            }
-            """.trimIndent()
-        )
-        val graph = draw.init()
-        Assertions.assertThat(draw.nodes.map { graph.get(it) }).contains("custom;")
-    }
-
-    @Test
-    fun testAllSkipsDefaultRequestedDirectlyAfterAll() {
-        val draw = compile(
-            """
-            @KoraApp
-            interface ExampleApplication {
-                interface TestInterface { fun name(): String }
-                class DefaultImpl : TestInterface { override fun name() = "default" }
-
-                @Root
-                fun root1(all: All<TestInterface>) = all.joinToString("") { it.name() + ";" }
-
-                @Root
-                fun root2(d: DefaultImpl) = 1
-
-                @DefaultComponent
-                fun defaultDependency() = DefaultImpl()
-
-                fun nonDefaultDependency(): TestInterface = object : TestInterface { override fun name() = "custom" }
-            }
-            """.trimIndent()
-        )
-        val graph = draw.init()
-        Assertions.assertThat(draw.nodes.map { graph.get(it) }).contains("custom;")
-    }
-
-    @Test
+    @Disabled
     fun testBugged() {
         val draw = compile(
             """

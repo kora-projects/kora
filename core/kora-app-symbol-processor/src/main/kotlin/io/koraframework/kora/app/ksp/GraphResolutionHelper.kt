@@ -103,7 +103,7 @@ object GraphResolutionHelper {
                   component:  ${resolvedComponent.declaration.declarationString()}
 
                 Fix:
-                  - Request Node<Wrapped<T>> instead: graph operations on the node work with the wrapper.
+                  - Request Node<out Wrapped<T>> instead: graph operations on the node work with the wrapper.
                 """.trimIndent(),
                 dependencyClaim.source ?: resolvedComponent.declaration.source
             )
@@ -293,14 +293,9 @@ object GraphResolutionHelper {
     ): List<SingleDependency> {
         val claimType = dependencyClaim.claimType
         val result = mutableListOf<SingleDependency>()
-        val hasNonDefault = declarations.any { dependencyClaim.tagMatches(it.declaration.tag) && !it.declaration.isDefault() }
         for (declarationWithIndex in declarations) {
             val declaration = declarationWithIndex.declaration
             if (!dependencyClaim.tagMatches(declaration.tag)) {
-                continue
-            }
-            if (declaration.isDefault() && hasNonDefault) {
-                // default component is overridden by non default candidates even if someone requested it directly
                 continue
             }
             val component = resolvedComponents.getByDeclaration(declarationWithIndex)

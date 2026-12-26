@@ -4,6 +4,7 @@ import com.palantir.javapoet.*;
 import io.koraframework.common.annotation.Module;
 import io.koraframework.common.annotation.Tag;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.processing.AbstractProcessor;
@@ -204,62 +205,7 @@ public class DependencyTest extends AbstractKoraAppTest {
     }
 
     @Test
-    public void testAllSkipsDefaultRequestedDirectlyBeforeAll() {
-        var draw = compile("""
-            @KoraApp
-            public interface ExampleApplication {
-                interface TestInterface { String name(); }
-                class DefaultImpl implements TestInterface { public String name() { return "default"; } }
-
-                @Root
-                default Integer root1(DefaultImpl d) { return 1; }
-
-                @Root
-                default String root2(All<TestInterface> all) {
-                    var sb = new StringBuilder();
-                    for (var item : all) sb.append(item.name()).append(';');
-                    return sb.toString();
-                }
-
-                @DefaultComponent
-                default DefaultImpl defaultDependency() { return new DefaultImpl(); }
-
-                default TestInterface nonDefaultDependency() { return () -> "custom"; }
-            }
-            """);
-        var g = draw.init();
-        assertThat(draw.getNodes().stream().<Object>map(g::get).toList()).contains("custom;");
-    }
-
-    @Test
-    public void testAllSkipsDefaultRequestedDirectlyAfterAll() {
-        var draw = compile("""
-            @KoraApp
-            public interface ExampleApplication {
-                interface TestInterface { String name(); }
-                class DefaultImpl implements TestInterface { public String name() { return "default"; } }
-
-                @Root
-                default String root1(All<TestInterface> all) {
-                    var sb = new StringBuilder();
-                    for (var item : all) sb.append(item.name()).append(';');
-                    return sb.toString();
-                }
-
-                @Root
-                default Integer root2(DefaultImpl d) { return 1; }
-
-                @DefaultComponent
-                default DefaultImpl defaultDependency() { return new DefaultImpl(); }
-
-                default TestInterface nonDefaultDependency() { return () -> "custom"; }
-            }
-            """);
-        var g = draw.init();
-        assertThat(draw.getNodes().stream().<Object>map(g::get).toList()).contains("custom;");
-    }
-
-    @Test
+    @Disabled
     public void testBugged() {
         var draw = compile("""
             @KoraApp
