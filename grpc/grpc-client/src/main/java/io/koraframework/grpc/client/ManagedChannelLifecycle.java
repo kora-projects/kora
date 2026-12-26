@@ -1,4 +1,4 @@
-package io.koraframework.grpc.client.channel;
+package io.koraframework.grpc.client;
 
 import io.grpc.*;
 import io.koraframework.application.graph.All;
@@ -6,10 +6,9 @@ import io.koraframework.application.graph.Lifecycle;
 import io.koraframework.application.graph.Wrapped;
 import io.koraframework.common.Configurer;
 import io.koraframework.common.util.TimeUtils;
-import io.koraframework.grpc.client.GrpcClientConfig;
-import io.koraframework.grpc.client.interceptor.GrpcClientConfigInterceptor;
+import io.koraframework.grpc.client.channel.GrpcClientChannelFactory;
+import io.koraframework.grpc.client.interceptor.GrpcClientTelemetryInterceptor;
 import io.koraframework.grpc.client.telemetry.GrpcClientTelemetryFactory;
-import io.koraframework.grpc.client.telemetry.GrpcClientTelemetryInterceptor;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

@@ -1,14 +1,13 @@
-package io.koraframework.grpc.client.interceptor;
+package io.koraframework.grpc.client;
 
 import io.grpc.*;
-import io.koraframework.grpc.client.GrpcClientConfig;
 
 import java.util.concurrent.TimeUnit;
 
-public final class GrpcClientConfigInterceptor implements ClientInterceptor {
+final class GrpcClientConfigInterceptor implements ClientInterceptor {
     private final GrpcClientConfig config;
 
-    public GrpcClientConfigInterceptor(GrpcClientConfig config) {
+    GrpcClientConfigInterceptor(GrpcClientConfig config) {
         this.config = config;
     }
 

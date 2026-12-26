@@ -1,6 +1,8 @@
-package io.koraframework.grpc.client.telemetry;
+package io.koraframework.grpc.client.interceptor;
 
 import io.grpc.*;
+import io.koraframework.grpc.client.telemetry.GrpcClientTelemetry;
+import io.koraframework.grpc.client.telemetry.GrpcClientTelemetryCall;
 import io.koraframework.grpc.client.telemetry.impl.NoopGrpcClientObservation;
 import io.opentelemetry.context.Context;
 
