@@ -4,7 +4,6 @@ import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherTransactio
 import org.apache.kafka.clients.consumer.ConsumerGroupMetadata;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.Producer;
-import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
 import org.jspecify.annotations.Nullable;
 
@@ -54,7 +53,7 @@ public final class TransactionImpl<P extends GeneratedPublisher> extends AtomicR
             try {
                 observation.observeRollback(t);
                 this.publisher.producer().abortTransaction();
-            } catch (KafkaException e) {
+            } catch (RuntimeException e) {
                 if (t != null) {
                     e.addSuppressed(t);
                 }
@@ -85,7 +84,7 @@ public final class TransactionImpl<P extends GeneratedPublisher> extends AtomicR
             try {
                 observation.observeCommit();
                 this.publisher.producer().commitTransaction();
-            } catch (KafkaException e) {
+            } catch (RuntimeException e) {
                 this.observation.observeError(e);
                 try {
                     this.pool.deleteFromPool(this.publisher);

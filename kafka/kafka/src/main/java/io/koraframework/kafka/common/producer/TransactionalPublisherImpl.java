@@ -1,8 +1,11 @@
 package io.koraframework.kafka.common.producer;
 
 import io.koraframework.application.graph.Lifecycle;
+import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.errors.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
 import java.util.concurrent.BlockingDeque;
@@ -13,6 +16,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 public final class TransactionalPublisherImpl<P extends GeneratedPublisher> implements TransactionalPublisher<P>, Lifecycle {
+
+    private static final Logger logger = LoggerFactory.getLogger(TransactionalPublisherImpl.class);
+
     private final BlockingDeque<P> pool = new LinkedBlockingDeque<>();
     private final AtomicBoolean isClosed = new AtomicBoolean(false);
     private final AtomicInteger size = new AtomicInteger(0);
@@ -49,14 +55,7 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
             }
         }
 
-        P p;
-        try {
-            p = this.createNewProducer();
-        } catch (Throwable e) {
-            this.size.decrementAndGet();
-            throw e;
-        }
-        return this.beginTransaction(p);
+        return this.beginTransaction(this.createNewProducer());
     }
 
     private Transaction<P> beginTransaction(P p) {
@@ -74,21 +73,35 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
     }
 
     private P createNewProducer() {
-        var p = this.factory.get();
+        P p = null;
         try {
+            p = this.factory.get();
             p.init();
             p.producer().initTransactions();
+            return p;
         } catch (Throwable e) {
-            try {
-                p.release();
-            } catch (Exception ex) {
-                e.addSuppressed(ex);
+            this.size.decrementAndGet();
+            if (p != null) {
+                this.releaseInBackground(p);
             }
             if (e instanceof RuntimeException re) throw re;
             if (e instanceof Error re) throw re;
             throw new IllegalStateException("Kafka transactional publisher failed to create a producer for transaction pool; check producer startup cause", e);
         }
-        return p;
+    }
+
+    /**
+     * {@link Producer#close()} waits for the requests in flight, up to {@code request.timeout.ms} when the broker does not respond.
+     * The caller has already waited {@code max.block.ms} for its transaction, so it does not wait for this as well.
+     */
+    private void releaseInBackground(P p) {
+        Thread.ofVirtual().name("kafka-publisher-release").start(() -> {
+            try {
+                p.release();
+            } catch (Exception e) {
+                logger.warn("Kafka transactional publisher failed to release a producer that did not start", e);
+            }
+        });
     }
 
     public final void returnToPool(P p) {

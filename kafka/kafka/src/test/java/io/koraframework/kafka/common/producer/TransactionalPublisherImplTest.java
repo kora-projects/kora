@@ -13,6 +13,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import io.koraframework.kafka.common.producer.telemetry.*;
@@ -23,11 +24,13 @@ import io.koraframework.test.kafka.KafkaTestContainer;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.apache.kafka.clients.producer.ProducerConfig.TRANSACTIONAL_ID_CONFIG;
@@ -236,9 +239,37 @@ class TransactionalPublisherImplTest {
         }
         assertThat(failedProducers).hasSize(2);
         for (var failed : failedProducers) {
-            Mockito.verify(failed).close();
+            Mockito.verify(failed, Mockito.timeout(10_000)).close();
         }
         p.release();
+    }
+
+    @Test
+    @Timeout(30)
+    @SuppressWarnings("unchecked")
+    void testBeginDoesNotWaitForFailedProducerToClose() throws Exception {
+        var brokerResponds = new CountDownLatch(1);
+        Producer<byte[], byte[]> failed = Mockito.mock(Producer.class);
+        Mockito.doThrow(new KafkaException("broker unavailable")).when(failed).initTransactions();
+        Mockito.doAnswer(i -> {
+            brokerResponds.await();
+            return null;
+        }).when(failed).close();
+        Producer<byte[], byte[]> healthy = Mockito.mock(Producer.class);
+        var producers = new ArrayDeque<>(List.of(failed, healthy));
+        var transactionalConfig = new $KafkaPublisherConfig_TransactionConfig_ConfigValueMapper.TransactionConfig_Impl(
+            "test-", 1, Duration.ofMillis(200)
+        );
+        var p = new TransactionalPublisherImpl<>(transactionalConfig, () -> new CustomKafkaProducer(producers.remove()));
+        try {
+            assertThatThrownBy(p::begin).isInstanceOf(KafkaException.class).hasMessage("broker unavailable");
+            try (var tx = p.begin()) {
+                assertThat(tx.producer()).isSameAs(healthy);
+            }
+        } finally {
+            brokerResponds.countDown();
+            p.release();
+        }
     }
 
     @Test
@@ -305,5 +336,31 @@ class TransactionalPublisherImplTest {
 
         assertThat(registry.getMeters()).isEmpty();
         p.release();
+    }
+
+    @Test
+    void testPoolRecoversWhenCallbackFinishesTransactionItself() throws Exception {
+        var driverProperties = new Properties();
+        driverProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, params.bootstrapServers());
+        driverProperties.put(TRANSACTIONAL_ID_CONFIG, UUID.randomUUID().toString());
+        var transactionalConfig = new $KafkaPublisherConfig_TransactionConfig_ConfigValueMapper.TransactionConfig_Impl(
+            "test-", 1, Duration.ofMillis(200)
+        );
+        var p = new TransactionalPublisherImpl<>(transactionalConfig,
+            () -> new CustomKafkaProducer(new KafkaProducer<>(driverProperties, new ByteArraySerializer(), new ByteArraySerializer())));
+        try {
+            assertThatThrownBy(() -> p.withTx(tx -> {
+                tx.producer().commitTransaction();
+            })).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> p.withTx(tx -> {
+                tx.producer().abortTransaction();
+                tx.abort();
+            })).isInstanceOf(IllegalStateException.class);
+            try (var tx = p.begin()) {
+                assertThat(tx.producer()).isNotNull();
+            }
+        } finally {
+            p.release();
+        }
     }
 }
