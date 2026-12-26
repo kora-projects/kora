@@ -1,4 +1,4 @@
-package io.koraframework.kafka.common.consumer.containers;
+package io.koraframework.kafka.common.consumer.deserializer;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Headers;

@@ -1,6 +1,6 @@
 package io.koraframework.kafka.common.consumer.telemetry.impl;
 
-import io.koraframework.kafka.common.consumer.containers.ConsumerRecordWrapper;
+import io.koraframework.kafka.common.consumer.deserializer.ConsumerRecordWrapper;
 import io.koraframework.kafka.common.consumer.deserializer.JsonKafkaDeserializer;
 import io.koraframework.logging.common.masking.raw.DataMasker;
 import io.koraframework.logging.common.masking.raw.JsonDataMasker;

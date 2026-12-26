@@ -1,5 +1,6 @@
 package io.koraframework.kafka.common.consumer.containers;
 
+import io.koraframework.kafka.common.consumer.deserializer.ConsumerRecordWrapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.common.TopicPartition;
