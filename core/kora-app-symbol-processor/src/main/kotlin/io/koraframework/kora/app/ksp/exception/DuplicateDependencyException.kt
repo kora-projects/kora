@@ -35,7 +35,11 @@ class DuplicateDependencyException(
             }
             msg.append("\n\nFix:")
             msg.append("\n  - Add different @Tag(...) annotations to candidates and request the needed tag.")
-            msg.append("\n  - Mark fallback candidate with @DefaultComponent.")
+            if (foundDeclarations.all { it.isDefault() }) {
+                msg.append("\n  - Provide a component without @DefaultComponent, it takes precedence over the default candidates.")
+            } else {
+                msg.append("\n  - Mark fallback candidate with @DefaultComponent.")
+            }
             msg.append("\n  - Remove one duplicate provider.")
             return ProcessingError(msg.toString(), claim.source ?: declaration.source)
         }

@@ -220,16 +220,20 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
             """
             @KoraApp
             interface ExampleApplication {
-                class TestClass
+                interface TestInterface
+                class TestClass : TestInterface
 
                 fun component(): Wrapped<TestClass> = Wrapped { TestClass() }
 
                 @Root
-                fun root(node: Node<Wrapped<TestClass>>): Any = ""
+                fun exactType(node: Node<out Wrapped<out TestClass>>): Any = ""
+
+                @Root
+                fun superType(node: Node<out Wrapped<out TestInterface>>): Any = ""
             }
             """.trimIndent()
         )
-        Assertions.assertThat(draw.nodes).hasSize(2)
+        Assertions.assertThat(draw.nodes).hasSize(3)
         draw.init()
 
         Assertions.assertThatThrownBy {
@@ -247,6 +251,7 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
                 """.trimIndent()
             )
         }.hasMessageContaining("component provided as Wrapped<T>")
+            .hasMessageContaining("Request Node<out Wrapped<out T>> instead")
     }
 
     @Test

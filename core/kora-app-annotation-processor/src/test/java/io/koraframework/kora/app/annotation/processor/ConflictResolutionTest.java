@@ -280,7 +280,8 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
                 default String root(Long value) { return value.toString(); }
             }
             """))
-            .hasMessageContaining("Multiple components match dependency");
+            .hasMessageContaining("Multiple components match dependency")
+            .hasMessageContaining("Provide a component without @DefaultComponent, it takes precedence over the default candidates.");
     }
 
 }

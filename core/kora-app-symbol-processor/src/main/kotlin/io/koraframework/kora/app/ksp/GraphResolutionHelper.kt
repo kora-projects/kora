@@ -103,7 +103,7 @@ object GraphResolutionHelper {
                   component:  ${resolvedComponent.declaration.declarationString()}
 
                 Fix:
-                  - Request Node<out Wrapped<T>> instead: graph operations on the node work with the wrapper.
+                  - Request Node<out Wrapped<out T>> instead: graph operations on the node work with the wrapper.
                 """.trimIndent(),
                 dependencyClaim.source ?: resolvedComponent.declaration.source
             )

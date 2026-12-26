@@ -77,7 +77,7 @@ public final class GraphResolutionHelper {
                   component:  %s
 
                 Fix:
-                  - Request Node<? extends Wrapped<T>> instead: graph operations on the node work with the wrapper.
+                  - Request Node<? extends Wrapped<? extends T>> instead: graph operations on the node work with the wrapper.
                 """.formatted(
                 DependencySourceFormatter.type(dependencyClaim.type()),
                 resolvedComponent.declaration().declarationString()

@@ -410,15 +410,19 @@ public class DependencyTest extends AbstractKoraAppTest {
         var draw = compile("""
             @KoraApp
             public interface ExampleApplication {
-                class TestClass {}
+                interface TestInterface {}
+                class TestClass implements TestInterface {}
 
                 default Wrapped<TestClass> component() { return TestClass::new; }
 
                 @Root
-                default Object root(Node<Wrapped<TestClass>> node) { return ""; }
+                default Object exactType(Node<? extends Wrapped<? extends TestClass>> node) { return ""; }
+
+                @Root
+                default Object superType(Node<? extends Wrapped<? extends TestInterface>> node) { return ""; }
             }
             """);
-        assertThat(draw.getNodes()).hasSize(2);
+        assertThat(draw.getNodes()).hasSize(3);
         draw.init();
 
         assertThatThrownBy(() -> compile("""
@@ -432,7 +436,8 @@ public class DependencyTest extends AbstractKoraAppTest {
                 default Object root(Node<TestClass> node) { return ""; }
             }
             """))
-            .hasMessageContaining("component provided as Wrapped<T>");
+            .hasMessageContaining("component provided as Wrapped<T>")
+            .hasMessageContaining("Request Node<? extends Wrapped<? extends T>> instead");
     }
 
 

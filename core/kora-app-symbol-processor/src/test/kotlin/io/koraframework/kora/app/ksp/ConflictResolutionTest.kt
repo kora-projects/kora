@@ -313,5 +313,6 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
                 """.trimIndent()
             )
         }.hasMessageContaining("Multiple components match dependency")
+            .hasMessageContaining("Provide a component without @DefaultComponent, it takes precedence over the default candidates.")
     }
 }
