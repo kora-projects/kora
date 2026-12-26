@@ -142,6 +142,32 @@ class RetryTests : ResilientAopSymbolTestSupport() {
         assertEquals(1, call(service, "attempts"))
     }
 
+    @Test
+    fun keywordParameterNames() {
+        val service = compileRetryTarget("""
+            @Retryable(TestRetry::class)
+            open fun call(`in`: String, `object`: String): String {
+                if (attempts++ == 0) {
+                    throw IllegalStateException("Failed")
+                }
+                return `in` + `object`
+            }
+        """)
+
+        assertEquals("ab", call(service, "call", "a", "b"))
+        assertEquals(2, call(service, "attempts"))
+    }
+
+    @Test
+    fun keywordFunctionName() {
+        val service = compileRetryTarget("""
+            @Retryable(TestRetry::class)
+            open fun `in`(): String = "OK"
+        """)
+
+        assertEquals("OK", call(service, "in"))
+    }
+
     private fun compileRetryTarget(method: String): Any = compileRetryTarget("TestRetry", method)
 
     private fun compileRetryTarget(retryType: String, method: String): Any {

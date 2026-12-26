@@ -15,7 +15,7 @@ abstract class AbstractAopCacheAspect : KoraAspect {
     private val cacheMode = ClassName("io.koraframework.cache.annotation", "CacheMode")
 
     open fun getSuperMethod(method: KSFunctionDeclaration, superCall: String): String {
-        return method.parameters.joinToString(", ", "$superCall(", ")")
+        return method.superCall(superCall).toString()
     }
 
     fun getExecutorField(operation: CacheOperation, aspectContext: KoraAspect.AspectContext): String? {
