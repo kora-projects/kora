@@ -9,16 +9,56 @@ class PromisedProxyTest : AbstractKoraAppProcessorTest() {
     fun proxyDelegatesMutableProperty() {
         val result = callThroughCycle(
             """
-            open class Target {
+            open class Target(vararg args: String) {
                 private val hidden = "hidden"
                 open var value: String = "proxy"
+                fun template() = "<" + value + ">"
             }
             fun createTarget() = Target().also { it.value = "component" }
             """.trimIndent(),
-            "target.value.also { target.value = \"changed\" } + target.value"
+            "target.value.also { target.value = \"changed\" } + target.template()"
         )
 
-        assertThat(result).isEqualTo("componentchanged")
+        assertThat(result).isEqualTo("component<changed>")
+    }
+
+    @Test
+    fun proxyDelegatesPropertiesInheritedFromGenericTypes() {
+        val result = callThroughCycle(
+            """
+            interface Named<T> {
+                val name: T
+            }
+            open class Base<T>(open val value: T, open var mutable: T)
+            open class Target(value: String = "proxy") : Base<String>(value, value), Named<String> {
+                override val name = value
+            }
+            fun createTarget() = Target("component")
+            """.trimIndent(),
+            "listOf(target.name, target.value, target.mutable).distinct().single()"
+        )
+
+        assertThat(result).isEqualTo("component")
+    }
+
+    @Test
+    fun proxyImplementsPropertyInheritedFromGenericInterface() {
+        val result = callThroughCycle(
+            """
+            interface Named<T> {
+                val name: T
+                var mutable: T
+            }
+            interface Target : Named<String>
+            fun createTarget() = object : Target {
+                override val name = "name"
+                override var mutable = "mutable"
+            }
+            """.trimIndent(),
+            "target.name + target.mutable"
+        )
+
+        assertThat(result).isEqualTo("namemutable")
     }
 
     @Test
@@ -58,22 +98,6 @@ class PromisedProxyTest : AbstractKoraAppProcessorTest() {
         )
 
         assertThat(result).isEqualTo("value5")
-    }
-
-    @Test
-    fun finalFunctionRunsOnProxy() {
-        val result = callThroughCycle(
-            """
-            open class Target(vararg args: String) {
-                fun template() = "<" + value() + ">"
-                open fun value() = if (this::class == Target::class) "component" else "proxy"
-            }
-            fun createTarget() = Target()
-            """.trimIndent(),
-            "target.template()"
-        )
-
-        assertThat(result).isEqualTo("<component>")
     }
 
     @Test

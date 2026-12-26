@@ -35,6 +35,8 @@ import java.util.stream.Collectors;
 import static io.koraframework.kora.app.annotation.processor.component.DependencyClaim.DependencyClaimType.*;
 
 public class GraphBuilder {
+    private static final Set<String> OBJECT_METHODS = Set.of("equals(java.lang.Object)", "hashCode()", "toString()");
+
     private final ProcessingContext ctx;
     private final RoundEnvironment roundEnv;
     private final TypeElement root;
@@ -457,9 +459,9 @@ public class GraphBuilder {
                 .addModifiers(Modifier.PUBLIC)
                 .addAnnotation(Override.class)
                 .addStatement("this.delegate = null")
-                .addStatement("this.getDelegate()")
+                .addStatement("this.getProxyDelegate()")
                 .build())
-            .addMethod(MethodSpec.methodBuilder("getDelegate")
+            .addMethod(MethodSpec.methodBuilder("getProxyDelegate")
                 .addModifiers(Modifier.PRIVATE)
                 .returns(typeName)
                 .addCode(CodeBlock.builder()
@@ -479,13 +481,10 @@ public class GraphBuilder {
         } else {
             type.superclass(typeName);
         }
-        var finalMethods = new ArrayList<String>();
-        for (var methodElement : proxiedMethods(ctx, typeElement)) {
-            if (methodElement.getModifiers().contains(Modifier.FINAL)) {
-                finalMethods.add(methodElement.getSimpleName() + "()");
-                continue;
-            }
-            var method = MethodSpec.overriding(methodElement, (DeclaredType) typeMirror, ctx.types);
+        var proxyMethods = proxyMethods(ctx, typeElement);
+        for (var methods : proxyMethods.overridden()) {
+            var methodElement = methods.getFirst();
+            var method = overriding(ctx, (DeclaredType) typeMirror, methods);
             if (isLifecycleMethod(ctx, typeMirror, methodElement)) {
                 type.addMethod(method.build());
                 continue;
@@ -493,7 +492,7 @@ public class GraphBuilder {
             if (methodElement.getReturnType().getKind() != TypeKind.VOID) {
                 method.addCode("return ");
             }
-            method.addCode("this.getDelegate().$L(", methodElement.getSimpleName());
+            method.addCode("this.getProxyDelegate().$L(", methodElement.getSimpleName());
 
             for (int i = 0; i < methodElement.getParameters().size(); i++) {
                 if (i > 0) {
@@ -504,18 +503,19 @@ public class GraphBuilder {
             method.addCode(");\n");
             type.addMethod(method.build());
         }
-        if (!finalMethods.isEmpty()) {
+        if (!proxyMethods.notDelegated().isEmpty()) {
             ctx.messager.printMessage(Diagnostic.Kind.WARNING, """
-                Proxy that breaks a dependency cycle does not delegate final methods:
+                Proxy that breaks a dependency cycle does not delegate some methods:
                   type:    %s
                   methods: %s
 
-                The proxy cannot override a final method, so its call runs on the proxy and not on the component.
+                A final method cannot be overridden, and a method with a body is delegated only when the type declares it.
+                A call to such a method runs on the proxy and not on the component.
 
                 Fix:
-                  - Make these methods non-final.
-                  - Depend on an interface implemented by this class instead of the class itself.
-                """.formatted(DependencySourceFormatter.type(typeMirror), String.join(", ", new LinkedHashSet<>(finalMethods))).stripTrailing(), typeElement);
+                  - Override the inherited methods in this type, make the final ones non-final.
+                  - Depend on an interface that declares these methods.
+                """.formatted(DependencySourceFormatter.type(typeMirror), methodNames(proxyMethods.notDelegated())).stripTrailing(), typeElement);
         }
         var javaFile = JavaFile.builder(packageElement.getQualifiedName().toString(), type.build());
         try {
@@ -527,35 +527,98 @@ public class GraphBuilder {
     }
 
     /**
-     * Instance methods that can be called on a promised proxy: declared and inherited ones, except the methods of {@link Object}
-     * and {@code graphRefreshed()}, which the proxy implements itself.
-     * A method inherited from several supertypes is returned once, the final one if there is any.
-     * A non-public method declared in another package is skipped: the proxy cannot call it on the delegate.
+     * Instance methods of a type from the point of view of its promised proxy.
+     *
+     * @param overridden     methods the proxy delegates to the component: declared in the type itself, or inherited and not implemented.
+     *                       An abstract method inherited from several supertypes is one element with all its declarations
+     * @param notDelegated   methods the proxy leaves as they are, so they run on the proxy
+     * @param notOverridable methods the proxy has to override and cannot
      */
-    private static List<ExecutableElement> proxiedMethods(ProcessingContext ctx, TypeElement typeElement) {
-        var declaredType = (DeclaredType) typeElement.asType();
-        var packageElement = ctx.elements.getPackageOf(typeElement);
-        var result = new LinkedHashMap<String, ExecutableElement>();
-        for (var method : ElementFilter.methodsIn(ctx.elements.getAllMembers(typeElement))) {
-            if (method.getModifiers().contains(Modifier.PRIVATE) || method.getModifiers().contains(Modifier.STATIC)) {
-                continue;
+    private record ProxyMethods(List<List<ExecutableElement>> overridden, List<ExecutableElement> notDelegated, List<ExecutableElement> notOverridable) {}
+
+    private static ProxyMethods proxyMethods(ProcessingContext ctx, TypeElement typeElement) {
+        var methodsBySignature = ElementFilter.methodsIn(ctx.elements.getAllMembers(typeElement)).stream()
+            .filter(m -> !m.getModifiers().contains(Modifier.PRIVATE) && !m.getModifiers().contains(Modifier.STATIC))
+            .filter(m -> !((TypeElement) m.getEnclosingElement()).getQualifiedName().contentEquals(Object.class.getCanonicalName()))
+            .collect(Collectors.groupingBy(m -> signature(ctx, typeElement, m), LinkedHashMap::new, Collectors.toList()));
+        var result = new ProxyMethods(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        for (var entry : methodsBySignature.entrySet()) {
+            var classMethods = entry.getValue().stream().filter(m -> m.getEnclosingElement().getKind() != ElementKind.INTERFACE).toList();
+            var methods = classMethods.isEmpty() ? entry.getValue() : classMethods;
+            var method = methods.stream().filter(m -> !m.getModifiers().contains(Modifier.ABSTRACT)).findFirst().orElse(methods.getFirst());
+            var isFinal = method.getModifiers().contains(Modifier.FINAL);
+            var isAbstract = method.getModifiers().contains(Modifier.ABSTRACT);
+            var isAccessible = method.getModifiers().contains(Modifier.PUBLIC) || ctx.elements.getPackageOf(method).equals(ctx.elements.getPackageOf(typeElement));
+            if (entry.getKey().equals("graphRefreshed()")) {
+                if (isFinal) {
+                    result.notOverridable().add(method);
+                }
+            } else if (!isAccessible || isAbstract && isErased(ctx, typeElement, method)) {
+                if (isAbstract) {
+                    result.notOverridable().add(method);
+                }
+            } else if (method.getEnclosingElement().equals(typeElement) && !isFinal) {
+                result.overridden().add(List.of(method));
+            } else if (isAbstract) {
+                if (!OBJECT_METHODS.contains(entry.getKey())) {
+                    result.overridden().add(methods);
+                }
+            } else {
+                result.notDelegated().add(method);
             }
-            if (((TypeElement) method.getEnclosingElement()).getQualifiedName().contentEquals(Object.class.getCanonicalName())) {
-                continue;
-            }
-            if (!method.getModifiers().contains(Modifier.PUBLIC) && !ctx.elements.getPackageOf(method).equals(packageElement)) {
-                continue;
-            }
-            if (method.getSimpleName().contentEquals("graphRefreshed") && method.getParameters().isEmpty()) {
-                continue;
-            }
-            var methodType = (ExecutableType) ctx.types.asMemberOf(declaredType, method);
-            var signature = method.getSimpleName() + methodType.getParameterTypes().stream()
-                .map(t -> ctx.types.erasure(t).toString())
-                .collect(Collectors.joining(",", "(", ")"));
-            result.merge(signature, method, (first, second) -> second.getModifiers().contains(Modifier.FINAL) ? second : first);
         }
-        return List.copyOf(result.values());
+        return result;
+    }
+
+    private static String signature(ProcessingContext ctx, TypeElement typeElement, ExecutableElement method) {
+        var methodType = (ExecutableType) ctx.types.asMemberOf((DeclaredType) typeElement.asType(), method);
+        return method.getSimpleName() + methodType.getParameterTypes().stream()
+            .map(t -> ctx.types.erasure(t).toString())
+            .collect(Collectors.joining(",", "(", ")"));
+    }
+
+    /**
+     * A generic method inherited through a raw supertype loses its type parameters, so it cannot be overridden with the declared signature.
+     */
+    private static boolean isErased(ProcessingContext ctx, TypeElement typeElement, ExecutableElement method) {
+        var methodType = (ExecutableType) ctx.types.asMemberOf((DeclaredType) typeElement.asType(), method);
+        return methodType.getTypeVariables().size() != method.getTypeParameters().size();
+    }
+
+    private static String methodNames(List<ExecutableElement> methods) {
+        return methods.stream().map(m -> m.getSimpleName() + "()").distinct().collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Overrides an abstract method that is declared in several supertypes: the result has the most specific return type
+     * and throws only what every declaration allows.
+     */
+    private static MethodSpec.Builder overriding(ProcessingContext ctx, DeclaredType type, List<ExecutableElement> methods) {
+        if (methods.size() == 1) {
+            return MethodSpec.overriding(methods.getFirst(), type, ctx.types);
+        }
+        var methodTypes = methods.stream().map(m -> (ExecutableType) ctx.types.asMemberOf(type, m)).toList();
+        var mostSpecific = 0;
+        for (int i = 1; i < methods.size(); i++) {
+            if (ctx.types.isAssignable(methodTypes.get(i).getReturnType(), methodTypes.get(mostSpecific).getReturnType())) {
+                mostSpecific = i;
+            }
+        }
+        var exceptions = methodTypes.stream()
+            .flatMap(m -> m.getThrownTypes().stream())
+            .filter(e -> methodTypes.stream().allMatch(m -> m.getThrownTypes().stream().anyMatch(t -> ctx.types.isSubtype(e, t))))
+            .map(TypeName::get)
+            .distinct()
+            .toList();
+        var method = MethodSpec.overriding(methods.get(mostSpecific), type, ctx.types).build();
+        return MethodSpec.methodBuilder(method.name())
+            .addAnnotations(method.annotations())
+            .addModifiers(method.modifiers())
+            .addTypeVariables(method.typeVariables())
+            .returns(method.returnType())
+            .addParameters(method.parameters())
+            .varargs(method.varargs())
+            .addExceptions(exceptions);
     }
 
     /**
@@ -566,6 +629,15 @@ public class GraphBuilder {
         return method.getParameters().isEmpty()
             && (method.getSimpleName().contentEquals("init") || method.getSimpleName().contentEquals("release"))
             && ctx.types.isAssignable(type, ctx.elements.getTypeElement(CommonClassNames.lifecycle.canonicalName()).asType());
+    }
+
+    private static boolean hasNoArgConstructor(ProcessingContext ctx, TypeElement typeElement) {
+        var runtimeException = ctx.elements.getTypeElement(RuntimeException.class.getCanonicalName()).asType();
+        var error = ctx.elements.getTypeElement(Error.class.getCanonicalName()).asType();
+        return ElementFilter.constructorsIn(typeElement.getEnclosedElements()).stream()
+            .filter(c -> !c.getModifiers().contains(Modifier.PRIVATE))
+            .filter(c -> c.getThrownTypes().stream().allMatch(e -> ctx.types.isSubtype(e, runtimeException) || ctx.types.isSubtype(e, error)))
+            .anyMatch(c -> c.getParameters().isEmpty() || c.isVarArgs() && c.getParameters().size() == 1);
     }
 
     private CircularDependencyException cycleException(ResolutionFrame.Component cycleStart, ResolutionFrame.Component requester, DependencyClaim claim, String note, @Nullable String fix) {
@@ -609,21 +681,26 @@ public class GraphBuilder {
                 throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy only for interface or non-final class dependency, but %s is final.".formatted(DependencySourceFormatter.type(dependencyClaimType)),
                     "Depend on an interface implemented by %s instead of the class itself, or make the class non-final, so Kora can break the cycle with a proxy.".formatted(DependencySourceFormatter.type(dependencyClaimType)));
             }
-            if (dependencyClaimTypeElement.getKind() == ElementKind.CLASS) {
-                var type = DependencySourceFormatter.type(dependencyClaimType);
-                var hasNoArgConstructor = ElementFilter.constructorsIn(dependencyClaimTypeElement.getEnclosedElements()).stream()
-                    .filter(c -> !c.getModifiers().contains(Modifier.PRIVATE))
-                    .anyMatch(c -> c.getParameters().isEmpty() || c.isVarArgs() && c.getParameters().size() == 1);
-                if (!hasNoArgConstructor) {
-                    throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the class has a non-private no-argument constructor, but %s has none.".formatted(type),
-                        "Depend on an interface implemented by %s instead of the class itself, or add a non-private no-argument constructor to it, so Kora can break the cycle with a proxy.".formatted(type));
-                }
-            }
             // a promised proxy can only stand in for a single component, so a cycle going through
             // All<T>/TypeRef<T>/Graph can not be broken this way and has to be reported as is
             if (!dependencyClaim.claimType().isProxyable()) {
                 throw cycleException(componentFrame, prevComponent, dependencyClaim, "Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.",
                     "Use All<ValueOf<T>> or All<PromiseOf<T>> instead of All<T> to get the components lazily.");
+            }
+            var typeElement = (TypeElement) dependencyClaimTypeElement;
+            var type = DependencySourceFormatter.type(dependencyClaimType);
+            if (typeElement.getModifiers().contains(Modifier.SEALED)) {
+                throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy only for a type that is not sealed, but %s is sealed.".formatted(type),
+                    "Depend on a non-sealed interface instead of %s, so Kora can break the cycle with a proxy.".formatted(type));
+            }
+            if (typeElement.getKind() == ElementKind.CLASS && !hasNoArgConstructor(ctx, typeElement)) {
+                throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the class has a non-private no-argument constructor without checked exceptions, but %s has none.".formatted(type),
+                    "Depend on an interface implemented by %s instead of the class itself, or add such a constructor to it, so Kora can break the cycle with a proxy.".formatted(type));
+            }
+            var notOverridable = proxyMethods(ctx, typeElement).notOverridable();
+            if (!notOverridable.isEmpty()) {
+                throw cycleException(componentFrame, prevComponent, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override graphRefreshed() and all abstract methods, but in %s it cannot override: %s.".formatted(type, methodNames(notOverridable)),
+                    "Depend on another interface implemented by the component instead of %s, so Kora can break the cycle with a proxy.".formatted(type));
             }
             var proxyDependencyClaim = new DependencyClaim(
                 dependencyClaimType, CommonClassNames.promisedProxy.canonicalName(), dependencyClaim.claimType()

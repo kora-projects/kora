@@ -3,6 +3,7 @@ package io.koraframework.kora.app.ksp
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getConstructors
+import com.google.devtools.ksp.isAbstract
 import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.isOpen
 import com.google.devtools.ksp.isPrivate
@@ -10,7 +11,9 @@ import com.google.devtools.ksp.isProtected
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.FunctionKind
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Origin
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
@@ -452,33 +455,33 @@ class GraphBuilder {
         val promiseType = CommonClassNames.promiseOf.parameterizedBy(WildcardTypeName.producerOf(typeName))
         val type = TypeSpec.classBuilder(resultClassName)
             .generated(GraphBuilder::class)
-            .addProperty("promise", promiseType, KModifier.PRIVATE, KModifier.FINAL)
-            .addProperty(PropertySpec.builder("delegate", typeName.copy(true), KModifier.PRIVATE).mutable(true).initializer("null").build())
+            .addProperty("proxyPromise", promiseType, KModifier.PRIVATE, KModifier.FINAL)
+            .addProperty(PropertySpec.builder("proxyDelegate", typeName.copy(true), KModifier.PRIVATE).mutable(true).initializer("null").build())
             .addSuperinterface(CommonClassNames.promisedProxy.parameterizedBy(typeName))
             .addSuperinterface(CommonClassNames.refreshListener)
             .addFunction(
                 FunSpec.constructorBuilder()
                     .addParameter("promise", promiseType)
-                    .addStatement("this.promise = promise")
+                    .addStatement("this.proxyPromise = promise")
                     .build()
             )
             .addFunction(
                 FunSpec.builder("graphRefreshed")
                     .addModifiers(KModifier.OVERRIDE)
-                    .addStatement("this.delegate = null")
-                    .addStatement("this.getDelegate()")
+                    .addStatement("this.proxyDelegate = null")
+                    .addStatement("this.getProxyDelegate()")
                     .build()
             )
             .addFunction(
-                FunSpec.builder("getDelegate")
+                FunSpec.builder("getProxyDelegate")
                     .addModifiers(KModifier.PRIVATE)
                     .returns(typeName)
                     .addCode(
                         CodeBlock.builder()
-                            .addStatement("var delegate = this.delegate")
+                            .addStatement("var delegate = this.proxyDelegate")
                             .controlFlow("if (delegate == null)") {
-                                addStatement("delegate = this.promise.get().get()!!")
-                                addStatement("this.delegate = delegate")
+                                addStatement("delegate = this.proxyPromise.get().get()!!")
+                                addStatement("this.proxyDelegate = delegate")
                             }
                             .addStatement("return delegate")
                             .build()
@@ -496,7 +499,7 @@ class GraphBuilder {
 
         val finalFunctions = linkedSetOf<String>()
         for (fn in claimTypeDeclaration.getAllFunctions()) {
-            if (fn.functionKind != FunctionKind.MEMBER || fn.isConstructor() || fn.isPrivate() || fn.isProtected()) {
+            if (fn.functionKind != FunctionKind.MEMBER || fn.isConstructor() || fn.isPrivate() || fn.isProtectedFor(claimTypeDeclaration)) {
                 continue
             }
             if (fn.simpleName.asString() in setOf("equals", "hashCode", "toString")) {
@@ -521,7 +524,7 @@ class GraphBuilder {
                 type.addFunction(method.build())
                 continue
             }
-            method.addCode("return this.getDelegate().%L(", fn.simpleName.getShortName())
+            method.addCode("return this.getProxyDelegate().%L(", fn.simpleName.getShortName())
             for ((i, param) in fn.parameters.withIndex()) {
                 if (i > 0) {
                     method.addCode(", ")
@@ -558,14 +561,14 @@ class GraphBuilder {
             val prop = PropertySpec.builder(allProperty.simpleName.asString(), propertyType, KModifier.OVERRIDE)
                 .getter(
                     FunSpec.getterBuilder()
-                        .addStatement("return this.getDelegate().%N", allProperty.simpleName.getShortName())
+                        .addStatement("return this.getProxyDelegate().%N", allProperty.simpleName.getShortName())
                         .build()
                 )
             if (allProperty.isMutable) {
                 prop.mutable(true).setter(
                     FunSpec.setterBuilder()
                         .addParameter("value", propertyType)
-                        .addStatement("this.getDelegate().%N = value", allProperty.simpleName.getShortName())
+                        .addStatement("this.getProxyDelegate().%N = value", allProperty.simpleName.getShortName())
                         .build()
                 )
             }
@@ -594,9 +597,40 @@ class GraphBuilder {
 
     /**
      * Properties that can be read on a promised proxy. Java fields are not among them: a field cannot be overridden.
+     * The origin is taken from the declaring class, because a property inherited from a parameterized Kotlin type reports a Java origin.
      */
     private fun proxiedProperties(declaration: KSClassDeclaration) = declaration.getAllProperties()
-        .filter { !it.isPrivate() && !it.isProtected() && it.origin != Origin.JAVA && it.origin != Origin.JAVA_LIB }
+        .filter { !it.isPrivate() && !it.isProtected() && !it.isDeclaredInJava() }
+
+    private fun KSDeclaration.isDeclaredInJava() = this.parentDeclaration?.origin.let { it == Origin.JAVA || it == Origin.JAVA_LIB }
+
+    /**
+     * A protected member of a Kotlin class cannot be called on another instance, a protected member of a Java class can be called from its package.
+     */
+    private fun KSDeclaration.isProtectedFor(type: KSClassDeclaration) = this.isProtected()
+        && !(this.isDeclaredInJava() && this.packageName.asString() == type.packageName.asString())
+
+    /**
+     * Members a promised proxy has to override and cannot.
+     */
+    private fun notOverridableMembers(declaration: KSClassDeclaration): List<String> {
+        val functions = declaration.getAllFunctions()
+            .filter { it.functionKind == FunctionKind.MEMBER && !it.isConstructor() && !it.isPrivate() }
+            .filter {
+                val name = it.simpleName.asString()
+                when {
+                    name == "graphRefreshed" && it.parameters.isEmpty() -> !it.isOpen()
+                    it.isAbstract -> it.isProtectedFor(declaration) || it.extensionReceiver != null || name in setOf("equals", "hashCode", "toString") && !it.isDeclaredInJava()
+                    else -> it.isOpen() && !it.isProtected() && it.extensionReceiver != null
+                }
+            }
+            .map { it.simpleName.asString() + "()" }
+        val abstractProtectedProperties = declaration.getAllProperties()
+            .filter { it.isProtected() && it.isAbstract() }
+        val properties = proxiedProperties(declaration)
+            .filter { !it.isOpen() || it.extensionReceiver != null || it.setter?.modifiers?.contains(Modifier.PROTECTED) == true }
+        return (functions + (abstractProtectedProperties + properties).map { it.simpleName.asString() }).distinct().toList()
+    }
 
     private fun cycleException(cycleStart: ResolutionFrame.Component, requester: ResolutionFrame.Component, claim: DependencyClaim, note: String, fix: String? = null): CircularDependencyException {
         // frames from the first occurrence of the component up to the requester form the cycle
@@ -629,24 +663,24 @@ class GraphBuilder {
                 throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy only for interface or open class dependency, but ${DependencySourceFormatter.type(dependencyClaim.type)} is final.",
                     "Depend on an interface implemented by ${DependencySourceFormatter.type(dependencyClaim.type.makeNotNullable())} instead of the class itself, or make the class open, so Kora can break the cycle with a proxy.")
             }
-            if (claimTypeDeclaration.classKind == ClassKind.CLASS) {
-                val type = DependencySourceFormatter.type(dependencyClaim.type.makeNotNullable())
-                val hasNoArgConstructor = claimTypeDeclaration.getConstructors().any { c -> !c.isPrivate() && c.parameters.all { it.hasDefault || it.isVararg } }
-                if (!hasNoArgConstructor) {
-                    throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the class has a non-private constructor callable without arguments, but $type has none.",
-                        "Depend on an interface implemented by $type instead of the class itself, or add a non-private constructor callable without arguments to it, so Kora can break the cycle with a proxy.")
-                }
-                val finalProperties = proxiedProperties(claimTypeDeclaration).filter { !it.isOpen() }.map { it.simpleName.asString() }.toList()
-                if (finalProperties.isNotEmpty()) {
-                    throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the proxy can override its properties, but $type has final properties: ${finalProperties.joinToString(", ")}.",
-                        "Depend on an interface implemented by $type instead of the class itself, or make these properties open, so Kora can break the cycle with a proxy.")
-                }
-            }
             // a promised proxy can only stand in for a single component, so a cycle going through
             // All<T>/TypeRef<T>/Graph can not be broken this way and has to be reported as is
             if (!dependencyClaim.claimType.isProxyable()) {
                 throw cycleException(frame, prevFrame, dependencyClaim, "Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.",
                     "Use All<ValueOf<T>> or All<PromiseOf<T>> instead of All<T> to get the components lazily.")
+            }
+            val type = DependencySourceFormatter.type(dependencyClaim.type.makeNotNullable())
+            if (claimTypeDeclaration.classKind == ClassKind.CLASS) {
+                val hasNoArgConstructor = claimTypeDeclaration.getConstructors().any { c -> !c.isPrivate() && c.parameters.all { it.hasDefault || it.isVararg } }
+                if (!hasNoArgConstructor) {
+                    throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy of a class only if the class has a non-private constructor callable without arguments, but $type has none.",
+                        "Depend on an interface implemented by $type instead of the class itself, or add a non-private constructor callable without arguments to it, so Kora can break the cycle with a proxy.")
+                }
+            }
+            val notOverridable = notOverridableMembers(claimTypeDeclaration)
+            if (notOverridable.isNotEmpty()) {
+                throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $type it cannot override: ${notOverridable.joinToString(", ")}.",
+                    "Depend on another interface implemented by the component instead of $type, or make these members open and public, so Kora can break the cycle with a proxy.")
             }
             val proxyDependencyClaim = DependencyClaim(
                 dependencyClaim.type, CommonClassNames.promisedProxy.canonicalName, dependencyClaim.claimType, dependencyClaim.source

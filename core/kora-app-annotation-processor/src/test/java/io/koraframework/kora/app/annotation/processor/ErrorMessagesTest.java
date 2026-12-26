@@ -100,8 +100,56 @@ public class ErrorMessagesTest extends AbstractKoraAppTest {
 
         assertThat(message)
             .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy of a class only if the class has a non-private no-argument constructor, but %s.ExampleApplication.Class1 has none.".formatted(testPackage()))
-            .contains("add a non-private no-argument constructor to it");
+            .contains("Kora can break a cycle with a proxy of a class only if the class has a non-private no-argument constructor without checked exceptions, but %s.ExampleApplication.Class1 has none.".formatted(testPackage()))
+            .contains("or add such a constructor to it");
+    }
+
+    @Test
+    public void cycleThroughTypeWithoutValidProxyHasNote() {
+        var message = errorMessage("""
+            @KoraApp
+            public interface ExampleApplication {
+                abstract class Class1 extends java.util.concurrent.RecursiveTask<String> {
+                    public String hello() { return "hello"; }
+                }
+                class Class2 {
+                    public Class2(Class1 value) {}
+                }
+
+                @Root
+                default Class1 class1(Class2 value) { return null; }
+
+                default Class2 class2(Class1 value) { return new Class2(value); }
+            }
+            """);
+
+        assertThat(message)
+            .contains("Circular dependency found:")
+            .contains("Kora can break a cycle with a proxy only if the proxy can override graphRefreshed() and all abstract methods, but in %s.ExampleApplication.Class1 it cannot override: compute().".formatted(testPackage()));
+    }
+
+    @Test
+    public void cycleThroughAllOfClassWithoutNoArgConstructorHasNoteAboutAll() {
+        var message = errorMessage("""
+            @KoraApp
+            public interface ExampleApplication {
+                class Class1 {
+                    public Class1(String value) {}
+                }
+                class Class2 {
+                    public Class2(All<Class1> value) {}
+                }
+
+                @Root
+                default Class1 class1(Class2 value) { return new Class1(""); }
+
+                default Class2 class2(All<Class1> value) { return new Class2(value); }
+            }
+            """);
+
+        assertThat(message)
+            .contains("Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.")
+            .doesNotContain("constructor");
     }
 
     @Test

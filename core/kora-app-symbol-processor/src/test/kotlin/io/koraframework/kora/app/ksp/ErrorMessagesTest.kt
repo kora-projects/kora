@@ -84,18 +84,21 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    fun cycleThroughOpenClassWithFinalPropertyHasNote() {
+    fun cycleThroughTypeWithoutValidProxyHasNote() {
         val message = errorMessage(
             """
             @KoraApp
             interface ExampleApplication {
-                open class Class1 {
-                    val value: String = "value"
+                open class Base<T> {
+                    var value: T? = null
+                }
+                abstract class Class1 : Base<String>() {
+                    protected abstract fun hidden(): String
                 }
                 class Class2(val value: Class1)
 
                 @Root
-                fun class1(value: Class2) = Class1()
+                fun class1(value: Class2): Class1 = TODO()
 
                 fun class2(value: Class1) = Class2(value)
             }
@@ -105,8 +108,29 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
         val app = testPackage() + ".ExampleApplication"
         assertThat(message)
             .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy of a class only if the proxy can override its properties, but $app.Class1 has final properties: value.")
-            .contains("or make these properties open")
+            .contains("Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $app.Class1 it cannot override: hidden(), value.")
+    }
+
+    @Test
+    fun cycleThroughAllOfClassWithoutNoArgConstructorHasNoteAboutAll() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                open class Class1(value: String)
+                class Class2(value: All<Class1>)
+
+                @Root
+                fun class1(value: Class2) = Class1("")
+
+                fun class2(value: All<Class1>) = Class2(value)
+            }
+            """.trimIndent()
+        )
+
+        assertThat(message)
+            .contains("Cycle goes through All<T>, TypeRef<T> or Graph dependency, which cannot be replaced with a proxy.")
+            .doesNotContain("constructor")
     }
 
     @Test
