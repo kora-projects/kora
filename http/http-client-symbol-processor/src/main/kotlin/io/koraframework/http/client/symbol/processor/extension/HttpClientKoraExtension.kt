@@ -8,6 +8,7 @@ import com.google.devtools.ksp.symbol.Variance
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.http.client.symbol.processor.DEPENDENCIES_HOLDER_PREFIX
 import io.koraframework.http.client.symbol.processor.HttpClientClassNames
 import io.koraframework.http.client.symbol.processor.HttpClientClassNames.httpClientAnnotation
 import io.koraframework.http.client.symbol.processor.clientName
@@ -102,7 +103,12 @@ class HttpClientKoraExtension : KoraExtension {
 
         if (tag != null) return null
         val declaration = type.declaration
-        if (declaration !is KSClassDeclaration || declaration.classKind != ClassKind.INTERFACE) {
+        if (declaration !is KSClassDeclaration) return null
+        if (declaration.classKind == ClassKind.CLASS && isDependenciesHolder(declaration)) {
+            val constructor = declaration.primaryConstructor ?: return null
+            return { ExtensionResult.fromConstructor(constructor, declaration) }
+        }
+        if (declaration.classKind != ClassKind.INTERFACE) {
             return null
         }
         if (declaration.findAnnotation(httpClientAnnotation) == null) {
@@ -110,4 +116,18 @@ class HttpClientKoraExtension : KoraExtension {
         }
         return generatedByProcessorWithName(resolver, declaration, declaration.clientName())
     }
+
+    private fun isDependenciesHolder(declaration: KSClassDeclaration): Boolean {
+        val name = declaration.simpleName.asString()
+        if (!name.startsWith(DEPENDENCIES_HOLDER_PREFIX) ||
+            name.removePrefix(DEPENDENCIES_HOLDER_PREFIX).toIntOrNull() == null) {
+            return false
+        }
+        val client = declaration.parentDeclaration as? KSClassDeclaration ?: return false
+        return client.superTypes.any {
+            val api = it.resolve().declaration as? KSClassDeclaration
+            api != null && api.findAnnotation(httpClientAnnotation) != null && client.simpleName.asString() == api.clientName()
+        }
+    }
+
 }

@@ -4,23 +4,29 @@ import io.koraframework.application.graph.ValueOf;
 import io.koraframework.http.server.common.HttpServer;
 import io.koraframework.http.server.common.HttpServerConfig;
 import io.koraframework.http.server.common.HttpServerTestKit;
+import io.koraframework.http.common.body.HttpBody;
 import io.koraframework.http.common.body.HttpBodyOutput;
 import io.koraframework.http.server.common.RawHttpClient;
+import io.koraframework.http.server.common.request.HttpRequestHandlerUtils;
 import io.koraframework.http.server.common.request.HttpServerRequestHandlerImpl;
 import io.koraframework.http.server.common.response.HttpServerResponse;
 import io.koraframework.http.server.common.router.HttpServerRouter;
 import io.koraframework.http.server.common.telemetry.HttpServerTelemetry;
 import io.koraframework.http.server.undertow.handler.KoraRequestProcessingHttpHandler;
-import io.koraframework.http.server.undertow.handler.KoraVirtualThreadPerConnectionDispatchHttpHandler;
+import io.koraframework.http.server.undertow.request.UndertowHttpHeaders;
+import io.undertow.util.HeaderMap;
+import io.undertow.util.HttpString;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -29,6 +35,77 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class UndertowHttpServerTest extends HttpServerTestKit {
+
+    @ParameterizedTest
+    @CsvSource({
+        "/x/a%2Fb, a/b",
+        "/x/a%2fb, a/b",
+        "/x/a%252Fb, a%2Fb",
+        "/x/a%252fb, a%2fb",
+        "/x/100%25, 100%",
+        "/x/%2525%2F, %25/",
+        "/x/a%20b%25, a b%",
+        "/x/%252F;p=%2F, %2F",
+        "/x/a%5Cb, a\\b",
+        "/x/a%5cb, a\\b",
+        "/x/a%5Cb%252F, a\\b%2F",
+    })
+    void stringPathParameterIsDecodedOnce(String path, String expected) throws Exception {
+        // the same call the generated controller code makes for a String @Path parameter
+        startServer(HttpServerRequestHandlerImpl.get("/x/{id}", request ->
+            HttpServerResponse.of(200, HttpBody.plaintext(HttpRequestHandlerUtils.parsePathString(request, "id")))));
+        try (var raw = new RawHttpClient(port())) {
+            var rs = raw.exchange("GET", path);
+            assertThat(rs.code()).isEqualTo(200);
+            assertThat(new String(rs.body(), StandardCharsets.UTF_8)).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void encodedPercentMatchesLiteralRoute() throws Exception {
+        startServer(
+            HttpServerRequestHandlerImpl.get("/offers/100%", request ->
+                HttpServerResponse.of(200, HttpBody.plaintext("literal"))),
+            HttpServerRequestHandlerImpl.get("/offers/{id}", request ->
+                HttpServerResponse.of(200, HttpBody.plaintext("parameterized")))
+        );
+        try (var raw = new RawHttpClient(port())) {
+            var response = raw.exchange("GET", "/offers/100%25");
+            assertThat(response.code()).isEqualTo(200);
+            assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("literal");
+        }
+    }
+
+    @Test
+    void requestStartTimeIsOnTheNanoTimeClock() throws Exception {
+        var seen = new AtomicLong();
+        startServer(HttpServerRequestHandlerImpl.get("/start-time", request -> {
+            seen.set(request.requestStartTimeInNanos());
+            return HttpServerResponse.of(200);
+        }));
+        long before = System.nanoTime();
+        try (var response = client.newCall(request("/start-time").get().build()).execute()) {
+            assertThat(response.code()).isEqualTo(200);
+        }
+        long after = System.nanoTime();
+        // DefaultHttpServerObservation measures processingTime as System.nanoTime() - requestStartTimeInNanos()
+        assertThat(seen.get()).isBetween(before, after);
+    }
+
+    @Test
+    void requestHeaderValuesFollowListEquality() {
+        var headerMap = new HeaderMap();
+        headerMap.addAll(HttpString.tryFromString("Accept"), List.of("a", "b"));
+        headerMap.add(HttpString.tryFromString("X-A"), "1");
+        var headers = new UndertowHttpHeaders(headerMap);
+        var copy = headers.toMutable();
+
+        assertThat(headers.getAll("accept")).isEqualTo(List.of("a", "b"));
+        assertThat(headers.getAll("accept").hashCode()).isEqualTo(List.of("a", "b").hashCode());
+        assertThat(headers.equals(copy)).isTrue();
+        assertThat(copy.equals(headers)).isTrue();
+        assertThat(headers.hashCode()).isEqualTo(copy.hashCode());
+    }
 
     @Test
     void responseBodyIsMaterializedOnVirtualThreadAndClosedOnIoThread() throws Exception {
@@ -120,6 +197,43 @@ class UndertowHttpServerTest extends HttpServerTestKit {
         assertThat(closeThread.get().getName()).contains("XNIO").contains("I/O");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expectContinueIsAnsweredWith100ContinueBeforeBodyIsSent(boolean chunked) throws Exception {
+        startServer(HttpServerRequestHandlerImpl.post("/upload", request -> {
+            try (var body = request.body(); var is = body.asInputStream()) {
+                return HttpServerResponse.of(200, HttpBody.plaintext(new String(is.readAllBytes(), StandardCharsets.UTF_8)));
+            }
+        }));
+
+        try (var raw = new RawHttpClient(port())) {
+            var framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: 5";
+            raw.send("POST /upload HTTP/1.1\r\nHost: localhost\r\n" + framing + "\r\nExpect: 100-continue\r\n\r\n");
+            assertThat(raw.readHead().code()).isEqualTo(100);
+
+            raw.send(chunked ? "5\r\nhello\r\n0\r\n\r\n" : "hello");
+            var response = raw.readResponse(false);
+            assertThat(response.code()).isEqualTo(200);
+            assertThat(new String(response.body(), StandardCharsets.UTF_8)).isEqualTo("hello");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expectContinueCanReceiveFinalResponseWithoutSendingBody(boolean openRequestStream) throws Exception {
+        startServer(HttpServerRequestHandlerImpl.post("/upload", request -> {
+            if (openRequestStream) {
+                request.body().asInputStream();
+            }
+            return HttpServerResponse.of(403);
+        }));
+
+        try (var raw = new RawHttpClient(port())) {
+            raw.send("POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n");
+            assertThat(raw.readHead().code()).isEqualTo(403);
+        }
+    }
+
     /**
      * Undertow specifics of {@link KoraRequestProcessingHttpHandler} on top of {@link HttpServerTestKit.ResponseBodyTest}:
      * bodies of unknown length up to 64 KiB are buffered and sent with a Content-Length, larger ones are streamed
@@ -196,7 +310,7 @@ class UndertowHttpServerTest extends HttpServerTestKit {
         return new UndertowHttpServer(
             "test",
             valueOf(new UndertowConfig() {}),
-            valueOf(new KoraVirtualThreadPerConnectionDispatchHttpHandler("uvt", new KoraRequestProcessingHttpHandler(valueOf(new UndertowConfig() {}), config.get(), httpServerRouter, telemetry))),
+            valueOf(new UndertowHttpServerFactoryModule("test", "httpServer").handler(valueOf(new UndertowConfig() {}), config.get(), httpServerRouter, (_, _, _) -> telemetry, null)),
             null,
             (ValueOf<HttpServerConfig>) config,
             null

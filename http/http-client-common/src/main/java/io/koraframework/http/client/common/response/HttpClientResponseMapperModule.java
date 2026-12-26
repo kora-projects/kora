@@ -5,12 +5,13 @@ import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.http.client.common.response.mapper.HttpClientEitherResponseMapper;
 import io.koraframework.http.client.common.response.mapper.JsonHttpClientResponseMapper;
 import io.koraframework.http.common.HttpResponseEntity;
+import io.koraframework.http.common.body.HttpBodyCharset;
 import io.koraframework.http.common.body.HttpBodyInput;
 import io.koraframework.json.common.JsonReader;
 import io.koraframework.json.common.annotation.Json;
 
+import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 
 public interface HttpClientResponseMapperModule {
 
@@ -18,7 +19,11 @@ public interface HttpClientResponseMapperModule {
     default HttpClientResponseMapper<String> httpClientResponseStringMapper() {
         return response -> {
             try (var body = response.body()) {
-                return new String(body.asInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                var contentType = body.contentType();
+                if (contentType == null) {
+                    contentType = response.headers().getFirst("content-type");
+                }
+                return new String(body.asInputStream().readAllBytes(), HttpBodyCharset.fromContentType(contentType));
             }
         };
     }
@@ -41,9 +46,26 @@ public interface HttpClientResponseMapperModule {
         };
     }
 
+    /**
+     * The returned stream closes the HTTP response. Generated clients transfer ownership
+     * on success when the declared return type carries an {@link InputStream}.
+     * An overriding mapper must return a stream that closes the response or close the
+     * response itself before returning an independent stream.
+     */
+    @DefaultComponent
+    default HttpClientResponseMapper<InputStream> httpClientResponseInputStreamMapper() {
+        return HttpClientResponseInputStream::new;
+    }
+
+    /**
+     * Closing the returned body or its stream closes the HTTP response. Generated clients
+     * transfer ownership on success when the declared return type carries an {@link HttpBodyInput}.
+     * An overriding mapper must arrange for the returned body to close the response or
+     * close the response itself before returning an independent body.
+     */
     @DefaultComponent
     default HttpClientResponseMapper<HttpBodyInput> httpClientResponseBodyInputMapper() {
-        return HttpClientResponse::body;
+        return HttpClientResponseBody::new;
     }
 
     @DefaultComponent

@@ -47,7 +47,7 @@ class RoutePathValidationTest : AbstractHttpControllerTest() {
         for (path in invalidPaths) {
             val result = compile0(
                 listOf(HttpControllerProcessorProvider()),
-                source("", path)
+                source("@HttpController", path)
             ).assertFailure()
 
             Assertions.assertThat(result.messages)
@@ -60,16 +60,80 @@ class RoutePathValidationTest : AbstractHttpControllerTest() {
     fun shouldValidateCombinedControllerAndRoutePath() {
         val result = compile0(
             listOf(HttpControllerProcessorProvider()),
-            source("/api/*", "/details")
+            source("@HttpController(\"/api/*\")", "/details")
         ).assertFailure()
 
         Assertions.assertThat(result.messages)
             .anySatisfy { message -> assertWildcardError(message, "/api/*/details") }
     }
 
-    private fun source(rootPath: String, routePath: String): String {
+    @Test
+    fun shouldRejectPathParameterAbsentFromRoute() {
+        val result = compile0(
+            listOf(HttpControllerProcessorProvider()), """
+            @HttpController
+            class Controller {
+                @HttpRoute(method = "GET", path = "/users/{userId}")
+                fun test(@Path id: String): HttpServerResponse = HttpServerResponse.of(200)
+            }
+            """.trimIndent()
+        ).assertFailure()
+
+        Assertions.assertThat(result.messages)
+            .anySatisfy { message -> Assertions.assertThat(message).contains("Path parameter 'id' is not present in the request mapping path") }
+    }
+
+    @Test
+    fun shouldNormalizeControllerAndRoutePathAndMethod() {
+        val module = compile(
+            """
+            @HttpController("/api/")
+            class Controller {
+                @HttpRoute(method = "get", path = "users")
+                fun users(): HttpServerResponse = HttpServerResponse.of(200)
+
+                @HttpRoute(method = "GET", path = "/items")
+                fun items(): HttpServerResponse = HttpServerResponse.of(200)
+            }
+            """.trimIndent()
+        )
+
+        val users = module.getHandler("get_api_users")
+        Assertions.assertThat(users.routeTemplate()).isEqualTo("/api/users")
+        Assertions.assertThat(users.method()).isEqualTo("GET")
+        Assertions.assertThat(module.getHandler("get_api_items").routeTemplate()).isEqualTo("/api/items")
+    }
+
+    @Test
+    fun shouldMapRootControllerWithEmptyRoutePathToSlash() {
+        val module = compile(
+            """
+            @HttpController("/")
+            class Controller {
+                @HttpRoute(method = "GET", path = "")
+                fun index(): HttpServerResponse = HttpServerResponse.of(200)
+            }
+            """.trimIndent()
+        )
+
+        val handlerMethod = loadClass("ControllerModule").methods.single()
+        Assertions.assertThat(module.getHandler(handlerMethod.name).routeTemplate()).isEqualTo("/")
+    }
+
+    @Test
+    fun shouldRejectExplicitEmptyControllerPrefix() {
+        val result = compile0(
+            listOf(HttpControllerProcessorProvider()),
+            source("@HttpController(\"\")", "/")
+        ).assertFailure()
+
+        Assertions.assertThat(result.messages)
+            .anySatisfy { Assertions.assertThat(it).contains("Fix:", "Use @HttpController without an argument", "@HttpController(\"/api\")") }
+    }
+
+    private fun source(controllerAnnotation: String, routePath: String): String {
         return """
-            @HttpController("$rootPath")
+            $controllerAnnotation
             class Controller {
                 @HttpRoute(method = "GET", path = "$routePath")
                 fun test(): HttpServerResponse = HttpServerResponse.of(200)

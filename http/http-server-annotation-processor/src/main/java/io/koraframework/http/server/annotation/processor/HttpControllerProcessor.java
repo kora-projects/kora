@@ -3,6 +3,7 @@ package io.koraframework.http.server.annotation.processor;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.JavaFile;
 import io.koraframework.annotation.processor.common.AbstractKoraProcessor;
+import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -38,6 +39,15 @@ public class HttpControllerProcessor extends AbstractKoraProcessor {
         var generator = new ControllerModuleGenerator(this.types, this.elements, roundEnv, methodGenerator);
         JavaFile file;
         try {
+            var annotation = AnnotationUtils.findAnnotation(controller, httpController);
+            if ("".equals(AnnotationUtils.parseAnnotationValueWithoutDefault(annotation, "value"))) {
+                throw new HttpProcessorException("""
+                Explicit empty controller prefix is not allowed.
+
+                Fix:
+                  Use @HttpController without an argument for routes with no common prefix, or specify the desired path prefix, for example @HttpController("/api").
+                """, controller);
+            }
             file = generator.generateController((TypeElement) controller);
         } catch (HttpProcessorException e) {
             e.printError(this.processingEnv);
