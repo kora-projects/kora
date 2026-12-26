@@ -22,7 +22,6 @@ final class RangeLongNumberValidator<T extends Number> implements Validator<T> {
         if (toDouble < fromDouble)
             throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
 
-        // round fractional bounds inwards to the nearest integer that keeps the same set of valid values
         this.from = (long) switch (boundary) {
             case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> Math.ceil(fromDouble);
             case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> Math.floor(fromDouble);

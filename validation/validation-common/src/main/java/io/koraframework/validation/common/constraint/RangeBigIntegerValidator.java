@@ -25,7 +25,6 @@ final class RangeBigIntegerValidator implements Validator<BigInteger> {
         if (toDouble < fromDouble)
             throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
 
-        // round fractional bounds inwards to the nearest integer that keeps the same set of valid values
         this.from = BigDecimal.valueOf(fromDouble).setScale(0, switch (boundary) {
             case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> RoundingMode.CEILING;
             case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> RoundingMode.FLOOR;

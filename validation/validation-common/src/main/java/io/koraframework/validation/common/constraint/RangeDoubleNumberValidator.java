@@ -51,8 +51,10 @@ final class RangeDoubleNumberValidator<T extends Number> implements Validator<T>
         return Collections.emptyList();
     }
 
+    /**
+     * @return decimal value of the number, so {@code 0.1f} is {@code 0.1} and not {@code 0.10000000149011612}
+     */
     private static double toDouble(Number value) {
-        // widening a float adds binary noise (0.1f -> 0.10000000149011612), compare its decimal value instead
         return value instanceof Float ? Double.parseDouble(value.toString()) : value.doubleValue();
     }
 }
