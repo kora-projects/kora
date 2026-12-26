@@ -77,6 +77,11 @@ public class HttpServerResponseEntityMapper<T> implements HttpServerResponseMapp
         }
 
         @Override
+        public boolean isOneShot() {
+            return delegate.isOneShot();
+        }
+
+        @Override
         public void close() throws IOException {
             delegate.close();
         }
