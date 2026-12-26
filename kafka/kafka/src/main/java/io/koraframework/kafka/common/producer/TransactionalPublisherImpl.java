@@ -33,15 +33,7 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
 
         var pooledWrapper = this.pool.pollFirst();
         if (pooledWrapper != null) {
-            var producer = pooledWrapper.producer();
-            try {
-                producer.beginTransaction();
-            } catch (Throwable e) {
-                this.size.decrementAndGet();
-                producer.close();
-                throw e;
-            }
-            return new TransactionImpl<>(pooledWrapper, this);
+            return this.beginTransaction(pooledWrapper);
         }
 
         if (this.size.incrementAndGet() > this.transactionConfig.maxPoolSize()) {
@@ -49,15 +41,7 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
             try {
                 var waitedWrapper = this.pool.pollFirst(this.transactionConfig.maxWaitTime().toMillis(), TimeUnit.MILLISECONDS);
                 if (waitedWrapper != null) {
-                    var producer = waitedWrapper.producer();
-                    try {
-                        producer.beginTransaction();
-                    } catch (Throwable e) {
-                        this.size.decrementAndGet();
-                        producer.close();
-                        throw e;
-                    }
-                    return new TransactionImpl<>(waitedWrapper, this);
+                    return this.beginTransaction(waitedWrapper);
                 }
                 throw new TimeoutException("Pooled producer was not available after " + this.transactionConfig.maxWaitTime());
             } catch (InterruptedException e) {
@@ -65,18 +49,24 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
             }
         }
 
-        P p = null;
+        P p;
         try {
             p = this.createNewProducer();
-            p.producer().beginTransaction();
         } catch (Throwable e) {
             this.size.decrementAndGet();
-            if (p != null) {
-                try {
-                    p.producer().close();
-                } catch (Throwable ex) {
-                    e.addSuppressed(ex);
-                }
+            throw e;
+        }
+        return this.beginTransaction(p);
+    }
+
+    private Transaction<P> beginTransaction(P p) {
+        try {
+            p.producer().beginTransaction();
+        } catch (Throwable e) {
+            try {
+                this.deleteFromPool(p);
+            } catch (Exception ex) {
+                e.addSuppressed(ex);
             }
             throw e;
         }
@@ -103,7 +93,7 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
 
     public final void returnToPool(P p) {
         if (this.isClosed.get()) {
-            p.producer().close();
+            this.releasePublisher(p);
         } else {
             this.pool.addFirst(p);
         }
@@ -111,7 +101,17 @@ public final class TransactionalPublisherImpl<P extends GeneratedPublisher> impl
 
     public final void deleteFromPool(P p) {
         this.size.decrementAndGet();
-        p.producer().close();
+        this.releasePublisher(p);
+    }
+
+    private void releasePublisher(P p) {
+        try {
+            p.release();
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Kafka transactional publisher failed to release a producer removed from transaction pool", e);
+        }
     }
 
     @Override

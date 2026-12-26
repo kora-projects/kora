@@ -1,10 +1,13 @@
 package io.koraframework.kafka.common.producer;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerGroupMetadata;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.Producer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
@@ -13,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import io.koraframework.kafka.common.producer.telemetry.*;
+import io.koraframework.kafka.common.producer.telemetry.impl.DefaultKafkaPublisherTelemetryFactory;
 import io.koraframework.kafka.common.producer.telemetry.impl.NoopKafkaPublisherTelemetry;
 import io.koraframework.test.kafka.KafkaParams;
 import io.koraframework.test.kafka.KafkaTestContainer;
@@ -59,6 +63,12 @@ class TransactionalPublisherImplTest {
         @Override
         public KafkaPublisherTelemetry telemetry() {
             return NoopKafkaPublisherTelemetry.INSTANCE;
+        }
+    }
+
+    private static class DriverMetricsPublisher extends AbstractPublisher {
+        private DriverMetricsPublisher(Properties driverProperties, KafkaPublisherTelemetryConfig telemetryConfig, KafkaPublisherTelemetry telemetry) {
+            super("test", "test", driverProperties, telemetryConfig, telemetry);
         }
     }
 
@@ -263,6 +273,37 @@ class TransactionalPublisherImplTest {
             }
         })).isSameAs(error);
         Mockito.verify(producer).abortTransaction();
+        p.release();
+    }
+
+    @Test
+    void testFencedProducerIsReleasedWithItsDriverMetrics() throws Exception {
+        var registry = new SimpleMeterRegistry();
+        var telemetryConfig = new $KafkaPublisherTelemetryConfig_ConfigValueMapper.KafkaPublisherTelemetryConfig_Impl(
+            new $KafkaPublisherTelemetryConfig_KafkaProducerLoggingConfig_ConfigValueMapper.KafkaProducerLoggingConfig_Defaults(),
+            new $KafkaPublisherTelemetryConfig_KafkaProducerMetricsConfig_ConfigValueMapper.KafkaProducerMetricsConfig_Impl(true, true, new Duration[0], Map.of()),
+            new $KafkaPublisherTelemetryConfig_KafkaProducerTracingConfig_ConfigValueMapper.KafkaProducerTracingConfig_Defaults()
+        );
+        var telemetryFactory = new DefaultKafkaPublisherTelemetryFactory(null, registry, null, null);
+        var driverProperties = new Properties();
+        driverProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, params.bootstrapServers());
+        driverProperties.put(TRANSACTIONAL_ID_CONFIG, UUID.randomUUID().toString());
+        var transactionalConfig = new $KafkaPublisherConfig_TransactionConfig_ConfigValueMapper.TransactionConfig_Impl(
+            "test-", 1, Duration.ofSeconds(5)
+        );
+        var testTopic = params.createTopic("test-topic", 1);
+        var p = new TransactionalPublisherImpl<>(transactionalConfig, () -> new DriverMetricsPublisher(driverProperties, telemetryConfig,
+            telemetryFactory.get("test", "test", telemetryConfig, driverProperties)));
+
+        assertThatThrownBy(() -> p.inTx(pub -> {
+            assertThat(registry.getMeters()).isNotEmpty();
+            pub.producer().send(new ProducerRecord<>(testTopic, "value1".getBytes(StandardCharsets.UTF_8))).get();
+            try (var fencing = new KafkaProducer<>(driverProperties, new ByteArraySerializer(), new ByteArraySerializer())) {
+                fencing.initTransactions();
+            }
+        })).isInstanceOf(KafkaException.class);
+
+        assertThat(registry.getMeters()).isEmpty();
         p.release();
     }
 }
