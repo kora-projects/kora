@@ -411,6 +411,27 @@ class SupportedTypesTest : AbstractJsonSymbolProcessorTest() {
         compileResult.assertSuccess()
     }
 
+    @Test
+    fun testPublicSealedInterfaceWithInternalSubtype() {
+        compile("""
+            @Json
+            @JsonDiscriminatorField("@type")
+            sealed interface TestSealed
+
+            @Json
+            internal data class Leaf(val value: Int) : TestSealed
+
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                fun codecs(
+                    reader: io.koraframework.json.common.JsonReader<TestSealed>,
+                    writer: io.koraframework.json.common.JsonWriter<TestSealed>
+                ) = reader to writer
+            }
+            """.trimIndent())
+    }
+
     private val stringReader = JsonReader<String?> { p -> if (p.currentToken() == JsonToken.VALUE_NULL) null else p.string }
     private val intReader = JsonReader<Int?> { p -> if (p.currentToken() == JsonToken.VALUE_NULL) null else p.intValue }
 }

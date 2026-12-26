@@ -14,6 +14,7 @@ import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.collectFinalSealedSubtypes
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.internalIfNeeded
+import io.koraframework.ksp.common.KspCommonUtils.isEffectivelyInternal
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import java.util.*
 import kotlin.text.get
@@ -57,6 +58,7 @@ class SealedInterfaceWriterGenerator {
 
     private fun addWriters(typeBuilder: TypeSpec.Builder, jsonElements: List<KSClassDeclaration>, typeArgMap: IdentityHashMap<KSTypeParameter, TypeName>) {
         val constructor = FunSpec.constructorBuilder()
+        if (jsonElements.any { it.isEffectivelyInternal() }) constructor.addModifiers(KModifier.INTERNAL)
         jsonElements.forEach { sealedSub ->
             val fieldName = getWriterFieldName(sealedSub)
             val subtypeTypeName = sealedSub.toTypeName(sealedSub.typeParameters.map { typeArgMap[it] ?: STAR })
