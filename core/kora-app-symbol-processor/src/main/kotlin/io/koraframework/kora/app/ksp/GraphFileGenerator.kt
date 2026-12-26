@@ -343,7 +343,7 @@ class GraphFileGenerator(
                 is ComponentDependency.NullDependency, is ComponentDependency.PromisedProxyParameterDependency, is ComponentDependency.TypeOfDependency -> {}
                 is ComponentDependency.SingleDependency -> {
                     when (dependency) {
-                        is ComponentDependency.TargetDependency -> result.add(dependency.component)
+                        is ComponentDependency.TargetDependency -> if (dependency.claim.claimType != DependencyClaim.DependencyClaimType.NODE_OF) result.add(dependency.component)
                         is ComponentDependency.WrappedTargetDependency -> result.add(dependency.component)
                         is ComponentDependency.PromiseOfDependency, is ComponentDependency.ValueOfDependency -> {}
                     }

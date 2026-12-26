@@ -208,6 +208,35 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
+    fun testNodeConsumerIsNotRecreatedOnRefresh() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                fun root1(node: Node<Component1>): Consumer = Consumer(node)
+
+                fun component(): Component1 = Component1()
+            }
+            """, """
+            class Component1
+            """, """
+            class Consumer(val node: Node<Component1>)
+            """
+        )
+        val graph = draw.init()
+        val componentNode = draw.nodes.first { it.type().typeName.endsWith("Component1") }
+        val consumerNode = draw.nodes.first { it.type().typeName.endsWith("Consumer") }
+        val oldComponent = graph.get(componentNode)
+        val consumer = graph.get(consumerNode)
+
+        graph.refresh(componentNode)
+
+        Assertions.assertThat(graph.get(componentNode)).isNotSameAs(oldComponent)
+        Assertions.assertThat(graph.get(consumerNode)).isSameAs(consumer)
+    }
+
+    @Test
     fun testUnresolvedDependencyOfTemplateFactoryIsReportedAsDiagnostic() {
         Assertions.assertThatThrownBy {
             compile(
