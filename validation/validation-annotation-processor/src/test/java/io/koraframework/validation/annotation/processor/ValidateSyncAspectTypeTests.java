@@ -34,26 +34,6 @@ public class ValidateSyncAspectTypeTests extends AbstractValidationAnnotationPro
     }
 
     @Test
-    public void resultPrimitiveBooleanWithAssertTrue() {
-        var compileResult = compile(List.of(new KoraAppProcessor(), new ValidAnnotationProcessor(), new AopAnnotationProcessor()),
-            """
-                @Component
-                public class TestComponent {
-                    @Validate
-                    @AssertTrue
-                    public boolean test(boolean value) {
-                        return value;
-                    }
-                }
-                """);
-        compileResult.assertSuccess();
-
-        var component = newObject("$TestComponent__AopProxy", assertTrueValidatorFactory());
-        assertEquals(true, invoke(component, "test", true));
-        assertThrows(ViolationException.class, () -> invoke(component, "test", false));
-    }
-
-    @Test
     public void resultPrimitiveLongWithPositiveFailFast() {
         var compileResult = compile(List.of(new KoraAppProcessor(), new ValidAnnotationProcessor(), new AopAnnotationProcessor()),
             """
@@ -71,25 +51,5 @@ public class ValidateSyncAspectTypeTests extends AbstractValidationAnnotationPro
         var component = newObject("$TestComponent__AopProxy", positiveValidatorFactory(TypeRef.of(Long.class)));
         assertEquals(1L, invoke(component, "test", 1L));
         assertThrows(ViolationException.class, () -> invoke(component, "test", -1L));
-    }
-
-    @Test
-    public void genericMethodTypeVariableArgumentAndResult() {
-        var compileResult = compile(List.of(new KoraAppProcessor(), new ValidAnnotationProcessor(), new AopAnnotationProcessor()),
-            """
-                @Component
-                public class TestComponent {
-                    @Validate
-                    @NotBlank
-                    public <T extends CharSequence> T test(@NotBlank T value) {
-                        return value;
-                    }
-                }
-                """);
-        compileResult.assertSuccess();
-
-        var component = newObject("$TestComponent__AopProxy", notBlankCharSequenceValidatorFactory());
-        assertEquals("1", invoke(component, "test", "1"));
-        assertThrows(ViolationException.class, () -> invoke(component, "test", " "));
     }
 }

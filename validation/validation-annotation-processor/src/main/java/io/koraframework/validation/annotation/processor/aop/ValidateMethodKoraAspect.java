@@ -18,7 +18,6 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.TypeVariable;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -51,9 +50,9 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         }
 
         final boolean isCompletableStage = MethodUtils.isCompletionStage(method);
-        final TypeMirror returnType = eraseMethodTypeVariable(method, isCompletableStage
+        final TypeMirror returnType = isCompletableStage
             ? MethodUtils.getGenericType(method.getReturnType()).orElseThrow()
-            : method.getReturnType());
+            : method.getReturnType();
 
         var validationReturnCode = buildValidationReturnCode(method, returnType, aspectContext);
         var validationArgumentCode = buildValidationArgumentCode(method, aspectContext);
@@ -288,9 +287,8 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             final boolean isNotNull = isNotNull(parameter);
             final boolean isJsonNullable = parameter.asType() instanceof DeclaredType dt && jsonNullable.canonicalName().equals(dt.asElement().toString());
 
-            var parameterType = eraseMethodTypeVariable(method, parameter.asType());
-            var constraints = ValidUtils.getValidatedByConstraints(env, parameterType, parameter.getAnnotationMirrors());
-            var validates = getValidForArguments(parameter, parameterType);
+            var constraints = ValidUtils.getValidatedByConstraints(env, parameter.asType(), parameter.getAnnotationMirrors());
+            var validates = getValidForArguments(parameter);
             var haveValidators = !constraints.isEmpty() || !validates.isEmpty();
             if (haveValidators || isJsonNullable || isNotNullable) {
                 final String paramName = parameter.getSimpleName().toString();
@@ -456,24 +454,13 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         return false;
     }
 
-    private List<ValidMeta.Validated> getValidForArguments(VariableElement parameter, TypeMirror parameterType) {
+    private List<ValidMeta.Validated> getValidForArguments(VariableElement parameter) {
         var validated = new ArrayList<ValidMeta.Validated>();
         if (parameter.getAnnotationMirrors().stream().anyMatch(a -> a.getAnnotationType().toString().equals(VALID_TYPE.canonicalName()))) {
-            validated.add(new ValidMeta.Validated(ValidMeta.Type.ofElement(parameter, parameterType)));
+            validated.add(new ValidMeta.Validated(ValidMeta.Type.ofElement(parameter, parameter.asType())));
         }
-        validated.addAll(ValidUtils.getTypeUseValidated(env, parameterType));
+        validated.addAll(ValidUtils.getTypeUseValidated(env, parameter.asType()));
         return validated;
-    }
-
-    /**
-     * Method type variables are not in scope of the generated proxy fields, so they are replaced with their bound
-     */
-    private TypeMirror eraseMethodTypeVariable(ExecutableElement method, TypeMirror type) {
-        if (type instanceof TypeVariable typeVariable && method.getTypeParameters().contains(typeVariable.asElement())) {
-            return env.getTypeUtils().erasure(type);
-        }
-
-        return type;
     }
 
     private CodeBlock buildBodySync(ExecutableElement method,
