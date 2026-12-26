@@ -335,7 +335,6 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
             endControlFlow()
             if (isAsync) {
                 addStatement("val _future = %T<%T>()", CommonClassNames.completableFuture, KafkaClassNames.producerRecordMetadata)
-                beginControlFlow("try")
                 controlFlow("this.sendObserved(_record, _observation) { _meta, _ex ->") {
                     if (publishData.callback != null) {
                         addStatement("%N.onCompletion(_meta, _ex)", publishData.callback.name?.asString().toString())
@@ -347,9 +346,6 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
                         }
                     }
                 }
-                nextControlFlow("catch (_t: Throwable)")
-                addStatement("_future.completeExceptionally(_t)")
-                endControlFlow()
             }
             when {
                 publishMethod.isCompletionStage() || publishMethod.isFuture() -> addStatement("_future")
@@ -359,8 +355,6 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
                     beginControlFlow("try")
                     val callback = publishData.callback?.let { CodeBlock.of("%N", it.name!!.asString()) } ?: CodeBlock.of("null")
                     addStatement("this.sendObserved(_record, _observation, %L).get()", callback)
-                    nextControlFlow("catch (_e: %T)", InterruptedException::class)
-                    addStatement("throw %T(_e)", KafkaClassNames.recordPublisherException)
                     nextControlFlow("catch (_e: %T)", ExecutionException::class)
                     addStatement("val _cause = _e.cause")
                     addStatement("if (_cause is RuntimeException) throw _cause")

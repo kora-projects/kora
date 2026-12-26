@@ -291,7 +291,6 @@ final class KafkaPublisherGenerator {
             b.endControlFlow();
             if (isAsync) {
                 b.addStatement("var _future = new $T<$T>()", CompletableFuture.class, KafkaClassNames.recordMetadata);
-                b.beginControlFlow("try");
                 b.add("this.sendObserved(_record, _observation, (_meta, _ex) -> {$>\n");
                 if (publishData.callback() != null) {
                     b.addStatement("$N.onCompletion(_meta, _ex)", publishData.callback().getSimpleName());
@@ -302,9 +301,6 @@ final class KafkaPublisherGenerator {
                 b.addStatement("_future.complete(_meta)");
                 b.endControlFlow();
                 b.add("$<\n});\n");
-                b.nextControlFlow("catch (Throwable _t)");
-                b.addStatement("_future.completeExceptionally(_t)");
-                b.endControlFlow();
                 b.addStatement("return _future");
             } else {
                 var callback = publishData.callback() == null ? CodeBlock.of("null") : CodeBlock.of("$N", publishData.callback().getSimpleName());

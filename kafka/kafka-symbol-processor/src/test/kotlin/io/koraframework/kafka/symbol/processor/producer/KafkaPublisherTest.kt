@@ -20,7 +20,6 @@ import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherTelemetryC
 import io.koraframework.kafka.common.producer.telemetry.KafkaPublisherTelemetryFactory
 import io.koraframework.ksp.common.AbstractSymbolProcessorTest
 import io.opentelemetry.api.trace.Span
-import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.util.*
 import java.util.concurrent.CompletableFuture
@@ -516,6 +515,27 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
+    fun testSyncSendInterruptedWhileWaitingThrowsInterruptedException() {
+        compile0(
+            """
+            @KafkaPublisher("test")
+            interface TestProducer {
+              @Topic("test.sendTopic")
+              fun send(value: String)
+            }
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+        val producer = mockProducer()
+        Mockito.`when`(producer.send(Mockito.any(), Mockito.any())).thenReturn(CompletableFuture())
+        val publisher = newPublisher(CopyOnWriteArrayList(), producer, newTopicConfig(), StringSerializer())
+
+        val send = publisher.javaClass.getMethod("send", String::class.java)
+        Thread.currentThread().interrupt()
+        assertThatThrownBy { send.invoke(publisher, "v") }.cause().isInstanceOf(InterruptedException::class.java)
+    }
+
+    @Test
     fun testSerializationFailureEndsObservation() {
         compile0(
             """
@@ -539,7 +559,7 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
-    fun testAsyncSendFailureCompletesFutureExceptionally() {
+    fun testAsyncSendFailureIsThrownAndEndsObservation() {
         compile0(
             """
             @KafkaPublisher("test")
@@ -556,12 +576,7 @@ class KafkaPublisherTest : AbstractSymbolProcessorTest() {
         val publisher = newPublisher(calls, producer, newTopicConfig(), StringSerializer())
 
         val send = publisher.javaClass.getMethod("send", String::class.java)
-        val result = try {
-            send.invoke(publisher, "v") as CompletableFuture<*>
-        } catch (e: InvocationTargetException) {
-            throw AssertionError("send threw instead of completing the future exceptionally", e.cause)
-        }
-        assertThat(result).isCompletedExceptionally()
+        assertThatThrownBy { send.invoke(publisher, "v") }.cause().isInstanceOf(IllegalStateException::class.java)
         assertThat(calls).containsSubsequence("observeError", "end")
     }
 

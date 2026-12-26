@@ -4,6 +4,7 @@ import org.apache.kafka.clients.producer.Callback;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.jspecify.annotations.Nullable;
@@ -24,13 +25,12 @@ import io.opentelemetry.api.trace.Span;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
-import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -499,7 +499,7 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    public void testAsyncSendFailureCompletesFutureExceptionally() throws Exception {
+    public void testAsyncSendFailureIsThrownAndEndsObservation() throws Exception {
         this.compile(List.of(new KafkaPublisherAnnotationProcessor()), """
             @KafkaPublisher("test")
             public interface TestProducer {
@@ -514,13 +514,7 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         var publisher = newPublisher(calls, producer, newTopicConfig(1), new StringSerializer());
 
         var send = publisher.getClass().getMethod("send", String.class);
-        CompletionStage<?> result;
-        try {
-            result = (CompletionStage<?>) send.invoke(publisher, "v");
-        } catch (InvocationTargetException e) {
-            throw new AssertionError("send threw instead of completing the future exceptionally", e.getCause());
-        }
-        assertThat(result.toCompletableFuture()).isCompletedExceptionally();
+        assertThatThrownBy(() -> send.invoke(publisher, "v")).cause().isInstanceOf(IllegalStateException.class);
         assertThat(calls).containsSubsequence("observeError", "end");
     }
 
@@ -565,6 +559,32 @@ public class KafkaPublisherTest extends AbstractAnnotationProcessorTest {
         driverCallback.getValue().onCompletion(null, new KafkaException("transaction is aborted"));
 
         assertThat(calls).filteredOn(call -> call.equals("end") || call.equals("onCompletion")).containsExactly("end");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testObservationEndsOnceWhenUserCallbackThrowsInsideSend() throws Exception {
+        this.compile(List.of(new KafkaPublisherAnnotationProcessor()), """
+            @KafkaPublisher("test")
+            public interface TestProducer {
+              @Topic("test.sendTopic")
+              void send(String value, Callback callback);
+            }
+            """);
+        this.compileResult.assertSuccess();
+        var calls = new CopyOnWriteArrayList<String>();
+        Producer<byte[], byte[]> producer = Mockito.mock(Producer.class);
+        Mockito.when(producer.send(Mockito.any(), Mockito.any())).thenAnswer(i -> {
+            var error = new RecordTooLargeException("too large");
+            i.getArgument(1, Callback.class).onCompletion(null, error);
+            return CompletableFuture.failedFuture(error);
+        });
+        var publisher = newPublisher(calls, producer, newTopicConfig(1), new StringSerializer());
+        Callback failingCallback = (metadata, exception) -> { throw new IllegalStateException("user callback"); };
+
+        var send = publisher.getClass().getMethod("send", String.class, Callback.class);
+        assertThatThrownBy(() -> send.invoke(publisher, "v", failingCallback)).cause().hasMessage("user callback");
+        assertThat(calls).filteredOn(call -> call.equals("end") || call.equals("onCompletion")).containsExactly("onCompletion");
     }
 
     private Object newTopicConfig(int topics) throws Exception {
