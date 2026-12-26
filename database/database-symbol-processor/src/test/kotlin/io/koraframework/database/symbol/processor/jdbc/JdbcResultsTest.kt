@@ -405,6 +405,84 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
     }
 
     @Test
+    fun testMethodsWithSameReturnTypeAndDifferentRowMappers() {
+        val repository = compile(
+            listOf<Any>(), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("SELECT 1")
+                @Mapping(RowMapper1::class)
+                fun test1(): List<Int>
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper2::class)
+                fun test2(): List<Int>
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper1::class)
+                fun test3(): List<Int>
+            }
+            """.trimIndent(), """
+            class RowMapper1 : JdbcRowMapper<Int> {
+                override fun apply(rs: ResultSet): Int = 1
+            }
+            """.trimIndent(), """
+            class RowMapper2 : JdbcRowMapper<Int> {
+                override fun apply(rs: ResultSet): Int = 2
+            }
+            """.trimIndent()
+        )
+        whenever(executor.resultSet.next()).thenReturn(true, false, true, false, true, false)
+
+        Assertions.assertThat(repository.invoke<Any>("test1")).isEqualTo(listOf(1))
+        Assertions.assertThat(repository.invoke<Any>("test2")).isEqualTo(listOf(2))
+        Assertions.assertThat(repository.invoke<Any>("test3")).isEqualTo(listOf(1))
+        Assertions.assertThat(repository.objectClass.java.declaredFields.filter { it.type == JdbcResultSetMapper::class.java }).hasSize(2)
+    }
+
+    @Test
+    fun testMethodsWithSameReturnTypeWithAndWithoutRowMapper() {
+        val intMapper = Mockito.mock(JdbcResultSetMapper::class.java)
+        val longMapper = Mockito.mock(JdbcResultSetMapper::class.java)
+        whenever(intMapper.apply(any())).thenReturn(listOf(0))
+        whenever(longMapper.apply(any())).thenReturn(listOf(0L))
+        val repository = compile(
+            listOf(intMapper, longMapper), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("SELECT 1")
+                fun test1(): List<Int>
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper1::class)
+                fun test2(): List<Int>
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper2::class)
+                fun test3(): List<Long>
+
+                @Query("SELECT 4")
+                fun test4(): List<Long>
+            }
+            """.trimIndent(), """
+            class RowMapper1 : JdbcRowMapper<Int> {
+                override fun apply(rs: ResultSet): Int = 1
+            }
+            """.trimIndent(), """
+            class RowMapper2 : JdbcRowMapper<Long> {
+                override fun apply(rs: ResultSet): Long = 2L
+            }
+            """.trimIndent()
+        )
+        whenever(executor.resultSet.next()).thenReturn(true, false, true, false)
+
+        Assertions.assertThat(repository.invoke<Any>("test1")).isEqualTo(listOf(0))
+        Assertions.assertThat(repository.invoke<Any>("test2")).isEqualTo(listOf(1))
+        Assertions.assertThat(repository.invoke<Any>("test3")).isEqualTo(listOf(2L))
+        Assertions.assertThat(repository.invoke<Any>("test4")).isEqualTo(listOf(0L))
+    }
+
+    @Test
     fun testMethodsWithSameName() {
         val mapper1 = Mockito.mock(JdbcResultSetMapper::class.java)
         val mapper2 = Mockito.mock(JdbcResultSetMapper::class.java)
