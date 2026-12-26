@@ -233,17 +233,237 @@ class MaskingRulesTest extends AbstractLogAspectTest {
     }
 
     @Test
-    void warnsAboutMaskInTypeWithoutJson() throws Exception {
+    void rulesOfLoggedTypeComeBeforeMaskOnParentAccessor() throws Exception {
+        this.compileRules("""
+            public interface HasNumber {
+              @Mask(MaskingKeepLast.class)
+              String number();
+            }
+            """, """
+            @Json
+            public record Payment(String number) implements HasNumber {}
+            """, """
+            @Mask
+            @Json
+            public record Order(@Mask String number, Payment payment) {}
+            """, """
+            @Mask
+            @Json
+            public record Refund(Payment payment) {}
+            """);
+
+        assertThat(this.strategy("Order", "payment", "number")).isEqualTo(MaskingFull.class);
+        assertThat(this.strategy("Refund", "payment", "number")).isEqualTo(MaskingKeepLast.class);
+    }
+
+    @Test
+    void rulesOfLoggedTypeComeBeforeJsonFieldWithoutValue() throws Exception {
+        this.compileRules("""
+            @Json
+            @io.koraframework.common.annotation.NamingStrategy(io.koraframework.common.naming.SnakeCaseNameConverter.class)
+            public record Session(@Mask(MaskingKeepLast.class) @JsonField String userToken) {}
+            """, """
+            @Mask
+            @Json
+            public record Order(@Mask String userToken, Session session) {}
+            """);
+
+        assertThat(this.strategy("Order", "session", "userToken")).isEqualTo(MaskingFull.class);
+    }
+
+    @Test
+    void convertedNameOfJsonFieldWithoutValueStaysMasked() throws Exception {
         super.compile(List.of(new LoggingAnnotationProcessor()), """
-            public record Info(@Mask String secret) {}
+            public record Session(@Mask(MaskingKeepLast.class) String userToken) {}
+            """, """
+            @Mask
+            @Json
+            @io.koraframework.common.annotation.NamingStrategy(io.koraframework.common.naming.SnakeCaseNameConverter.class)
+            public record Order(@Mask @JsonField String userToken, Session session) {}
+            """).assertSuccess();
+
+        assertThat(this.strategy("Order", "userToken")).isEqualTo(MaskingFull.class);
+        assertThat(this.strategy("Order", "session", "user_token")).isEqualTo(MaskingFull.class);
+    }
+
+    @Test
+    void nameWithDotIsNotPath() throws Exception {
+        this.compileRules("""
+            @Json
+            public record Card(String number) {}
+            """, """
+            @Json
+            @JsonDiscriminatorField("@type")
+            public sealed interface Payment permits CardPayment, TokenPayment {}
+            """, """
+            @Json
+            public record CardPayment(Card card) implements Payment {}
+            """, """
+            @Json
+            public record TokenPayment(@Mask(MaskingKeepLast.class) @JsonField("card.number") String token) implements Payment {}
+            """, """
+            @Mask
+            @Json
+            public record Order(@Mask String number, Payment payment) {}
+            """, """
+            @Mask
+            @Json
+            public record Refund(Payment payment) {}
+            """);
+
+        assertThat(this.strategy("Order", "payment", "card", "number")).isEqualTo(MaskingFull.class);
+        assertThat(this.strategy("Order", "payment", "card.number")).isEqualTo(MaskingKeepLast.class);
+        assertThat(this.strategy("Refund", "payment", "card", "number")).isNull();
+    }
+
+    @Test
+    void ruleByNameDoesNotWeakenRuleByPath() throws Exception {
+        this.compileRules("""
+            @Json
+            public record Account(@Mask(MaskingKeepLast.class) String number, Account parent) {}
+            """, """
+            @Json
+            @JsonDiscriminatorField("@type")
+            public sealed interface Payment permits Card {}
+            """, """
+            @Json
+            public record Card(@Mask String number) implements Payment {}
+            """, """
+            @Mask
+            @Json
+            public record Order(Account account, Payment payment) {}
+            """);
+
+        assertThat(this.strategy("Order", "account", "number")).isEqualTo(MaskingKeepLast.class);
+        assertThat(this.strategy("Order", "account", "parent", "number")).isEqualTo(MaskingKeepLast.class);
+        assertThat(this.strategy("Order", "payment", "number")).isEqualTo(MaskingFull.class);
+    }
+
+    @Test
+    void ruleForMapValuesDoesNotWeakenRuleForField() throws Exception {
+        this.compileRules("""
+            @Json
+            public record Partial(@Mask(MaskingKeepLast.class) String number) {}
+            """, """
+            @Json
+            public record Complete(@Mask String number) {}
+            """, """
+            @Json
+            public record Main(Complete main) {}
+            """, """
+            @Json
+            @JsonDiscriminatorField("@type")
+            public sealed interface Payment permits ManyCards, OneCard {}
+            """, """
+            @Json
+            public record ManyCards(java.util.Map<String, Partial> data) implements Payment {}
+            """, """
+            @Json
+            public record OneCard(Main data) implements Payment {}
+            """, """
+            @Mask
+            @Json
+            public record Order(Payment payment) {}
+            """);
+
+        assertThat(this.strategy("Order", "payment", "data", "main", "number")).isEqualTo(MaskingFull.class);
+        assertThat(this.strategy("Order", "payment", "data", "other", "number")).isEqualTo(MaskingKeepLast.class);
+    }
+
+    @Test
+    void sealedTypesInsideSealedTypesWithoutMask() throws Exception {
+        var sources = new ArrayList<String>();
+        for (int type = 0; type < 5; type++) {
+            var name = "Type" + type;
+            var next = type < 4 ? "Type" + (type + 1) : "String";
+            sources.add("""
+                @Json
+                public sealed interface %s permits %s {}
+                """.formatted(name, IntStream.range(0, 20).mapToObj(i -> name + "Sub" + i).collect(Collectors.joining(", "))));
+            for (int i = 0; i < 20; i++) {
+                sources.add("""
+                    @Json
+                    public record %sSub%d(%s next) implements %s {}
+                    """.formatted(name, i, next, name));
+            }
+        }
+        sources.add("""
+            @Mask
+            @Json
+            public record Order(Type0 root) {}
+            """);
+        super.compile(List.of(new LoggingAnnotationProcessor()), sources.toArray(String[]::new)).assertSuccess();
+
+        assertThat(this.strategy("Order", "root", "next", "next", "next", "next", "next")).isNull();
+    }
+
+    @Test
+    void maskInTypeWithoutJson() throws Exception {
+        super.compile(List.of(new LoggingAnnotationProcessor()), """
+            public record Info(@Mask(MaskingKeepLast.class) String secret, String login) {}
             """, """
             @Mask
             @Json
             public record Order(Info info) {}
             """).assertSuccess();
 
-        assertThat(this.strategy("Order", "info", "secret")).isNull();
-        assertThat(this.compileResult.warnings()).anySatisfy(w -> assertThat(w.getMessage(null)).contains("@Mask on fields of " + testPackage() + ".Info is ignored"));
+        assertThat(this.strategy("Order", "info", "secret")).isEqualTo(MaskingKeepLast.class);
+        assertThat(this.strategy("Order", "info", "login")).isNull();
+    }
+
+    @Test
+    void fieldsThatAreNotWrittenAddNoRulesAndNoWarnings() throws Exception {
+        super.compile(List.of(new LoggingAnnotationProcessor()), """
+            public class Outer {
+              private String id;
+
+              @Mask
+              public String compute() {
+                return this.id;
+              }
+
+              @Mask
+              @Json
+              public record Nested(@Mask String nested) {}
+            }
+            """, """
+            @Json
+            public record Node(@Mask @io.koraframework.json.common.annotation.JsonSkip String id, Node next) {}
+            """, """
+            @Mask
+            @Json
+            public record Order(String id, String nested, Outer outer, java.util.Optional<Outer> optional, Node node) {}
+            """).assertSuccess();
+
+        assertThat(this.strategy("Order", "id")).isNull();
+        assertThat(this.strategy("Order", "nested")).isNull();
+        assertThat(this.strategy("Order", "outer", "id")).isNull();
+        assertThat(this.compileResult.warnings()).noneMatch(warning -> warning.getMessage(null).contains("Mask"));
+    }
+
+    @Test
+    void strategyThatGeneratedCodeCanNotUse() throws Exception {
+        this.compileRules("""
+            @Json
+            @JsonDiscriminatorField("@type")
+            public sealed interface Payment permits Card {}
+            """, """
+            @Json
+            public record Card(@Mask(Card.Hidden.class) String number) implements Payment {
+              private static final class Hidden implements MaskingStrategy {
+                @Override
+                public String mask(Object value) {
+                  return "hidden";
+                }
+              }
+            }
+            """, """
+            @Mask
+            @Json
+            public record Order(Payment payment) {}
+            """);
+
+        assertThat(this.strategy("Order", "payment", "number")).isEqualTo(MaskingFull.class);
     }
 
     private void compileRules(@Language("java") String... sources) {

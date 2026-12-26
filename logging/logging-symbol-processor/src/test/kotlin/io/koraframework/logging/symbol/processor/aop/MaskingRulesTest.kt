@@ -1,9 +1,6 @@
 package io.koraframework.logging.symbol.processor.aop
 
-import com.google.devtools.ksp.processing.KSPLogger
-import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.processing.SymbolProcessorProvider
-import com.google.devtools.ksp.symbol.KSNode
 import io.koraframework.json.ksp.JsonSymbolProcessorProvider
 import io.koraframework.logging.common.masking.MaskingFull
 import io.koraframework.logging.common.masking.MaskingKeepFirst
@@ -251,12 +248,18 @@ class MaskingRulesTest : AbstractLogAspectTest() {
             @Mask
             @Json
             data class Order(val credentials: Credentials, val page: Page<Credentials>)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Refund(@Mask val key: String, val credentials: Credentials)
             """.trimIndent()
         ).assertSuccess()
 
         assertThat(strategy("Order", "credentials", "key")).isEqualTo(MaskingKeepLast::class.java)
         assertThat(strategy("Order", "page", "item", "key")).isEqualTo(MaskingKeepLast::class.java)
         assertThat(strategy("Order", "credentials", "login")).isNull()
+        assertThat(strategy("Refund", "credentials", "key")).isEqualTo(MaskingFull::class.java)
     }
 
     @Test
@@ -276,20 +279,208 @@ class MaskingRulesTest : AbstractLogAspectTest() {
     }
 
     @Test
-    fun warnsAboutMaskInTypeWithoutJson() {
-        val warnings = ArrayList<String>()
-        val processor = SymbolProcessorProvider { env ->
-            val logger = object : KSPLogger by env.logger {
-                override fun warn(message: String, symbol: KSNode?) {
-                    warnings += message
-                }
-            }
-            MaskingRulesSymbolProcessorProvider().create(SymbolProcessorEnvironment(env.options, env.kotlinVersion, env.codeGenerator, logger))
-        }
+    fun rulesOfLoggedTypeComeBeforeMaskOnGetter() {
         compileRules(
-            listOf(processor),
+            withJson,
             """
-            data class Info(@Mask val secret: String)
+            interface HasNumber {
+                @get:Mask(MaskingKeepLast::class)
+                val number: String
+            }
+            """.trimIndent(),
+            """
+            @Json
+            data class Payment(override val number: String) : HasNumber
+            """.trimIndent(),
+            """
+            @Json
+            data class Card(@get:Mask(MaskingKeepLast::class) val number: String)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(@Mask val number: String, val payment: Payment, val card: Card)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Refund(val payment: Payment, val card: Card)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "payment", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "card", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Refund", "payment", "number")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Refund", "card", "number")).isEqualTo(MaskingKeepLast::class.java)
+    }
+
+    @Test
+    fun rulesOfLoggedTypeComeBeforeJsonFieldWithoutValue() {
+        compileRules(
+            withJson,
+            """
+            @Json
+            @io.koraframework.common.annotation.NamingStrategy(io.koraframework.common.naming.SnakeCaseNameConverter::class)
+            data class Session(@Mask(MaskingKeepLast::class) @JsonField val userToken: String)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(@Mask val userToken: String, val session: Session)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "session", "userToken")).isEqualTo(MaskingFull::class.java)
+    }
+
+    @Test
+    fun convertedNameOfJsonFieldWithoutValueStaysMasked() {
+        compileRules(
+            rulesOnly,
+            """
+            data class Session(@Mask(MaskingKeepLast::class) val userToken: String)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            @io.koraframework.common.annotation.NamingStrategy(io.koraframework.common.naming.SnakeCaseNameConverter::class)
+            data class Order(@Mask @JsonField val userToken: String, val session: Session)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "userToken")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "session", "user_token")).isEqualTo(MaskingFull::class.java)
+    }
+
+    @Test
+    fun nameWithDotIsNotPath() {
+        compileRules(
+            withJson,
+            """
+            @Json
+            data class Card(val number: String)
+            """.trimIndent(),
+            """
+            @Json
+            @JsonDiscriminatorField("@type")
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            @Json
+            data class CardPayment(val card: Card) : Payment
+            """.trimIndent(),
+            """
+            @Json
+            data class TokenPayment(@Mask(MaskingKeepLast::class) @JsonField("card.number") val token: String) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(@Mask val number: String, val payment: Payment)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Refund(val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "payment", "card", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "payment", "card.number")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Refund", "payment", "card", "number")).isNull()
+    }
+
+    @Test
+    fun ruleByNameDoesNotWeakenRuleByPath() {
+        compileRules(
+            withJson,
+            """
+            @Json
+            data class Account(@Mask(MaskingKeepLast::class) val number: String, val parent: Account?)
+            """.trimIndent(),
+            """
+            @Json
+            @JsonDiscriminatorField("@type")
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            @Json
+            data class Card(@Mask val number: String) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val account: Account, val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "account", "number")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "account", "parent", "number")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "payment", "number")).isEqualTo(MaskingFull::class.java)
+    }
+
+    @Test
+    fun ruleForMapValuesDoesNotWeakenRuleForField() {
+        compileRules(
+            withJson,
+            """
+            @Json
+            data class Partial(@Mask(MaskingKeepLast::class) val number: String)
+            """.trimIndent(),
+            """
+            @Json
+            data class Complete(@Mask val number: String)
+            """.trimIndent(),
+            """
+            @Json
+            data class Main(val main: Complete)
+            """.trimIndent(),
+            """
+            @Json
+            @JsonDiscriminatorField("@type")
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            @Json
+            data class ManyCards(val data: Map<String, Partial>) : Payment
+            """.trimIndent(),
+            """
+            @Json
+            data class OneCard(val data: Main) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "payment", "data", "main", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "payment", "data", "other", "number")).isEqualTo(MaskingKeepLast::class.java)
+    }
+
+    @Test
+    fun sealedTypesInsideSealedTypesWithoutMask() {
+        val sources = ArrayList<String>()
+        for (type in 0 until 5) {
+            val next = if (type < 4) "Type${type + 1}" else "String"
+            sources += "@Json\nsealed interface Type$type"
+            for (i in 0 until 20) {
+                sources += "@Json\ndata class Type${type}Sub$i(val next: $next) : Type$type"
+            }
+        }
+        sources += "@Mask\n@Json\ndata class Order(val root: Type0)"
+        compileRules(rulesOnly, *sources.toTypedArray())
+
+        assertThat(strategy("Order", "root", "next", "next", "next", "next", "next")).isNull()
+    }
+
+    @Test
+    fun maskInTypeWithoutJson() {
+        compileRules(
+            rulesOnly,
+            """
+            data class Info(@Mask(MaskingKeepLast::class) val secret: String, val login: String)
             """.trimIndent(),
             """
             @Mask
@@ -298,8 +489,90 @@ class MaskingRulesTest : AbstractLogAspectTest() {
             """.trimIndent()
         )
 
-        assertThat(strategy("Order", "info", "secret")).isNull()
-        assertThat(warnings).singleElement().asString().startsWith("@Mask on fields of ${testPackage()}.Info is ignored")
+        assertThat(strategy("Order", "info", "secret")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "info", "login")).isNull()
+    }
+
+    @Test
+    fun fieldsThatAreNotWrittenAddNoRules() {
+        compileRules(
+            rulesOnly,
+            """
+            class Outer {
+                @Mask
+                fun compute(): String = ""
+
+                @Mask
+                @Json
+                data class Nested(@Mask val nested: String)
+            }
+            """.trimIndent(),
+            """
+            @Json
+            data class Node(@Mask @field:io.koraframework.json.common.annotation.JsonSkip val id: String, val next: Node?)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val id: String, val nested: String, val outer: Outer, val optional: java.util.Optional<Outer>, val node: Node)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "id")).isNull()
+        assertThat(strategy("Order", "nested")).isNull()
+    }
+
+    @Test
+    fun strategyThatGeneratedCodeCanNotUse() {
+        compileRules(
+            withJson,
+            """
+            @Json
+            @JsonDiscriminatorField("@type")
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            internal class Hidden : MaskingStrategy {
+                override fun mask(value: Any): String = "hidden"
+            }
+            """.trimIndent(),
+            """
+            @Json
+            data class Card(@Mask(Hidden::class) val number: String) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "payment", "number")).isEqualTo(MaskingFull::class.java)
+    }
+
+    @Test
+    fun strategyOfFieldComesBeforeStrategyOfItsType() {
+        compileRules(
+            withJson,
+            """
+            @Json
+            @JsonDiscriminatorField("@type")
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            @Mask(MaskingKeepLast::class)
+            @Json
+            data class Card(@Mask(MaskingFull::class) val number: String, @Mask val holder: String) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "payment", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "payment", "holder")).isEqualTo(MaskingKeepLast::class.java)
     }
 
     private fun compileRules(processors: List<SymbolProcessorProvider>, @Language("kotlin") vararg sources: String) {

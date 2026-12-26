@@ -2,6 +2,8 @@ package io.koraframework.logging.common.masking;
 
 import io.koraframework.common.annotation.Mapping;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -25,7 +27,7 @@ public class MaskingRules<T> extends MaskingPathRules implements Mapping.Mapping
     }
 
     private MaskingRules(Class<T> type, MaskingPathRules rules) {
-        super(rules.fields(), rules.paths());
+        super(rules.fields(), rules.paths(), rules.unmatched());
         this.type = type;
     }
 
@@ -46,14 +48,30 @@ public class MaskingRules<T> extends MaskingPathRules implements Mapping.Mapping
     public static final class Builder<T> extends MaskingPathRules.Builder<Builder<T>> {
 
         private final Class<T> type;
+        private final List<Rule> unmatched = new ArrayList<>();
 
         private Builder(Class<T> type) {
             this.type = type;
         }
 
+        /**
+         * Adds a masking rule for the values that no rule added with {@link #mask(String, MaskingStrategy)} matches.
+         * <p>
+         * Annotation processors generate it for {@code @Mask} fields behind sealed, recursive and generic types. When
+         * several of these rules match one value and their strategies differ, the value is masked completely.
+         *
+         * @param path     field names from the root, taken literally except for {@code *} that matches any one name. A
+         *                 single name matches at any depth
+         * @param strategy strategy used to replace matched values
+         */
+        public Builder<T> maskUnmatched(List<String> path, MaskingStrategy strategy) {
+            this.unmatched.add(new Rule(List.copyOf(path), strategy));
+            return this;
+        }
+
         @Override
         public MaskingRules<T> build() {
-            return new MaskingRules<>(this.type, new MaskingPathRules(this.fields, this.paths));
+            return new MaskingRules<>(this.type, new MaskingPathRules(this.fields, this.paths, this.unmatched));
         }
     }
 }
