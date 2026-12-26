@@ -3,6 +3,7 @@ package io.koraframework.kora.app.annotation.processor;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.kora.app.annotation.processor.component.*;
@@ -467,6 +468,9 @@ public class GraphBuilder {
                     .addStatement("return delegate")
                     .build())
                 .build());
+        if (DeprecationUtils.usesDeprecated(ctx.elements, typeElement)) {
+            type.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         for (var typeParameter : typeElement.getTypeParameters()) {
             type.addTypeVariable(TypeVariableName.get(typeParameter));
         }
