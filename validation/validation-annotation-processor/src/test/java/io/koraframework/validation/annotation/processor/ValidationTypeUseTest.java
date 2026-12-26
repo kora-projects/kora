@@ -2,6 +2,7 @@ package io.koraframework.validation.annotation.processor;
 
 import io.koraframework.aop.annotation.processor.AopAnnotationProcessor;
 import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
+import io.koraframework.validation.common.ValidationContext;
 import io.koraframework.validation.common.Validator;
 import io.koraframework.validation.common.Violation;
 import io.koraframework.validation.common.ViolationException;
@@ -59,6 +60,8 @@ public class ValidationTypeUseTest extends AbstractValidationAnnotationProcessor
                 .containsExactly("items.key.name");
             assertThat(paths(validator.validate(newObject("TestRecord", List.of(), Map.of(), Map.of("key", List.of(validItem, invalidItem))))))
                 .containsExactly("nested.key.[1].name");
+            assertThat(paths(validator.validate(newObject("TestRecord", List.of(), Map.of(" ", invalidItem), Map.of()), ValidationContext.failFast())))
+                .containsExactly("items. ");
         }
     }
 

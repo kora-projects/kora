@@ -4,6 +4,7 @@ import io.koraframework.aop.symbol.processor.AopSymbolProcessorProvider
 import io.koraframework.kora.app.ksp.KoraAppProcessorProvider
 import io.koraframework.ksp.common.AbstractSymbolProcessorTest
 import io.koraframework.ksp.common.GraphUtil.toGraph
+import io.koraframework.validation.common.ValidationContext
 import io.koraframework.validation.common.Validator
 import io.koraframework.validation.common.Violation
 import io.koraframework.validation.common.ViolationException
@@ -71,6 +72,8 @@ class ValidationTypeUseTest : AbstractSymbolProcessorTest() {
                 .containsExactly("items.key.name")
             assertThat(paths(validator.validate(new("TestRecord", listOf<String>(), mapOf<String, Any>(), mapOf("key" to listOf(validItem, invalidItem))))))
                 .containsExactly("nested.key.[1].name")
+            assertThat(paths(validator.validate(new("TestRecord", listOf<String>(), mapOf(" " to invalidItem), mapOf<String, Any>()), ValidationContext.failFast())))
+                .containsExactly("items. ")
         }
     }
 

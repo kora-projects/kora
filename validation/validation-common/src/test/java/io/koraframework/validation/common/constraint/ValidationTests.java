@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import io.koraframework.validation.common.ValidationContext;
 import io.koraframework.validation.common.Validator;
 import io.koraframework.validation.common.annotation.Range;
 
@@ -156,5 +157,26 @@ class ValidationTests extends Assertions implements ValidatorModule {
     void digitsFailureForNegativeBoundary() {
         assertThrows(IllegalArgumentException.class, () -> new DigitsValidator<>(-1, 1));
         assertThrows(IllegalArgumentException.class, () -> new DigitsValidator<>(1, -1));
+    }
+
+    @Test
+    void iterableFailFastStopsOnFirstInvalidElement() {
+        var validator = ContainerValidators.iterable(new NotBlankStringValidator<String>());
+
+        assertEquals(List.of(".[1]"), paths(validator, List.of("a", "", " "), ValidationContext.failFast()));
+        assertEquals(List.of(".[1]", ".[2]"), paths(validator, List.of("a", "", " "), ValidationContext.full()));
+    }
+
+    @Test
+    void mapFailFastStopsOnInvalidKeyBeforeItsValue() {
+        var validator = ContainerValidators.map(new NotBlankStringValidator<String>(), new NotEmptyStringValidator<String>());
+
+        assertEquals(List.of(" "), paths(validator, Map.of(" ", ""), ValidationContext.failFast()));
+        assertEquals(List.of("key"), paths(validator, Map.of("key", ""), ValidationContext.failFast()));
+        assertEquals(List.of(" ", " "), paths(validator, Map.of(" ", ""), ValidationContext.full()));
+    }
+
+    private static <T> List<String> paths(Validator<T> validator, T value, ValidationContext context) {
+        return validator.validate(value, context).stream().map(v -> v.path().full()).toList();
     }
 }
