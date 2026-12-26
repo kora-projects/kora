@@ -3,7 +3,6 @@ package io.koraframework.logging.logback.json.writer;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import io.koraframework.logging.common.arg.StructuredArgument;
 import io.koraframework.logging.common.arg.StructuredArgumentWriter;
-import io.koraframework.logging.logback.json.JsonFieldConstants;
 import org.slf4j.event.KeyValuePair;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonGenerator;

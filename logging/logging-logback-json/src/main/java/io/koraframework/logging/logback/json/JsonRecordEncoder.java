@@ -8,6 +8,7 @@ import io.koraframework.logging.logback.json.writer.DefaultLoggingEventJsonWrite
 import io.koraframework.logging.logback.json.writer.DefaultMdcJsonWriterLogging;
 import io.koraframework.logging.logback.json.writer.DefaultStructuredJsonWriterLogging;
 import io.koraframework.logging.logback.json.writer.DefaultTraceJsonWriterLogging;
+import io.koraframework.logging.logback.json.writer.JsonFieldConstants;
 import io.koraframework.logging.logback.json.writer.LoggingEventJsonWriter;
 import tools.jackson.core.JsonEncoding;
 import tools.jackson.core.ObjectWriteContext;
