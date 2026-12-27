@@ -366,7 +366,11 @@ public class GraphBuilder {
         }
         for (var deferred : this.deferredDependencies) {
             var resolved = Objects.requireNonNull(resolvedComponents.getByDeclarationIndex(deferred.declarationIdx()));
-            deferred.dependencies().set(deferred.position(), GraphResolutionHelper.toDependency(ctx, resolved, deferred.claim()));
+            var dependency = GraphResolutionHelper.toDependency(ctx, resolved, deferred.claim());
+            if (dependency instanceof ComponentDependency.ValueOfDependency valueOf) {
+                dependency = new ComponentDependency.ValueOfDependency(valueOf.claim(), valueOf.delegate(), true);
+            }
+            deferred.dependencies().set(deferred.position(), dependency);
         }
         for (var component : resolvedComponents.components()) {
             for (var dependency : component.dependencies()) {

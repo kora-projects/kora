@@ -339,6 +339,10 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
 
                     ${if (root == "A") "@Root" else ""}
                     fun a(b: ValueOf<B>): A = A(b)
+                    @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition::class)
+                    fun matches(): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition()
+
+                    @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition::class)
                     ${if (root == "B") "@Root" else ""}
                     fun b(a: A): B = B(a)
                 }
@@ -442,7 +446,7 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    fun testWideAllCompilesInLinearTime() {
+    fun testWideAllCompilesAndResolvesAllCandidates() {
         val sb = StringBuilder("@KoraApp\ninterface ExampleApplication {\n")
         for (i in 0 until 150) {
             sb.append("    fun c").append(i).append("(): Int = ").append(i).append("\n")

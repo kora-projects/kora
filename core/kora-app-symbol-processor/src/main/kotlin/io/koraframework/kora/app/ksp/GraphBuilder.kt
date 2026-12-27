@@ -40,13 +40,13 @@ class GraphBuilder {
     val resolvedComponents: ResolvedComponents
     val stack: Deque<ResolutionFrame>
     val conditionByTag: MutableMap<ClassName, ResolvedComponent>
-    val deferredDependencies: MutableList<DeferredDependency>
+    private val deferredDependencies: MutableList<DeferredDependency>
 
     /**
      * ValueOf/PromiseOf dependency that breaks a cycle: it points to a component that is resolved later,
      * so it is put into the resolved dependency list once the whole graph is resolved
      */
-    data class DeferredDependency(val dependencies: MutableList<ComponentDependency>, val position: Int, val claim: DependencyClaim, val declarationIdx: Int)
+    private data class DeferredDependency(val dependencies: MutableList<ComponentDependency>, val position: Int, val claim: DependencyClaim, val declarationIdx: Int)
 
     constructor(from: GraphBuilder) {
         this.ctx = from.ctx
@@ -347,7 +347,11 @@ class GraphBuilder {
         }
         for (deferred in deferredDependencies) {
             val resolved = resolvedComponents.getByDeclarationIndex(deferred.declarationIdx)!!
-            deferred.dependencies[deferred.position] = GraphResolutionHelper.toDependency(ctx, resolved, deferred.claim)
+            val dependency = GraphResolutionHelper.toDependency(ctx, resolved, deferred.claim)
+            deferred.dependencies[deferred.position] = if (dependency is ComponentDependency.ValueOfDependency)
+                dependency.copy(breaksCycle = true)
+            else
+                dependency
         }
         for (component in resolvedComponents.components()) {
             for (dependency in component.dependencies) {

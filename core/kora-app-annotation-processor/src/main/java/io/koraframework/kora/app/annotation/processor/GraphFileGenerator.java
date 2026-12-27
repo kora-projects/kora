@@ -300,7 +300,7 @@ public class GraphFileGenerator {
                             result.add(targetDependency.component());
                         case ComponentDependency.TargetDependency _ -> {}
                         // a ValueOf that breaks a dependency cycle points to a component created later, it is not needed to create this one
-                        case ComponentDependency.ValueOfDependency valueOfDependency when valueOfDependency.component().index() > component.index() -> {}
+                        case ComponentDependency.ValueOfDependency valueOfDependency when valueOfDependency.breaksCycle() -> {}
                         case ComponentDependency.ValueOfDependency valueOfDependency -> result.add(valueOfDependency.component());
                         case ComponentDependency.WrappedTargetDependency wrappedTargetDependency -> result.add(wrappedTargetDependency.component());
                     }

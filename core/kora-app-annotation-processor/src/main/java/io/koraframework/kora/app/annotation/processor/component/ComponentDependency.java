@@ -55,9 +55,9 @@ public sealed interface ComponentDependency {
                 default -> throw new IllegalStateException("Kora internal error: unsupported target dependency claim type for code generation: " + claim);
             };
             case TypeOfDependency(var claim) -> TypeOfDependency.buildTypeRef(ctx.types, claim.type());
-            case ValueOfDependency(var claim, var delegate) when delegate instanceof WrappedTargetDependency ->
+            case ValueOfDependency(var claim, var delegate, _) when delegate instanceof WrappedTargetDependency ->
                 nullIfConditionFailed(claim, delegate.component(), graphTypeName, CodeBlock.of("g.valueOf($T.$N.$N).map($T::value)", graphTypeName, delegate.component().holderName(), delegate.component().fieldName(), CommonClassNames.wrapped));
-            case ValueOfDependency(var claim, var delegate) ->
+            case ValueOfDependency(var claim, var delegate, _) ->
                 nullIfConditionFailed(claim, delegate.component(), graphTypeName, CodeBlock.of("g.valueOf($T.$N.$N)", graphTypeName, delegate.component().holderName(), delegate.component().fieldName()));
             case WrappedTargetDependency(var _, var component) -> CodeBlock.of("g.get($T.$N.$N).value()", graphTypeName, component.holderName(), component.fieldName());
             case OneOfDependency oneOfDependency -> {
@@ -152,7 +152,11 @@ public sealed interface ComponentDependency {
     record NullDependency(DependencyClaim claim) implements ComponentDependency {
     }
 
-    record ValueOfDependency(DependencyClaim claim, SingleDependency delegate) implements SingleDependency {
+    record ValueOfDependency(DependencyClaim claim, SingleDependency delegate, boolean breaksCycle) implements SingleDependency {
+        public ValueOfDependency(DependencyClaim claim, SingleDependency delegate) {
+            this(claim, delegate, false);
+        }
+
         @Override
         public ResolvedComponent component() {
             return delegate.component();

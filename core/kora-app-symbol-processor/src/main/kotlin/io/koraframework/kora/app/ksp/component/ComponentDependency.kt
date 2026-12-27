@@ -151,7 +151,11 @@ sealed interface ComponentDependency {
     }
 
 
-    data class ValueOfDependency(override val claim: DependencyClaim, val delegate: SingleDependency) : SingleDependency {
+    data class ValueOfDependency(
+        override val claim: DependencyClaim,
+        val delegate: SingleDependency,
+        val breaksCycle: Boolean = false
+    ) : SingleDependency {
         override val component: ResolvedComponent
             get() = delegate.component!!
     }

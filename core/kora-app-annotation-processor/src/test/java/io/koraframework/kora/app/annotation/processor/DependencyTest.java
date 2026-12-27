@@ -414,6 +414,12 @@ public class DependencyTest extends AbstractKoraAppTest {
 
                     @Root
                     default A a(ValueOf<B> b) { return new A(b); }
+                    @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition.class)
+                    default GraphCondition matches() {
+                        return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition();
+                    }
+
+                    @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition.class)
                     @Root
                     default B b(A a) { return new B(a); }
                 }
@@ -508,7 +514,7 @@ public class DependencyTest extends AbstractKoraAppTest {
     }
 
     @Test
-    public void testWideAllCompilesInLinearTime() {
+    public void testWideAllCompilesAndResolvesAllCandidates() {
         var sb = new StringBuilder("@KoraApp\npublic interface ExampleApplication {\n");
         for (int i = 0; i < 150; i++) {
             sb.append("    default Integer c").append(i).append("() { return ").append(i).append("; }\n");
