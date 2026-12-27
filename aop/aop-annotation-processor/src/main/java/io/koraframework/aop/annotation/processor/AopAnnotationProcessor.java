@@ -13,9 +13,9 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.DeclaredType;
 import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.util.*;
@@ -26,9 +26,7 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
     private List<KoraAspect> aspects;
     private Set<ClassName> annotations;
     private AopProcessor aopProcessor;
-    // abstract classes with aspects: fine only if a Kora generator subclasses them (e.g. abstract @Repository -> $X_Impl keeps the aspects)
-    private final Map<ClassName, TypeElement> abstractClassesWithAspects = new HashMap<>();
-    private final Set<ClassName> generatedSubclassParents = new HashSet<>();
+    private final Map<Element, TypeElement> pendingAbstractAspects = new LinkedHashMap<>();
 
     public AopAnnotationProcessor() {
     }
@@ -85,25 +83,15 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
             } else if (typeElement.isLeft() && typeElement.left() != null) {
                 var te = typeElement.left();
                 if (te.getModifiers().contains(Modifier.ABSTRACT)) {
-                    this.abstractClassesWithAspects.put(ClassName.get(te), te);
+                    this.pendingAbstractAspects.put(element, te);
                 } else {
                     classesToProcess.put(ClassName.get(te), te);
                 }
             }
         }
-        for (var te : classesToProcess.values()) {
-            if (AnnotationUtils.isAnnotationPresent(te, CommonClassNames.koraGenerated)) {
-                for (var superType = te.getSuperclass(); superType instanceof DeclaredType dt; superType = ((TypeElement) dt.asElement()).getSuperclass()) {
-                    this.generatedSubclassParents.add(ClassName.get((TypeElement) dt.asElement()));
-                }
-            }
-        }
         if (roundEnv.processingOver() && !roundEnv.errorRaised()) {
-            for (var abstractClass : this.abstractClassesWithAspects.entrySet()) {
-                if (!this.generatedSubclassParents.contains(abstractClass.getKey())) {
-                    this.messager.printMessage(Diagnostic.Kind.ERROR, abstractClassError(abstractClass.getValue()), abstractClass.getValue());
-                }
-            }
+            this.pendingAbstractAspects.forEach((element, owner) ->
+                this.messager.printMessage(Diagnostic.Kind.ERROR, abstractClassError(owner), element));
         }
 
         if (!classesToProcess.isEmpty()) {
@@ -125,6 +113,10 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
             var javaFile = JavaFile.builder(packageElement.getQualifiedName().toString(), typeSpec.toBuilder().addOriginatingElement(te).build()).build();
             try {
                 javaFile.writeTo(this.processingEnv.getFiler());
+                if (AnnotationUtils.isAnnotationPresent(te, CommonClassNames.koraGenerated)) {
+                    this.pendingAbstractAspects.entrySet().removeIf(entry ->
+                        this.hasPropagatedAspects(entry.getKey(), entry.getValue(), te));
+                }
             } catch (IOException e) {
                 throw new IllegalStateException("""
                     Kora internal error: failed to write generated AOP proxy '%s' for '%s'.
@@ -133,6 +125,35 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
                     """.formatted(typeSpec.name(), te.getQualifiedName()).trim(), e);
             }
         }
+    }
+
+    private boolean hasPropagatedAspects(Element source, TypeElement owner, TypeElement generated) {
+        if (!this.types.isSubtype(this.types.erasure(generated.asType()), this.types.erasure(owner.asType()))) {
+            return false;
+        }
+        if (source.equals(owner)) {
+            return this.hasSameAspectAnnotations(source, generated);
+        }
+        var sourceMethod = source instanceof ExecutableElement method
+            ? method
+            : (ExecutableElement) source.getEnclosingElement();
+        for (var member : generated.getEnclosedElements()) {
+            if (member instanceof ExecutableElement method && this.elements.overrides(method, sourceMethod, generated)) {
+                if (source.equals(sourceMethod)) {
+                    return this.hasSameAspectAnnotations(source, method);
+                }
+                var parameterIndex = sourceMethod.getParameters().indexOf(source);
+                return this.hasSameAspectAnnotations(source, method.getParameters().get(parameterIndex));
+            }
+        }
+        return false;
+    }
+
+    private boolean hasSameAspectAnnotations(Element source, Element target) {
+        return source.getAnnotationMirrors().stream()
+            .map(annotation -> ClassName.get((TypeElement) annotation.getAnnotationType().asElement()))
+            .filter(this.annotations::contains)
+            .allMatch(annotation -> AnnotationUtils.isAnnotationPresent(target, annotation));
     }
 
     @Nullable
