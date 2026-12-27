@@ -159,10 +159,29 @@ class ConfigWatcherRefreshTest {
             }
             return new Service(value);
         });
-        draw.addNode(ConfigWatcher.class, null, null, List.of(originNode), List.of(), List.of(),
-            g -> new ConfigWatcher(g, originNode, g.getOneValueOf(NodeWithMapper.node(originNode)), CHECK_TIME));
+        var watcherThread = new AtomicReference<Thread>();
+        var watcherStarted = new CountDownLatch(1);
+        draw.addNode(ConfigWatcher.class, null, null, List.of(originNode), List.of(), List.of(), g -> {
+            var origin = g.getOneValueOf(NodeWithMapper.node(originNode));
+            return new ConfigWatcher(g, originNode, () -> {
+                watcherThread.set(Thread.currentThread());
+                watcherStarted.countDown();
+                return origin.get();
+            }, CHECK_TIME);
+        });
         this.graph = draw.init();
         this.config = this.graph.valueOf(configNode);
+
+        assertThat(watcherStarted.await(10, TimeUnit.SECONDS)).isTrue();
+        // The watcher sleeps between polls only after taking its initial file snapshot.
+        var watcher = watcherThread.get();
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (watcher.isAlive() && watcher.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+        }
+        assertThat(watcher.isAlive() && System.nanoTime() < deadline)
+            .as("watcher reached its polling sleep after taking the initial snapshot")
+            .isTrue();
 
         change(main, "value=broken");
         assertThat(brokenFactoryCalled.await(10, TimeUnit.SECONDS)).isTrue();
