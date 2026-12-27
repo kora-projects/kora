@@ -764,7 +764,7 @@ class ModuleTest : AbstractKoraAppProcessorTest() {
                 fun inner(): InnerModule = InnerModule("inner")
                 fun value(): String = "value"
                 @Root
-                fun root(cls: TestClass, value: String): Any = cls
+                fun root(cls: TestClass, value: String): StringBuilder = StringBuilder(cls.value).append(value)
             }
             """.trimIndent(),
             """
@@ -778,6 +778,8 @@ class ModuleTest : AbstractKoraAppProcessorTest() {
         )
         // 4 nodes: root, TestClass, InnerModule, String; no copy()/component1() factories
         assertThat(draw.nodes).hasSize(4)
-        draw.init()
+        val graph = draw.init()
+        val root = draw.nodes.single { it.type() == StringBuilder::class.java }
+        assertThat(graph.get(root).toString()).isEqualTo("innervalue")
     }
 }

@@ -165,8 +165,12 @@ class KoraAppProcessor(
                 && name != "equals"
                 && name != "hashCode"
                 && name != "toString"
-                && it.origin != Origin.SYNTHETIC // data class copy() and componentN()
                 && it.returnType != null && !it.returnType!!.isVoid() // todo find out a better way to filter object methods
+        }
+        fun factoryModuleMethods(module: KSClassDeclaration): Sequence<KSFunctionDeclaration> {
+            val isDataClass = Modifier.DATA in module.modifiers
+            return module.getAllFunctions().filter(filterObjectMethods)
+                .filterNot { isDataClass && it.origin == Origin.SYNTHETIC && it.parentDeclaration == module }
         }
         val mixedInComponents = declaration.getAllFunctions()
             .filter(filterObjectMethods)
@@ -218,8 +222,7 @@ class KoraAppProcessor(
                     }
                     val methodTag = TagUtils.parseTagValue(func)
                     val methodModule = ModuleDeclaration.FactoryModule(returnTypeDecl, methodTag)
-                    returnTypeDecl.getAllFunctions()
-                        .filter(filterObjectMethods)
+                    factoryModuleMethods(returnTypeDecl)
                         .forEach { innerFunc -> factoryModuleComponents.add(ComponentDeclaration.fromModule(ctx, methodModule, innerFunc)) }
                 }
             }
@@ -244,8 +247,7 @@ class KoraAppProcessor(
                 val returnTypeDecl = func.returnType?.resolve()?.expandAlias(ctx.resolver)?.declaration as? KSClassDeclaration ?: continue
                 val methodTag = TagUtils.parseTagValue(func)
                 val methodModule = ModuleDeclaration.FactoryModule(returnTypeDecl, methodTag)
-                returnTypeDecl.getAllFunctions()
-                    .filter(filterObjectMethods)
+                factoryModuleMethods(returnTypeDecl)
                     .forEach { innerFunc -> allComponents.add(ComponentDeclaration.fromModule(ctx, methodModule, innerFunc)) }
             }
         }
