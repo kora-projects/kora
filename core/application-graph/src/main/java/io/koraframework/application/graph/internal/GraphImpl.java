@@ -26,6 +26,7 @@ public final class GraphImpl implements InitializedGraph {
 
     private volatile AtomicReferenceArray<@Nullable Object> objects;
     private final ReentrantLock initLock = new ReentrantLock();
+    private volatile boolean released = false;
 
     public GraphImpl(ApplicationGraphDraw draw) {
         this.draw = draw;
@@ -112,10 +113,13 @@ public final class GraphImpl implements InitializedGraph {
         var root = new BitSet(this.objects.length());
         root.set(fromNode.index);
         this.initLock.lock();
-
-        logger.debug("Dependency container refreshing from node {} of class {}...", fromNode.index, this.objects.get(fromNode.index).getClass());
-        final long started = logger.isDebugEnabled() ? started() : 0;
         try {
+            if (this.released) {
+                throw new IllegalStateException("Application graph is released and can't be refreshed");
+            }
+
+            logger.debug("Dependency container refreshing from node {} of class {}...", fromNode.index, this.objects.get(fromNode.index).getClass());
+            final long started = logger.isDebugEnabled() ? started() : 0;
             this.initializeSubgraph(fromNode.index);
             if (logger.isDebugEnabled()) {
                 logger.debug("Dependency container refreshed in {}", tookForLogging(started));
@@ -134,9 +138,13 @@ public final class GraphImpl implements InitializedGraph {
         root.set(0, this.objects.length());
         this.initLock.lock();
 
-        logger.debug("Dependency container initializing...");
-        final long started = started();
         try {
+            if (this.released) {
+                throw new IllegalStateException("Application graph is released and can't be initialized");
+            }
+
+            logger.debug("Dependency container initializing...");
+            final long started = started();
             this.initializeSubgraph(0);
             logger.debug("Dependency container initialized in {}", tookForLogging(started));
         } catch (Exception e) {
@@ -152,6 +160,7 @@ public final class GraphImpl implements InitializedGraph {
         var root = new BitSet(this.objects.length());
         root.set(0, this.objects.length());
         this.initLock.lock();
+        this.released = true;
         logger.debug("Dependency container releasing...");
         final long started = started();
         try {
@@ -650,18 +659,29 @@ public final class GraphImpl implements InitializedGraph {
                 });
             }
             var errors = new ArrayList<Throwable>();
+            var interrupted = false;
             for (var i = startFrom; i < TmpGraph.this.inits.length(); i++) {
                 var init = TmpGraph.this.inits.get(i);
                 try {
-                    init.get();
-                } catch (InterruptedException e) {
-                    throw new IllegalStateException("Graph initialization thread was interrupted", e);
+                    // node threads are already running: wait for them even when interrupted, so the caller can release what they created
+                    while (true) {
+                        try {
+                            init.get();
+                            break;
+                        } catch (InterruptedException e) {
+                            interrupted = true;
+                        }
+                    }
                 } catch (ExecutionException e) {
                     if (e.getCause() instanceof DependencyInitializationFailedException || e.getCause().getCause() instanceof DependencyInitializationFailedException) {
                         continue;
                     }
                     errors.add(Objects.requireNonNull(e.getCause()));
                 }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+                errors.add(new IllegalStateException("Graph initialization thread was interrupted"));
             }
             return errors;
         }

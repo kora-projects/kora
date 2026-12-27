@@ -16,10 +16,16 @@ import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -202,6 +208,137 @@ class GraphTest {
         graph.factory5().lastCreated().verifyInitialized();
         graph.factory2().lastCreated().verifyInitialized();
         graph.factory2().lastCreated().verifyReleased();
+    }
+
+    @Test
+    void refreshAfterReleaseCreatesNothing() throws Exception {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var created = new AtomicInteger();
+        var root = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> created.incrementAndGet());
+        var graph = draw.init();
+        graph.release();
+
+        assertThatThrownBy(() -> graph.refresh(root)).isInstanceOf(IllegalStateException.class);
+        assertThat(created).hasValue(1);
+    }
+
+    @Test
+    void refreshWaitingForReleaseCreatesNothing() throws Exception {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var created = new AtomicInteger();
+        var releaseStarted = new CountDownLatch(1);
+        var finishRelease = new CountDownLatch(1);
+        var root = draw.addNode(Lifecycle.class, null, null, List.of(), List.of(), List.of(), _ -> {
+            created.incrementAndGet();
+            return new Lifecycle() {
+                @Override
+                public void init() {}
+
+                @Override
+                public void release() throws InterruptedException {
+                    releaseStarted.countDown();
+                    finishRelease.await();
+                }
+            };
+        });
+        var graph = draw.init();
+        var release = new FutureTask<Void>(() -> {
+            graph.release();
+            return null;
+        });
+        Thread.startVirtualThread(release);
+
+        var refresh = new FutureTask<Void>(() -> {
+            graph.refresh(root);
+            return null;
+        });
+        try {
+            assertThat(releaseStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            var refreshThread = Thread.startVirtualThread(refresh);
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (refreshThread.isAlive() && refreshThread.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+            assertThat(refreshThread.getState()).isEqualTo(Thread.State.WAITING);
+        } finally {
+            finishRelease.countDown();
+        }
+
+        release.get(10, TimeUnit.SECONDS);
+        assertThatThrownBy(() -> refresh.get(10, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasCauseInstanceOf(IllegalStateException.class);
+        assertThat(created).hasValue(1);
+    }
+
+    @Test
+    void initAfterReleaseCreatesNothing() throws Exception {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var created = new AtomicInteger();
+        draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> created.incrementAndGet());
+        var graph = draw.init();
+        graph.release();
+
+        assertThatThrownBy(graph::init).isInstanceOf(IllegalStateException.class);
+        assertThat(created).hasValue(1);
+    }
+
+    @Test
+    void interruptedRefreshReleasesObjectsItCreated() throws Exception {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var live = new AtomicInteger();
+        var block = new AtomicBoolean();
+        var initStarted = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var counter = new AtomicInteger();
+        var root = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> counter.incrementAndGet());
+        draw.addNode(Lifecycle.class, null, null, List.of(root), List.of(root), List.of(), _ -> new Lifecycle() {
+            @Override
+            public void init() throws Exception {
+                if (block.get()) {
+                    initStarted.countDown();
+                    proceed.await();
+                }
+                live.incrementAndGet();
+            }
+
+            @Override
+            public void release() {
+                live.decrementAndGet();
+            }
+        });
+        var graph = draw.init();
+        block.set(true);
+
+        var error = new AtomicReference<Throwable>();
+        var interruptRestored = new AtomicBoolean();
+        var refresh = Thread.ofVirtual().start(() -> {
+            try {
+                graph.refresh(root);
+            } catch (Throwable e) {
+                error.set(e);
+                interruptRestored.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        try {
+            assertThat(initStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            refresh.interrupt();
+            // Keep the node blocked until the refresh thread has consumed the interrupt.
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (refresh.isAlive() && refresh.isInterrupted() && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+            assertThat(refresh.isInterrupted()).isFalse();
+        } finally {
+            proceed.countDown();
+        }
+        assertThat(refresh.join(Duration.ofSeconds(10))).isTrue();
+
+        assertThat(error.get()).isInstanceOf(IllegalStateException.class);
+        assertThat(interruptRestored).isTrue();
+        assertThat(live).as("objects alive: the old one only").hasValue(1);
+        graph.release();
+        assertThat(live).hasValue(0);
     }
 
     @Test

@@ -22,6 +22,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -115,6 +117,103 @@ class ConfigWatcherRefreshTest {
         assertLoadsStayAt(settled);
     }
 
+    @Test
+    void fileReplacedWithOlderModificationTimeIsReloaded() throws Exception {
+        var main = write("main.properties", "value=1");
+        init(() -> new FileConfigOrigin(main));
+
+        // e.g. a backup restored with `mv` or `cp -p`: the content changes, the modification time goes back
+        var restored = write("restored.properties", "value=2");
+        Files.setLastModifiedTime(restored, FileTime.from(Files.getLastModifiedTime(main).toInstant().minusSeconds(60)));
+        Files.move(restored, main, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        awaitValue("2");
+    }
+
+    @Test
+    void replacementWithIdenticalContentDoesNotRefresh() throws Exception {
+        var main = write("main.properties", "value=1");
+        init(() -> new FileConfigOrigin(main));
+
+        change(main, "value=1");
+        assertLoadsStayAt(1);
+
+        change(main, "value=2");
+        awaitValue("2");
+        assertLoadsStayAt(2);
+    }
+
+    @Test
+    void watcherSurvivesErrorDuringRefresh() throws Exception {
+        record Service(String value) {}
+        var main = write("main.properties", "value=1");
+        var draw = new ApplicationGraphDraw(ConfigWatcherRefreshTest.class);
+        var originNode = draw.addNode(ConfigOrigin.class, null, null, List.of(), List.of(), List.of(), _ -> new FileConfigOrigin(main));
+        var configNode = draw.addNode(Config.class, null, null, List.of(originNode), List.of(originNode), List.of(), g -> load(g.get(originNode)));
+        var brokenFactoryCalled = new CountDownLatch(1);
+        var serviceNode = draw.addNode(Service.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
+            var value = g.get(configNode).get("value").asString();
+            if (value.equals("broken")) {
+                // e.g. a component the new config switches on misses an optional dependency
+                brokenFactoryCalled.countDown();
+                throw new NoClassDefFoundError("com/example/OptionalDependency");
+            }
+            return new Service(value);
+        });
+        var watcherThread = new AtomicReference<Thread>();
+        var watcherStarted = new CountDownLatch(1);
+        draw.addNode(ConfigWatcher.class, null, null, List.of(originNode), List.of(), List.of(), g -> {
+            var origin = g.getOneValueOf(NodeWithMapper.node(originNode));
+            return new ConfigWatcher(g, originNode, () -> {
+                watcherThread.set(Thread.currentThread());
+                watcherStarted.countDown();
+                return origin.get();
+            }, CHECK_TIME);
+        });
+        this.graph = draw.init();
+        this.config = this.graph.valueOf(configNode);
+
+        assertThat(watcherStarted.await(10, TimeUnit.SECONDS)).isTrue();
+        // The watcher sleeps between polls only after taking its initial file snapshot.
+        var watcher = watcherThread.get();
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (watcher.isAlive() && watcher.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+        }
+        assertThat(watcher.isAlive() && System.nanoTime() < deadline)
+            .as("watcher reached its polling sleep after taking the initial snapshot")
+            .isTrue();
+
+        change(main, "value=broken");
+        assertThat(brokenFactoryCalled.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(this.graph.get(serviceNode).value()).isEqualTo("1");
+
+        change(main, "value=2");
+        awaitValue("2");
+        assertThat(this.graph.get(serviceNode).value()).isEqualTo("2");
+    }
+
+    @Test
+    void retriesChangedOriginsAfterFailedRefresh() throws Exception {
+        var main = write("main.properties", "value=1");
+        var included = write("included.properties", "other=1");
+        var attempts = new AtomicInteger();
+        init(() -> {
+            return switch (attempts.incrementAndGet()) {
+                case 1 -> new FileConfigOrigin(main);
+                case 3 -> throw new NoClassDefFoundError("com/example/OptionalDependency");
+                default -> new ContainerConfigOrigin(List.of(new FileConfigOrigin(main), new FileConfigOrigin(included)));
+            };
+        });
+
+        change(main, "value=2");
+        awaitValue("2");
+        var deadline = Instant.now().plusSeconds(10);
+        while (attempts.get() < 4 && Instant.now().isBefore(deadline)) {
+            Thread.sleep(10);
+        }
+        assertThat(attempts.get()).isGreaterThanOrEqualTo(4);
+    }
+
     private void init(Supplier<ConfigOrigin> originFactory) throws InterruptedException {
         var draw = new ApplicationGraphDraw(ConfigWatcherRefreshTest.class);
         var originNode = draw.addNode(ConfigOrigin.class, null, null, List.of(), List.of(), List.of(), _ -> originFactory.get());
@@ -143,8 +242,12 @@ class ConfigWatcherRefreshTest {
      */
     private static void change(Path file, String content) throws IOException {
         var lastModified = Files.getLastModifiedTime(file).toInstant();
+        replace(file, content, FileTime.from(lastModified.plusSeconds(10)));
+    }
+
+    private static void replace(Path file, String content, FileTime time) throws IOException {
         var next = Files.writeString(file.resolveSibling(file.getFileName() + ".next"), content);
-        Files.setLastModifiedTime(next, FileTime.from(lastModified.plusSeconds(10)));
+        Files.setLastModifiedTime(next, time);
         Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
