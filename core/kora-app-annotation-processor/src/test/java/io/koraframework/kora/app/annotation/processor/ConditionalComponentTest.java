@@ -422,12 +422,16 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
     }
 
     @Test
-    public void testNullableAndOptionalValueOfAndPromiseOfConditionalComponentWithFailedCondition() throws Exception {
+    public void testNullableAndOptionalValueOfAndPromiseOfConditionalComponentAcrossRefresh() throws Exception {
         var draw = compile("""
             @KoraApp
             public interface ExampleApplication {
+                java.util.concurrent.atomic.AtomicInteger CONDITION_CALLS = new java.util.concurrent.atomic.AtomicInteger();
+
                 @Tag(%s.class)
-                default GraphCondition failed() { return new %s(); }
+                default GraphCondition failed() {
+                    return CONDITION_CALLS.getAndIncrement() %% 2 == 0 ? new %s() : new %s();
+                }
 
                 final class X {}
 
@@ -439,9 +443,14 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                     return ov.isPresent() + "," + op.isPresent() + "," + (nv != null) + "," + (np != null);
                 }
             }
-            """.formatted(FAILED, FAILED, FAILED));
+            """.formatted(FAILED, FAILED, MatchesCondition.class.getCanonicalName(), FAILED));
         var graph = draw.init();
         var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().get();
+        var conditionNode = draw.getNodes().stream().filter(n -> n.type().equals(GraphCondition.class)).findFirst().orElseThrow();
+        Assertions.assertThat(graph.get(rootNode)).isEqualTo("false,false,false,false");
+        graph.refresh(conditionNode);
+        Assertions.assertThat(graph.get(rootNode)).isEqualTo("true,true,true,true");
+        graph.refresh(conditionNode);
         Assertions.assertThat(graph.get(rootNode)).isEqualTo("false,false,false,false");
     }
 }

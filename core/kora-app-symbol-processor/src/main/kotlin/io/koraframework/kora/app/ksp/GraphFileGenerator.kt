@@ -355,7 +355,17 @@ class GraphFileGenerator(
                     when (dependency) {
                         is ComponentDependency.TargetDependency -> result.add(dependency.component)
                         is ComponentDependency.WrappedTargetDependency -> result.add(dependency.component)
-                        is ComponentDependency.PromiseOfDependency, is ComponentDependency.ValueOfDependency -> {}
+                        is ComponentDependency.PromiseOfDependency, is ComponentDependency.ValueOfDependency -> {
+                            if (dependency.claim.claimType == DependencyClaim.DependencyClaimType.NULLABLE_VALUE_OF ||
+                                dependency.claim.claimType == DependencyClaim.DependencyClaimType.NULLABLE_PROMISE_OF
+                            ) {
+                                val target = requireNotNull(dependency.component)
+                                target.declaration.condition?.let { result.add(this.conditions.getValue(it)) }
+                                for (tag in target.getParentConditions()) {
+                                    result.add(this.conditions.getValue(tag))
+                                }
+                            }
+                        }
                     }
                 }
 

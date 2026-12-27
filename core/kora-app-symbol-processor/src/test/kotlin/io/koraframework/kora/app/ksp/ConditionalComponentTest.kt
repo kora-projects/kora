@@ -409,13 +409,20 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    fun testNullableAndOptionalValueOfAndPromiseOfConditionalComponentWithFailedCondition() {
+    fun testNullableAndOptionalValueOfAndPromiseOfConditionalComponentAcrossRefresh() {
         val draw = compile(
             """
             @KoraApp
             interface ExampleApplication {
                 @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
-                fun failed(): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+                fun failed(): GraphCondition = if (conditionCalls.getAndIncrement() % 2 == 0)
+                    io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+                else
+                    io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition()
+
+                companion object {
+                    private val conditionCalls = java.util.concurrent.atomic.AtomicInteger()
+                }
 
                 class X
 
@@ -431,6 +438,11 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
         )
         val graph = draw.init()
         val rootNode = draw.nodes.first { it.type() == String::class.java }
+        val conditionNode = draw.nodes.first { it.type() == GraphCondition::class.java }
+        assertThat(graph.get(rootNode)).isEqualTo("false,false,false,false")
+        graph.refresh(conditionNode)
+        assertThat(graph.get(rootNode)).isEqualTo("true,true,true,true")
+        graph.refresh(conditionNode)
         assertThat(graph.get(rootNode)).isEqualTo("false,false,false,false")
     }
 }

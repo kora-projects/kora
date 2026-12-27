@@ -352,7 +352,17 @@ public class GraphFileGenerator {
                 case ComponentDependency.NullDependency _, ComponentDependency.PromisedProxyParameterDependency _ -> {}
                 case ComponentDependency.SingleDependency singleDependency -> {
                     switch (singleDependency) {
-                        case ComponentDependency.PromiseOfDependency _, ComponentDependency.ValueOfDependency _ -> {}
+                        case ComponentDependency.PromiseOfDependency _, ComponentDependency.ValueOfDependency _ -> {
+                            if (singleDependency.claim().claimType().isNullable()) {
+                                var target = singleDependency.component();
+                                if (target.declaration().condition() != null) {
+                                    result.add(Objects.requireNonNull(this.conditions.get(target.declaration().condition())));
+                                }
+                                for (var tag : target.parentConditions()) {
+                                    result.add(Objects.requireNonNull(this.conditions.get(tag)));
+                                }
+                            }
+                        }
                         case ComponentDependency.TargetDependency targetDependency when targetDependency.claim().claimType() != DependencyClaim.DependencyClaimType.NODE_OF ->
                             result.add(targetDependency.component());
                         case ComponentDependency.TargetDependency _ -> {}
