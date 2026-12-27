@@ -68,7 +68,7 @@ public class JsonAnnotationProcessor extends AbstractKoraProcessor {
                 var enclosing = element.getEnclosingElement();
                 if (!enclosing.getKind().isClass()) {
                     messager.printMessage(Diagnostic.Kind.ERROR,
-                        "@JsonWriter on a method is supported only for a method of a class or enum, got enclosing " + enclosing.getKind(),
+                        "@JsonWriter on a method is supported only for a method of a class, got enclosing " + enclosing.getKind(),
                         annotated.element());
                     continue;
                 }
@@ -86,7 +86,7 @@ public class JsonAnnotationProcessor extends AbstractKoraProcessor {
                     }
                 }
             } else {
-                messager.printMessage(Diagnostic.Kind.ERROR, "Only classes, interfaces and enum methods can be annotated with @JsonWriter, got " + element.getKind(), annotated.element());
+                messager.printMessage(Diagnostic.Kind.ERROR, "Only classes and sealed interfaces can be annotated with @JsonWriter, got " + element.getKind(), annotated.element());
             }
         }
         var jsonReaderElements = annotatedElements.getOrDefault(JsonTypes.jsonReaderAnnotation, List.of());

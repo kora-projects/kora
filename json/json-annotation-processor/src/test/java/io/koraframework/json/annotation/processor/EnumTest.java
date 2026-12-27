@@ -8,6 +8,7 @@ import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 
 import java.util.List;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -52,6 +53,131 @@ public class EnumTest extends AbstractJsonAnnotationProcessorTest {
         var mapper = mapper("TestEnum", List.of(intReader), List.of(intWriter));
         mapper.verify(enumConstant("TestEnum", "VALUE1"), "0");
         mapper.verify(enumConstant("TestEnum", "VALUE2"), "1");
+    }
+
+    @Test
+    public void testEnumReaderFactory() {
+        compile("""
+            @Json
+            public enum TestEnum {
+              VALUE1("value1"), UNKNOWN("unknown");
+
+              private final String value;
+              TestEnum(String value) { this.value = value; }
+
+              @Json
+              public String value() { return this.value; }
+
+              @JsonReader
+              public static TestEnum fromValue(String value) {
+                return "value1".equals(value) ? VALUE1 : UNKNOWN;
+              }
+            }
+            """);
+
+        compileResult.assertSuccess();
+        assertThat(compileResult.warnings()).isEmpty();
+
+        var mapper = mapper("TestEnum", List.of(stringReader), List.of(stringWriter));
+        mapper.verify(enumConstant("TestEnum", "VALUE1"), "\"value1\"");
+        mapper.verify(enumConstant("TestEnum", "UNKNOWN"), "\"unknown\"");
+        mapper.verifyRead("\"something\"", enumConstant("TestEnum", "UNKNOWN"));
+        mapper.verifyRead("null", null);
+    }
+
+    @Test
+    public void testEnumReaderFactoryWithIntValue() {
+        compile("""
+            @JsonReader
+            public enum TestEnum {
+              VALUE1, UNKNOWN;
+
+              @JsonReader
+              public static TestEnum fromCode(int code) {
+                return code == 1 ? VALUE1 : UNKNOWN;
+              }
+            }
+            """);
+
+        compileResult.assertSuccess();
+        JsonReader<Integer> intReader = JsonParser::getIntValue;
+        var reader = reader("TestEnum", intReader);
+        assertThat(reader.read("1")).isEqualTo(enumConstant("TestEnum", "VALUE1"));
+        assertThat(reader.read("42")).isEqualTo(enumConstant("TestEnum", "UNKNOWN"));
+    }
+
+    @Test
+    public void testEnumReaderFactoryWithNullableValue() {
+        compile("""
+            @Json
+            public enum TestEnum {
+              VALUE1, UNKNOWN;
+
+              @JsonReader
+              public static TestEnum fromValue(@Nullable String value) {
+                return value == null ? UNKNOWN : VALUE1;
+              }
+            }
+            """);
+
+        compileResult.assertSuccess();
+        var reader = reader("TestEnum", stringReader);
+        assertThat(reader.read("null")).isEqualTo(enumConstant("TestEnum", "UNKNOWN"));
+    }
+
+    @Test
+    public void testEnumReaderFactoryMustBePublicStatic() {
+        for (var modifiers : List.of("private static", "public")) {
+            compile(List.of(new JsonAnnotationProcessor()), """
+                @Json
+                public enum TestEnum {
+                  VALUE1, UNKNOWN;
+
+                  @JsonReader
+                  %s TestEnum fromValue(String value) { return UNKNOWN; }
+                }
+                """.formatted(modifiers));
+
+            assertThat(compileResult.errors()).singleElement()
+                .satisfies(d -> assertThat(d.getMessage(Locale.US)).contains("@JsonReader factory method must be public static"));
+        }
+    }
+
+    @Test
+    public void testEnumWriterMethodIsRejected() {
+        for (var method : List.of("static String toJson(TestEnum value) { return value.name(); }", "String toJson() { return name(); }")) {
+            compile(List.of(new JsonAnnotationProcessor()), """
+                @Json
+                public enum TestEnum {
+                  VALUE1, VALUE2;
+
+                  @JsonWriter
+                  public %s
+                }
+                """.formatted(method));
+
+            assertThat(compileResult.errors()).singleElement()
+                .satisfies(d -> assertThat(d.getMessage(Locale.US))
+                    .contains("@JsonWriter can't be used on a method of an enum", "TestEnum#toJson", "Fix:", "with @Json"));
+        }
+    }
+
+    @Test
+    public void testEnumWriterAnnotationOnMethodThatDefinesValue() {
+        for (var method : List.of("@JsonWriter @Override public String toString()", "@Json @JsonWriter public String value()")) {
+            compile("""
+                @Json
+                public enum TestEnum {
+                  VALUE1, VALUE2;
+
+                  %s { return name().toLowerCase(); }
+                }
+                """.formatted(method));
+
+            compileResult.assertSuccess();
+            var mapper = mapper("TestEnum", List.of(stringReader), List.of(stringWriter));
+            mapper.verify(enumConstant("TestEnum", "VALUE1"), "\"value1\"");
+        }
     }
 
     @Test

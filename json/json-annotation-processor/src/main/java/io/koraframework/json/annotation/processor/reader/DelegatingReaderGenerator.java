@@ -15,7 +15,7 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 
 /**
- * Generates a delegating {@code JsonReader} for a non-enum type that declares a
+ * Generates a delegating {@code JsonReader} for a type, including an enum, that declares a
  * {@code @JsonReader}-annotated {@code public static} factory method {@code (V) -> T}. The JSON value is read as
  * {@code V} and passed to the factory (Jackson {@code @JsonCreator(mode = DELEGATING)} semantics).
  */

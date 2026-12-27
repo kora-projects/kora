@@ -2,6 +2,7 @@ package io.koraframework.json.ksp.reader
 
 import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isConstructor
+import com.google.devtools.ksp.isPrivate
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
@@ -13,11 +14,12 @@ import io.koraframework.json.ksp.jsonReaderName
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
+import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 /**
- * Generates a delegating [io.koraframework.json.common.JsonReader] for a non-enum type that declares a
+ * Generates a delegating [io.koraframework.json.common.JsonReader] for a type, including an enum, that declares a
  * `@JsonReader`-annotated static factory method `(V) -> T` (Kotlin: in the companion object). The JSON
  * value is read as `V` and passed to the factory (Jackson `@JsonCreator(mode = DELEGATING)` semantics).
  */
@@ -31,34 +33,20 @@ class DelegatingJsonReaderGenerator {
             ?: throw ProcessingErrorException("No @JsonReader factory method found on ${declaration.simpleName.asString()}", declaration)
         val valueReaderType = JsonTypes.jsonReader.parameterizedBy(factory.valueType)
 
-        val readFun = FunSpec.builder("read")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("parser", JsonTypes.jsonParser)
-            .returns(typeName.copy(nullable = true))
-            .apply {
-                if (factory.valueNullable) {
-                    addStatement("return %T.%N(valueReader.read(parser))", className, factory.methodName)
-                } else {
-                    addStatement("val value = valueReader.read(parser) ?: return null")
-                    addStatement("return %T.%N(value)", className, factory.methodName)
-                }
-            }
-            .build()
+        val delegate = if (factory.valueNullable) {
+            CodeBlock.of("%T({ parser -> %T.%N(valueReader.read(parser)) })", JsonTypes.jsonReader, className, factory.methodName)
+        } else {
+            CodeBlock.of("%T({ parser -> valueReader.read(parser)?.let { %T.%N(it) } })", JsonTypes.jsonReader, className, factory.methodName)
+        }
 
         return TypeSpec.classBuilder(declaration.jsonReaderName())
             .generated(DelegatingJsonReaderGenerator::class)
-            .addSuperinterface(JsonTypes.jsonReader.parameterizedBy(typeName))
+            .addSuperinterface(JsonTypes.jsonReader.parameterizedBy(typeName), delegate)
             .primaryConstructor(
                 FunSpec.constructorBuilder()
                     .addParameter("valueReader", valueReaderType)
                     .build()
             )
-            .addProperty(
-                PropertySpec.builder("valueReader", valueReaderType, KModifier.PRIVATE)
-                    .initializer("valueReader")
-                    .build()
-            )
-            .addFunction(readFun)
             .addOriginatingKSFile(declaration)
             .build()
     }
@@ -96,13 +84,16 @@ class DelegatingJsonReaderGenerator {
         if (!factory.isPublic()) {
             throw ProcessingErrorException("@JsonReader factory method must be public", factory)
         }
+        if (companion?.isPrivate() == true) {
+            throw ProcessingErrorException("@JsonReader factory method must be declared in a companion object that is not private", factory)
+        }
         if (factory.parameters.size != 1) {
             throw ProcessingErrorException(
                 "@JsonReader factory method must have exactly one parameter, got ${factory.parameters.size}",
                 factory
             )
         }
-        val returnDeclaration = factory.returnType?.resolve()?.declaration
+        val returnDeclaration = factory.returnType?.resolveToUnderlying()?.declaration
         if (returnDeclaration != declaration) {
             throw ProcessingErrorException(
                 "@JsonReader factory method must return ${declaration.simpleName.asString()}",

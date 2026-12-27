@@ -45,6 +45,145 @@ class EnumTest : AbstractJsonSymbolProcessorTest() {
         mapper.assert(enumConstant("TestEnum", "VALUE2"), "1")
     }
 
+    @Test
+    fun testEnumReaderFactory() {
+        allWarningsAsErrors = true
+        compile("""
+            @Json
+            enum class TestEnum(private val value: String) {
+              VALUE1("value1"), UNKNOWN("unknown");
+
+              @Json
+              fun value() = value
+
+              companion object {
+                @JsonReader
+                fun fromValue(value: String): TestEnum = if (value == "value1") VALUE1 else UNKNOWN
+              }
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+        val mapper = mapper("TestEnum", listOf(stringReader), listOf(stringWriter))
+        mapper.assert(enumConstant("TestEnum", "VALUE1"), "\"value1\"")
+        mapper.assert(enumConstant("TestEnum", "UNKNOWN"), "\"unknown\"")
+        mapper.assertRead("\"something\"", enumConstant("TestEnum", "UNKNOWN"))
+        mapper.assertRead("null", null)
+    }
+
+    @Test
+    fun testEnumReaderFactoryWithIntValue() {
+        compile("""
+            @JsonReader
+            enum class TestEnum {
+              VALUE1, UNKNOWN;
+
+              companion object {
+                @JsonReader
+                fun fromCode(code: Int): TestEnum = if (code == 1) VALUE1 else UNKNOWN
+              }
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+        val reader = reader("TestEnum", JsonReader { obj: JsonParser -> obj.intValue })
+        reader.assertRead("1", enumConstant("TestEnum", "VALUE1"))
+        reader.assertRead("42", enumConstant("TestEnum", "UNKNOWN"))
+    }
+
+    @Test
+    fun testEnumReaderFactoryWithNullableValue() {
+        allWarningsAsErrors = true
+        compile("""
+            @Json
+            enum class TestEnum {
+              VALUE1, UNKNOWN;
+
+              companion object {
+                @JsonReader
+                fun fromValue(value: String?): TestEnum = if (value == null) UNKNOWN else VALUE1
+              }
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+        reader("TestEnum", stringReader).assertRead("null", enumConstant("TestEnum", "UNKNOWN"))
+    }
+
+    @Test
+    fun testReaderFactoryOfInternalEnumReturningTypealias() {
+        compile("""
+            internal typealias TestAlias = TestEnum
+
+            @Json
+            internal enum class TestEnum {
+              VALUE1, UNKNOWN;
+
+              companion object {
+                @JsonReader
+                fun fromValue(value: String): TestAlias = if (value == "value1") VALUE1 else UNKNOWN
+              }
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+        reader("TestEnum", stringReader).assertRead("\"something\"", enumConstant("TestEnum", "UNKNOWN"))
+    }
+
+    @Test
+    fun testEnumReaderFactoryMustBeAccessible() {
+        val factories = mapOf(
+            "companion object { @JsonReader private fun fromValue(value: String): TestEnum = UNKNOWN }" to "@JsonReader factory method must be public",
+            "private companion object { @JsonReader fun fromValue(value: String): TestEnum = UNKNOWN }" to "@JsonReader factory method must be declared in a companion object that is not private",
+            "@JsonReader fun fromValue(value: String): TestEnum = UNKNOWN" to "@JsonReader factory method must be static",
+        )
+        for ((factory, message) in factories) {
+            val result = compile0(listOf(JsonSymbolProcessorProvider()), """
+                @Json
+                enum class TestEnum {
+                  VALUE1, UNKNOWN;
+
+                  $factory
+                }
+                """.trimIndent())
+            Assertions.assertThat(result.assertFailure().messages).anyMatch { it.contains(message) }
+        }
+    }
+
+    @Test
+    fun testEnumWriterMethodIsRejected() {
+        val members = mapOf(
+            "companion object { @JsonWriter fun toJson(value: TestEnum) = value.name }" to "TestEnum.Companion.toJson",
+            "@JsonWriter fun toJson() = name" to "TestEnum.toJson",
+            "@get:JsonWriter val json: String get() = name" to "TestEnum.json",
+        )
+        for ((member, name) in members) {
+            val result = compile0(listOf(JsonSymbolProcessorProvider()), """
+                @Json
+                enum class TestEnum {
+                  VALUE1, VALUE2;
+
+                  $member
+                }
+                """.trimIndent())
+            Assertions.assertThat(result.assertFailure().messages).anySatisfy {
+                Assertions.assertThat(it).contains("@JsonWriter can't be used on a function or a property of an enum", name, "Fix:", "with @Json")
+            }
+        }
+    }
+
+    @Test
+    fun testEnumWriterAnnotationOnFunctionThatDefinesValue() {
+        for (function in listOf("@JsonWriter override fun toString()", "@Json @JsonWriter fun value()")) {
+            compile("""
+                @Json
+                enum class TestEnum {
+                  VALUE1, VALUE2;
+
+                  $function = name.lowercase()
+                }
+                """.trimIndent())
+            compileResult.assertSuccess()
+            val mapper = mapper("TestEnum", listOf(stringReader), listOf(stringWriter))
+            mapper.assert(enumConstant("TestEnum", "VALUE1"), "\"value1\"")
+        }
+    }
 
     @Test
     fun testAnnotationProcessedReaderFromExtension() {

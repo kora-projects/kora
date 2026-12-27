@@ -90,7 +90,7 @@ class JsonSymbolProcessor(
                             val enclosing = enclosingType(it)
                             if (enclosing == null) {
                                 kspLogger.error(
-                                    "@JsonWriter on a method is supported only for a method of a class or enum",
+                                    "@JsonWriter on a method is supported only for a method of a class",
                                     it
                                 )
                             } else if (processedWriters.add(enclosing.qualifiedName!!.asString())) {
