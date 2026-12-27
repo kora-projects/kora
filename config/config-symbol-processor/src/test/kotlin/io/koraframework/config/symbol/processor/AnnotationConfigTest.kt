@@ -200,6 +200,27 @@ class AnnotationConfigTest : AbstractConfigTest() {
     }
 
     @Test
+    fun testDefaultReadsOtherValues() {
+        allWarningsAsErrors = true
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            interface TestConfig {
+              val scheme: String
+              fun url() = scheme + "://" + host() + ":" + port()
+              fun host(): String
+              fun port() = 80
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("scheme" to "http", "host" to "h", "port" to 81)).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "http", "http://h:81", "h", 81))
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("scheme" to "http", "host" to "h")).root()))
+            .isEqualTo(new("\$TestConfig_ConfigValueMapper\$TestConfig_Impl", "http", "http://h:80", "h", 80))
+    }
+
+    @Test
     fun testInterfaceWithUnknownType() {
         val mockMapper = Mockito.mock(ConfigValueMapper::class.java)
         whenever(mockMapper.map(ArgumentMatchers.isA(StringValue::class.java))).thenReturn(Duration.ofDays(3000))
@@ -513,6 +534,51 @@ class AnnotationConfigTest : AbstractConfigTest() {
             .isEqualTo(new("TestConfig", "test1", "v2", 100, false))
         assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("value1" to "test1", "value3" to 100)).root()))
             .isEqualTo(new("TestConfig", "test1", "default2", 100, true))
+    }
+
+    @Test
+    fun testDataClassDefaultReadsOtherValues() {
+        allWarningsAsErrors = true
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            data class TestConfig(
+              val host: String,
+              val port: Int = 80,
+              val url: String = "http://" + host + ":" + port,
+              val path: String = "/",
+              val fullUrl: String = url + path
+            )
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h")).root()))
+            .isEqualTo(new("TestConfig", "h", 80, "http://h:80", "/", "http://h:80/"))
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h", "port" to 81)).root()))
+            .isEqualTo(new("TestConfig", "h", 81, "http://h:81", "/", "http://h:81/"))
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("host" to "h", "port" to 81, "path" to "/p")).root()))
+            .isEqualTo(new("TestConfig", "h", 81, "http://h:81", "/p", "http://h:81/p"))
+    }
+
+    @Test
+    fun testDataClassInitChecksConfiguredValues() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigMapper
+            data class TestConfig(val min: Int = 0, val step: Int = 1, val max: Int = min * 2) {
+              init {
+                require(min in 1..max)
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("min" to 10)).root()).toString())
+            .isEqualTo("TestConfig(min=10, step=1, max=20)")
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(mapOf("min" to 10, "max" to 15)).root()).toString())
+            .isEqualTo("TestConfig(min=10, step=1, max=15)")
+        assertThatThrownBy { mapper.map(ConfigMappingUtils.fromMap(mapOf("min" to 10, "max" to 5)).root()) }
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

@@ -203,6 +203,26 @@ public class AnnotationConfigTest extends AbstractConfigTest {
     }
 
     @Test
+    public void testDefaultReadsOtherValues() {
+        var mapper = this.compileConfig(List.of(), """
+            @ConfigMapper
+            public interface TestConfig {
+              default String url() { return "http://" + host() + ":" + port(); }
+
+              String host();
+
+              default int port() { return 80; }
+            }
+            """);
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("host", "h", "port", 81)).root()))
+            .isEqualTo(newObject("$TestConfig_ConfigValueMapper$TestConfig_Impl", "http://h:81", "h", 81));
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("host", "h")).root()))
+            .isEqualTo(newObject("$TestConfig_ConfigValueMapper$TestConfig_Impl", "http://h:80", "h", 80));
+        assertThat(compileResult.warnings()).isEmpty();
+    }
+
+    @Test
     public void testInterfaceWithUnknownType() {
         var mockMapper = Mockito.mock(ConfigValueMapper.class);
         when(mockMapper.map(any())).thenAnswer(invocation -> {
