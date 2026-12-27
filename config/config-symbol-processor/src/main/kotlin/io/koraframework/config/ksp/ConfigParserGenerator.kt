@@ -68,7 +68,24 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val constructor = buildConstructor(typeBuilder, targetType, fields)
         typeBuilder.primaryConstructor(constructor)
         typeBuilder.addFunction(buildExtractMethod(element, targetType.toTypeName(), implClassName, fields))
-        addFieldParsers(typeBuilder, element, fields)
+        val companion = TypeSpec.companionObjectBuilder()
+            .generated(ConfigParserGenerator::class)
+
+        for (field in fields) {
+            companion.addProperty(
+                PropertySpec.builder(
+                    "_" + field.name + "_path",
+                    ConfigClassNames.pathElementKey,
+                    KModifier.PRIVATE,
+                    KModifier.FINAL
+                )
+                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
+                    .build()
+            )
+            val parseFieldMethod = this.buildParseField(element, field)
+            typeBuilder.addFunction(parseFieldMethod)
+        }
+        typeBuilder.addType(companion.build())
         this.buildConfigInterfaceImplementation(element, fields).let {
             typeBuilder.addType(it)
         }
@@ -97,7 +114,24 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val constructor = buildConstructor(typeBuilder, targetType, fields)
         typeBuilder.primaryConstructor(constructor)
         typeBuilder.addFunction(buildExtractMethod(element, targetType.toTypeName(), implClassName, fields))
-        addFieldParsers(typeBuilder, element, fields)
+        val companion = TypeSpec.companionObjectBuilder()
+            .generated(ConfigParserGenerator::class)
+
+        for (field in fields) {
+            companion.addProperty(
+                PropertySpec.builder(
+                    "_" + field.name + "_path",
+                    ConfigClassNames.pathElementKey,
+                    KModifier.PRIVATE,
+                    KModifier.FINAL
+                )
+                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
+                    .build()
+            )
+            val parseFieldMethod = buildParseField(element, field)
+            typeBuilder.addFunction(parseFieldMethod)
+        }
+        typeBuilder.addType(companion.build())
         val packageName = element.packageName.asString()
         val file = FileSpec.get(packageName, typeBuilder.build())
         file.writeTo(codeGenerator, aggregating)
@@ -134,7 +168,24 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val constructor = buildConstructor(typeBuilder, targetType, fields)
         typeBuilder.primaryConstructor(constructor)
         typeBuilder.addFunction(buildExtractMethod(decl, targetType.toTypeName(), implClassName, fields))
-        addFieldParsers(typeBuilder, decl, fields)
+        val companion = TypeSpec.companionObjectBuilder()
+            .generated(ConfigParserGenerator::class)
+
+        for (field in fields) {
+            companion.addProperty(
+                PropertySpec.builder(
+                    "_" + field.name + "_path",
+                    ConfigClassNames.pathElementKey,
+                    KModifier.PRIVATE,
+                    KModifier.FINAL
+                )
+                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
+                    .build()
+            )
+            val parseFieldMethod = buildParseField(decl, field)
+            typeBuilder.addFunction(parseFieldMethod)
+        }
+        typeBuilder.addType(companion.build())
         val packageName = decl.packageName.asString()
         val file = FileSpec.get(packageName, typeBuilder.build())
         file.writeTo(codeGenerator, true)
@@ -163,7 +214,24 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val constructor = buildConstructor(typeBuilder, targetType, fields)
         typeBuilder.primaryConstructor(constructor)
         typeBuilder.addFunction(buildExtractMethod(decl, targetType.toTypeName(), implClassName, fields))
-        addFieldParsers(typeBuilder, decl, fields)
+        val companion = TypeSpec.companionObjectBuilder()
+            .generated(ConfigParserGenerator::class)
+
+        for (field in fields) {
+            companion.addProperty(
+                PropertySpec.builder(
+                    "_" + field.name + "_path",
+                    ConfigClassNames.pathElementKey,
+                    KModifier.PRIVATE,
+                    KModifier.FINAL
+                )
+                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
+                    .build()
+            )
+            val parseFieldMethod = buildParseField(decl, field)
+            typeBuilder.addFunction(parseFieldMethod)
+        }
+        typeBuilder.addType(companion.build())
         val packageName = decl.packageName.asString()
         val file = FileSpec.get(packageName, typeBuilder.build())
         file.writeTo(codeGenerator, true)
@@ -388,26 +456,6 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         if (typeDecl.findAnnotation(ConfigClassNames.validAnnotation) != null) {
             builder.addStatement("this.%N.validateAndThrow(_result)", "_validator")
         }
-    }
-
-    private fun addFieldParsers(typeBuilder: TypeSpec.Builder, typeDecl: KSClassDeclaration, fields: List<ConfigField>) {
-        val companion = TypeSpec.companionObjectBuilder()
-            .generated(ConfigParserGenerator::class)
-
-        for (field in fields) {
-            companion.addProperty(
-                PropertySpec.builder(
-                    "_" + field.name + "_path",
-                    ConfigClassNames.pathElementKey,
-                    KModifier.PRIVATE,
-                    KModifier.FINAL
-                )
-                    .initializer(CodeBlock.of("%T.get(%S)", ConfigClassNames.pathElement, field.name))
-                    .build()
-            )
-            typeBuilder.addFunction(buildParseField(typeDecl, field))
-        }
-        typeBuilder.addType(companion.build())
     }
 
     private fun buildParseField(typeDecl: KSClassDeclaration, field: ConfigField): FunSpec {
