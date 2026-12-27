@@ -4,11 +4,28 @@ import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
 import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
+import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 
 object KoraAppUtils {
+    internal fun KSFunctionDeclaration.validateFactoryIsNotSuspend(type: KSType) {
+        if (isSuspend()) {
+            throw ProcessingErrorException(
+                """
+                Component factory method cannot be suspend:
+                  type: ${DependencySourceFormatter.type(type)}
+                """.trimIndent() + DependencySourceFormatter.locationSection(this) + "\n\n" + """
+                Fix:
+                  - Make it a regular function (use runBlocking inside if needed).
+                """.trimIndent(),
+                this
+            )
+        }
+    }
+
     fun KSClassDeclaration.validateComponent(): Boolean {
         findSinglePublicConstructor()
         return true
