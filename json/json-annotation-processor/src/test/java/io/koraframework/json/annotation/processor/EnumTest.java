@@ -187,6 +187,22 @@ public class EnumTest extends AbstractJsonAnnotationProcessorTest {
     }
 
     @Test
+    public void testEnumWriterMethodIsRejectedWithoutWriterAnnotationOnEnum() {
+        compile(List.of(new JsonAnnotationProcessor()), """
+            @JsonReader
+            public enum TestEnum {
+              VALUE1, VALUE2;
+
+              @JsonWriter
+              public String toJson() { return name(); }
+            }
+            """);
+
+        assertThat(compileResult.errors()).singleElement()
+            .satisfies(d -> assertThat(d.getMessage(Locale.US)).contains("Annotate the enum itself with @Json too"));
+    }
+
+    @Test
     public void testEnumWriterAnnotationOnMethodThatDefinesValue() {
         for (var method : List.of("@JsonWriter @Override public String toString()", "@Json @JsonWriter public String value()")) {
             compile("""

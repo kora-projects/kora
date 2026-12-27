@@ -214,6 +214,25 @@ class EnumTest : AbstractJsonSymbolProcessorTest() {
     }
 
     @Test
+    fun testEnumWriterMethodIsRejectedWithoutWriterAnnotationOnEnum() {
+        for (enumAnnotation in listOf("", "@JsonReader")) {
+            for (member in listOf("@JsonWriter fun toJson() = name", "@get:JsonWriter val json: String get() = name")) {
+                val result = compile0(listOf(JsonSymbolProcessorProvider()), """
+                    $enumAnnotation
+                    enum class TestEnum {
+                      VALUE1, VALUE2;
+
+                      $member
+                    }
+                    """.trimIndent())
+                Assertions.assertThat(result.assertFailure().messages).anySatisfy {
+                    Assertions.assertThat(it).contains("@JsonWriter can't be used on a function or a property of an enum", "Annotate the enum itself with @Json too")
+                }
+            }
+        }
+    }
+
+    @Test
     fun testEnumWriterAnnotationOnFunctionThatDefinesValue() {
         for (function in listOf("@JsonWriter override fun toString()", "@Json @JsonWriter fun value()")) {
             compile("""

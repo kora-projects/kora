@@ -66,6 +66,7 @@ public class EnumWriterGenerator {
             if (!AnnotationUtils.isAnnotationPresent(enclosedElement, JsonTypes.jsonWriterAnnotation)) continue;
             var method = (ExecutableElement) enclosedElement;
             if (method.getParameters().isEmpty() && method.getSimpleName().contentEquals(enumValue.accessor)) continue;
+            var enumHasWriter = AnnotationUtils.isAnnotationPresent(typeElement, JsonTypes.json) || AnnotationUtils.isAnnotationPresent(typeElement, JsonTypes.jsonWriterAnnotation);
             throw new ProcessingErrorException("""
                 @JsonWriter can't be used on a method of an enum:
                   %s#%s
@@ -79,7 +80,8 @@ public class EnumWriterGenerator {
 
                 Fix:
                   Remove @JsonWriter and annotate a public instance method without parameters that returns the JSON value with @Json.
-                """.formatted(typeElement, method, enumValue.accessor), method);
+                  %s
+                """.formatted(typeElement, method, enumValue.accessor, enumHasWriter ? "" : "Annotate the enum itself with @Json too, otherwise no JsonWriter is generated for it.").stripTrailing(), method);
         }
     }
 }

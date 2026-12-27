@@ -66,6 +66,7 @@ class EnumJsonWriterGenerator {
                 else -> false
             }
         } ?: return
+        val enumHasWriter = typeElement.isAnnotationPresent(JsonTypes.json) || typeElement.isAnnotationPresent(JsonTypes.jsonWriterAnnotation)
         throw ProcessingErrorException(
             """
             @JsonWriter can't be used on a function or a property of an enum:
@@ -80,7 +81,8 @@ class EnumJsonWriterGenerator {
 
             Fix:
               Remove @JsonWriter and annotate a public function without parameters that returns the JSON value with @Json. It has to be a function of the enum itself, not a property and not a function of the companion object.
-            """.trimIndent(),
+              ${if (enumHasWriter) "" else "Annotate the enum itself with @Json too, otherwise no JsonWriter is generated for it."}
+            """.trimIndent().trimEnd(),
             ignored
         )
     }
