@@ -2,6 +2,7 @@ package io.koraframework.kora.app.ksp
 
 import com.squareup.kotlinpoet.ClassName
 import io.koraframework.kora.app.ksp.component.ComponentDependency
+import io.koraframework.kora.app.ksp.component.DependencyClaim
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
 import io.koraframework.kora.app.ksp.exception.CircularDependencyException
 import io.koraframework.kora.app.ksp.interceptor.ComponentInterceptors
@@ -31,6 +32,14 @@ internal class DependencyOrder private constructor(
             components.forEach(order::add)
             return order.ordered
         }
+
+        /**
+         * Items that have to come before the component that requests the collection.
+         * Only a collection of `PromiseOf<T>` may contain the component that requests it.
+         */
+        fun itemsBefore(component: ResolvedComponent, allOf: ComponentDependency.AllOfDependency): List<ResolvedComponent> = allOf.resolvedDependencies
+            .mapNotNull { it.component }
+            .filter { it !== component || allOf.claim.claimType != DependencyClaim.DependencyClaimType.ALL_OF_PROMISE }
     }
 
     private fun add(component: ResolvedComponent) {
@@ -61,10 +70,7 @@ internal class DependencyOrder private constructor(
         val componentInterceptors = interceptors.interceptorsFor(component.declaration).map { it.component }
         val dependencies = component.dependencies.flatMap { singleDependencies(it) }
         val resolvedBefore = (condition + componentInterceptors + dependencies).filter { it.index < component.index }
-        val items = allOfDependencies(component)
-            .flatMap { it.resolvedDependencies }
-            .mapNotNull { it.component }
-            .filter { it !== component }
+        val items = allOfDependencies(component).flatMap { itemsBefore(component, it) }
         return (resolvedBefore + items).iterator()
     }
 
@@ -87,16 +93,8 @@ internal class DependencyOrder private constructor(
         val item = cycle.first()
         val requester = cycle.last()
         val claim = allOfDependencies(requester)
-            .first { allOf -> allOf.resolvedDependencies.any { it.component === item } }
+            .first { allOf -> itemsBefore(requester, allOf).any { it === item } }
             .claim
-        return CircularDependencyException(
-            ctx.resolver,
-            cycle.plus(item).map { it.declaration },
-            item.declaration,
-            requester.declaration,
-            claim,
-            "All<T> contains every matching component of the graph, and this component is in the graph because another component requests it directly.",
-            "Add a @Tag to this component and request it by the tag, then All<T> without a tag does not contain it."
-        )
+        return CircularDependencyException.ofCollectionItem(ctx.resolver, cycle.plus(item).map { it.declaration }, claim)
     }
 }

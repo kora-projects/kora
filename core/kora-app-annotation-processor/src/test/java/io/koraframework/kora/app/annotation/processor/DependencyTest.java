@@ -365,7 +365,50 @@ public class DependencyTest extends AbstractKoraAppTest {
                 }
                 """))
             .hasMessageContaining("Circular dependency found:")
-            .hasMessageContaining("Add a @Tag to this component");
+            .hasMessageContaining("Add a @Tag to this component")
+            .hasMessageNotContaining("Break the cycle with ValueOf<T>");
+    }
+
+    @Test
+    public void testAllWithDefaultThatRequestsTheCollectionItBelongsTo() {
+        Assertions.assertThatThrownBy(() -> compile("""
+                @KoraApp
+                public interface ExampleApplication {
+                    interface TestInterface {}
+                    class TestClass1 implements TestInterface {}
+                    class TestClass2 implements TestInterface {}
+                
+                    @Root
+                    default Object root(TestClass1 cl) { return ""; }
+                
+                    @DefaultComponent
+                    default TestClass1 defaultDependency(@Tag(Tag.Any.class) All<ValueOf<TestInterface>> all) { return new TestClass1(); }
+                
+                    default TestClass2 nonDefaultDependency() { return new TestClass2(); }
+                }
+                """))
+            .hasMessageContaining("Circular dependency found:")
+            .hasMessageContaining("Request All<PromiseOf<T>> instead")
+            .hasMessageNotContaining("Add a @Tag to this component");
+
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                interface TestInterface {}
+                class TestClass1 implements TestInterface {}
+                class TestClass2 implements TestInterface {}
+            
+                @Root
+                default Object root(TestClass1 cl) { return ""; }
+            
+                @DefaultComponent
+                default TestClass1 defaultDependency(All<PromiseOf<TestInterface>> all) { return new TestClass1(); }
+            
+                default TestClass2 nonDefaultDependency() { return new TestClass2(); }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(3);
+        draw.init();
     }
 
     @Test

@@ -329,8 +329,8 @@ class GraphBuilder {
                 if (dependency is ComponentDependency.AllOfDependency) {
                     val dependencyDeclarations = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, dependency.claim)
                     val dependencies = GraphResolutionHelper.findDependenciesForAllOf(ctx, dependency.claim, dependencyDeclarations, resolvedComponents);
-                    hasLateItems = hasLateItems || dependencies.any { it.component!!.index > component.index }
                     dependency.addResolved(dependencies);
+                    hasLateItems = hasLateItems || DependencyOrder.itemsBefore(component, dependency).any { it.index >= component.index }
                 }
                 if (dependency is ComponentDependency.PromisedProxyParameterDependency) {
                     val componentDeclarations = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, dependency.claim)

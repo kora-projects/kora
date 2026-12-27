@@ -344,8 +344,8 @@ public class GraphBuilder {
                 if (dependency instanceof ComponentDependency.AllOfDependency allOf) {
                     var dependencyDeclarations = GraphResolutionHelper.findDependencyDeclarations(ctx, declarations, allOf.claim());
                     var dependencies = GraphResolutionHelper.findDependenciesForAllOf(ctx, allOf.claim(), dependencyDeclarations, resolvedComponents);
-                    hasLateItems |= dependencies.stream().anyMatch(d -> d.component().index() > component.index());
                     allOf.addResolved(dependencies);
+                    hasLateItems |= DependencyOrder.itemsBefore(component, allOf).anyMatch(item -> item.index() >= component.index());
                 }
                 if (dependency instanceof ComponentDependency.PromisedProxyParameterDependency proxy) {
                     var componentDeclarations = GraphResolutionHelper.findDependencyDeclarations(ctx, declarations, proxy.claim());

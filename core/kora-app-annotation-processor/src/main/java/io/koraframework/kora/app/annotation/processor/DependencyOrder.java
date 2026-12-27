@@ -2,6 +2,7 @@ package io.koraframework.kora.app.annotation.processor;
 
 import com.palantir.javapoet.ClassName;
 import io.koraframework.kora.app.annotation.processor.component.ComponentDependency;
+import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
 import io.koraframework.kora.app.annotation.processor.component.ResolvedComponent;
 import io.koraframework.kora.app.annotation.processor.exception.CircularDependencyException;
 import io.koraframework.kora.app.annotation.processor.interceptor.ComponentInterceptor;
@@ -70,10 +71,18 @@ final class DependencyOrder {
             .flatMap(Function.identity())
             .filter(used -> used.index() < component.index());
         var items = allOfDependencies(component)
-            .flatMap(allOf -> allOf.getResolvedDependencies().stream())
-            .map(ComponentDependency.SingleDependency::component)
-            .filter(item -> item != component);
+            .flatMap(allOf -> itemsBefore(component, allOf));
         return Stream.concat(resolvedBefore, items).iterator();
+    }
+
+    /**
+     * Items that have to come before the component that requests the collection.
+     * Only a collection of {@code PromiseOf<T>} may contain the component that requests it.
+     */
+    static Stream<ResolvedComponent> itemsBefore(ResolvedComponent component, ComponentDependency.AllOfDependency allOf) {
+        return allOf.getResolvedDependencies().stream()
+            .map(ComponentDependency.SingleDependency::component)
+            .filter(item -> item != component || allOf.claim().claimType() != DependencyClaim.DependencyClaimType.ALL_OF_PROMISE);
     }
 
     private static Stream<ResolvedComponent> singleDependencies(ComponentDependency dependency) {
@@ -103,19 +112,11 @@ final class DependencyOrder {
         var item = cycle.getFirst();
         var requester = cycle.getLast();
         var claim = allOfDependencies(requester)
-            .filter(allOf -> allOf.getResolvedDependencies().stream().anyMatch(d -> d.component() == item))
+            .filter(allOf -> itemsBefore(requester, allOf).anyMatch(i -> i == item))
             .findFirst()
             .orElseThrow()
             .claim();
         cycle.add(item);
-        return new CircularDependencyException(
-            this.ctx.elements,
-            cycle.stream().map(ResolvedComponent::declaration).toList(),
-            item.declaration(),
-            requester.declaration(),
-            claim,
-            "All<T> contains every matching component of the graph, and this component is in the graph because another component requests it directly.",
-            "Add a @Tag to this component and request it by the tag, then All<T> without a tag does not contain it."
-        );
+        return CircularDependencyException.ofCollectionItem(this.ctx.elements, cycle.stream().map(ResolvedComponent::declaration).toList(), claim);
     }
 }

@@ -314,6 +314,55 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
         }
             .hasMessageContaining("Circular dependency found:")
             .hasMessageContaining("Add a @Tag to this component")
+            .hasMessageNotContaining("Break the cycle with ValueOf<T>")
+    }
+
+    @Test
+    fun testAllWithDefaultThatRequestsTheCollectionItBelongsTo() {
+        Assertions.assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    interface TestInterface
+                    class TestClass1 : TestInterface
+                    class TestClass2 : TestInterface
+
+                    @Root
+                    fun root(cl: TestClass1) = Any()
+
+                    @DefaultComponent
+                    fun defaultDependency(@Tag(Tag.Any::class) all: All<ValueOf<TestInterface>>) = TestClass1()
+
+                    fun nonDefaultDependency() = TestClass2()
+                }
+                """.trimIndent()
+            )
+        }
+            .hasMessageContaining("Circular dependency found:")
+            .hasMessageContaining("Request All<PromiseOf<T>> instead")
+            .hasMessageNotContaining("Add a @Tag to this component")
+
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface
+                class TestClass1 : TestInterface
+                class TestClass2 : TestInterface
+
+                @Root
+                fun root(cl: TestClass1) = Any()
+
+                @DefaultComponent
+                fun defaultDependency(all: All<PromiseOf<TestInterface>>) = TestClass1()
+
+                fun nonDefaultDependency() = TestClass2()
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(3)
+        draw.init()
     }
 
     @Test
