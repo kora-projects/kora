@@ -4,6 +4,7 @@ package io.koraframework.annotation.processor.common;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -26,6 +27,22 @@ public record CompileResult(String testPackage, List<Diagnostic<? extends JavaFi
         return this.diagnostic.stream()
             .filter(d -> d.getKind() == Diagnostic.Kind.WARNING)
             .toList();
+    }
+
+    public List<String> lintWarnings() {
+        return this.diagnostic.stream()
+            .filter(d -> d.getKind() == Diagnostic.Kind.WARNING || d.getKind() == Diagnostic.Kind.MANDATORY_WARNING)
+            .filter(d -> d.getSource() != null)
+            .map(d -> d.getSource().getName().replaceAll(".*[/\\\\]", "") + ":" + d.getLineNumber() + ": " + d.getMessage(Locale.ENGLISH))
+            .toList();
+    }
+
+    public String generatedSource(String className) {
+        try {
+            return Files.readString(Path.of("build/in-test-generated/sources", this.testPackage.replace('.', '/'), className + ".java"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     public List<Diagnostic<? extends JavaFileObject>> errors() {

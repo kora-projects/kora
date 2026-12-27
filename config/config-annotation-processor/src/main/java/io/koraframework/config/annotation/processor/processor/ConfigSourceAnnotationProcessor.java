@@ -5,6 +5,7 @@ import io.koraframework.annotation.processor.common.AbstractKoraProcessor;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.config.annotation.processor.ConfigClassNames;
 
 import javax.annotation.processing.RoundEnvironment;
@@ -28,6 +29,9 @@ public class ConfigSourceAnnotationProcessor extends AbstractKoraProcessor {
             var typeBuilder = TypeSpec.interfaceBuilder(config.getSimpleName().toString() + "Module")
                 .addOriginatingElement(config)
                 .addAnnotation(AnnotationUtils.generated(ConfigSourceAnnotationProcessor.class));
+            if (DeprecationUtils.usesDeprecated(this.elements, (TypeElement) config)) {
+                typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+            }
             var path = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(
                 AnnotationUtils.findAnnotation(config, ConfigClassNames.configSourceAnnotation),
                 "value"
