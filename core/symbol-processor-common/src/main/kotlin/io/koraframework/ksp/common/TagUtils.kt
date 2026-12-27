@@ -94,7 +94,11 @@ object TagUtils {
         return null
     }
 
-    private fun KSType.tagName(): String = resolveToUnderlying().declaration.qualifiedName!!.asString()
+    private fun KSType.tagName(): String {
+        val declaration = declaration
+        val tagDeclaration = if (declaration is KSTypeAlias) declaration.type.resolveToUnderlying().declaration else declaration
+        return tagDeclaration.qualifiedName!!.asString()
+    }
 
     fun String.toTagAnnotation(): AnnotationSpec {
         val codeBlock = CodeBlock.builder()

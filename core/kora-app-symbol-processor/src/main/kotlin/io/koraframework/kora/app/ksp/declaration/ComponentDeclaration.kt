@@ -10,6 +10,7 @@ import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.kora.app.ksp.KoraAppUtils.expandAlias
 import io.koraframework.kora.app.ksp.KoraAppUtils.findSinglePublicConstructor
 import io.koraframework.kora.app.ksp.KoraAppUtils.validateFactoryIsNotSuspend
 import io.koraframework.kora.app.ksp.ProcessingContext
@@ -19,7 +20,6 @@ import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.fixPlatformType
 import io.koraframework.ksp.common.TagUtils
 import io.koraframework.ksp.common.TagUtils.parseTag
