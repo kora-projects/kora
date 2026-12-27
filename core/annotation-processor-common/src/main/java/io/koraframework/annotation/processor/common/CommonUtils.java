@@ -347,6 +347,9 @@ public class CommonUtils {
         var b = TypeSpec.classBuilder(newName)
             .addModifiers(Modifier.PUBLIC)
             .addOriginatingElement(type);
+        if (elements != null && DeprecationUtils.usesDeprecated(elements, type)) {
+            b.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         if (type.getKind() == ElementKind.INTERFACE) {
             b.addSuperinterface(type.asType());
         } else {
