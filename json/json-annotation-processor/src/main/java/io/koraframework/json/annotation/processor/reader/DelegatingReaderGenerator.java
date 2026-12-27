@@ -4,6 +4,7 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
@@ -13,6 +14,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 
 /**
  * Generates a delegating {@code JsonReader} for a non-enum type that declares a
@@ -20,6 +22,11 @@ import javax.lang.model.element.TypeElement;
  * {@code V} and passed to the factory (Jackson {@code @JsonCreator(mode = DELEGATING)} semantics).
  */
 public class DelegatingReaderGenerator {
+    private final Elements elements;
+
+    public DelegatingReaderGenerator(Elements elements) {
+        this.elements = elements;
+    }
 
     public record DelegatingRead(TypeName valueType, String methodName, boolean valueNullable) {}
 
@@ -44,7 +51,7 @@ public class DelegatingReaderGenerator {
         }
         var read = readBuilder.build();
 
-        return TypeSpec.classBuilder(JsonUtils.jsonReaderName(typeElement))
+        var typeBuilder = TypeSpec.classBuilder(JsonUtils.jsonReaderName(typeElement))
             .addAnnotation(AnnotationUtils.generated(DelegatingReaderGenerator.class))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonReader, typeName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -55,8 +62,11 @@ public class DelegatingReaderGenerator {
                 .addParameter(valueReaderType, "valueReader")
                 .addStatement("this.valueReader = valueReader")
                 .build())
-            .addMethod(read)
-            .build();
+            .addMethod(read);
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
+        return typeBuilder.build();
     }
 
     @Nullable

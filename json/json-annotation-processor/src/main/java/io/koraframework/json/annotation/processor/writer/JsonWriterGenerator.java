@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 import io.koraframework.json.annotation.processor.KnownType;
@@ -13,13 +14,16 @@ import io.koraframework.json.annotation.processor.writer.JsonClassWriterMeta.Fie
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
 public class JsonWriterGenerator {
     private final Types types;
+    private final Elements elements;
 
     public JsonWriterGenerator(ProcessingEnvironment processingEnvironment) {
         this.types = processingEnvironment.getTypeUtils();
+        this.elements = processingEnvironment.getElementUtils();
     }
 
     @Nullable
@@ -29,6 +33,9 @@ public class JsonWriterGenerator {
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonWriter, TypeName.get(meta.typeElement().asType())))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(meta.typeElement());
+        if (DeprecationUtils.usesDeprecated(this.elements, meta.typeElement())) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         for (var typeParameter : meta.typeElement().getTypeParameters()) {
             typeBuilder.addTypeVariable(TypeVariableName.get(typeParameter));

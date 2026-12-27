@@ -2,7 +2,9 @@ package io.koraframework.json.annotation.processor.reader;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
+import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.SealedTypeUtils;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
@@ -38,6 +40,9 @@ public class SealedInterfaceReaderGenerator {
             typeBuilder.addTypeVariable(TypeVariableName.get(typeParameter));
         }
         var permittedSubclasses = SealedTypeUtils.collectFinalPermittedSubtypes(this.types, this.elements, jsonElement);
+        if (DeprecationUtils.usesDeprecated(this.elements, jsonElement) || permittedSubclasses.stream().anyMatch(e -> DeprecationUtils.isDeprecated(this.elements, e))) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         this.addReaders(typeBuilder, permittedSubclasses);
 

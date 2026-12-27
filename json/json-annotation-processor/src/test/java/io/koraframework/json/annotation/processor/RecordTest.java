@@ -55,4 +55,27 @@ public class RecordTest extends AbstractJsonAnnotationProcessorTest {
         compileResult.assertSuccess();
         assertThat(writer("TestApp_TestRecord")).isNotNull();
     }
+
+    @Test
+    public void testDeprecatedRecordHasNoLintWarnings() {
+        compileWithLint(List.of(new JsonAnnotationProcessor()), """
+            /** @deprecated v1 */
+            @Deprecated
+            @Json
+            public record TestRecord(String name) {}
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.lintWarnings()).isEmpty();
+    }
+
+    @Test
+    public void testRecordWithoutDeprecatedDoesNotSuppressDeprecation() {
+        compileWithLint(List.of(new JsonAnnotationProcessor()), """
+            @Json
+            public record TestRecord(String name) {}
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.generatedSource("$TestRecord_JsonReader")).doesNotContain("@SuppressWarnings");
+        assertThat(compileResult.generatedSource("$TestRecord_JsonWriter")).doesNotContain("@SuppressWarnings");
+    }
 }
