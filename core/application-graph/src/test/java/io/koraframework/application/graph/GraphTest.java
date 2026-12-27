@@ -20,6 +20,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -125,6 +128,8 @@ class GraphTest {
         graph.refresh(graph.node1());
         var newObject3 = graph.object3();
         var newObject4 = graph.object4();
+
+        graph.object1().verifyNotReleased();
 
         assertThat(newObject3).isSameAs(oldObject3);
         graph.factory3().verifyCount(1);
@@ -441,6 +446,99 @@ class GraphTest {
     }
 
     @Test
+    void refreshUpdatesReasonOfStillFailedCondition() {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var version = new AtomicInteger(0);
+        var configNode = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> version.incrementAndGet());
+        var conditionNode = draw.addNode(GraphCondition.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
+            var config = g.get(configNode);
+            return (GraphCondition) () -> GraphCondition.ConditionResult.failed("config " + config);
+        });
+        var conditionalNode = draw.addNode(String.class, null, g -> g.condition(conditionNode).eval(),
+            List.of(conditionNode), List.of(conditionNode), List.of(), _ -> "value");
+        var graph = draw.init();
+
+        graph.refresh(configNode);
+
+        assertThatThrownBy(() -> graph.get(conditionalNode))
+            .hasMessage("Graph node value was not initialized because condition failed: config 2");
+    }
+
+    @Test
+    void sharedObjectIsReleasedWhenConditionOfItsLastHolderFails() throws Exception {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var version = new AtomicInteger(0);
+        var released = new AtomicInteger(0);
+        var shared = (AutoCloseable) released::incrementAndGet;
+        var configNode = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> version.incrementAndGet());
+        for (var lastVersion : List.of(1, 2)) {
+            var conditionNode = draw.addNode(GraphCondition.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
+                var config = g.get(configNode);
+                return (GraphCondition) () -> config <= lastVersion
+                    ? GraphCondition.ConditionResult.matched("on")
+                    : GraphCondition.ConditionResult.failed("off");
+            });
+            draw.addNode(AutoCloseable.class, null, g -> g.condition(conditionNode).eval(),
+                List.of(conditionNode), List.of(conditionNode), List.of(), _ -> shared);
+        }
+        var graph = draw.init();
+
+        graph.refresh(configNode);
+        assertThat(released).hasValue(0);
+
+        graph.refresh(configNode);
+        assertThat(released).hasValue(1);
+
+        graph.release();
+        assertThat(released).hasValue(1);
+    }
+
+    @Test
+    void sharedObjectReplacedWhenConditionOfItsAliasFailsIsReleasedOnceAfterItsUsers() {
+        for (var wrapped : List.of(false, true)) {
+            var graph = new SharedPoolGraph(false, wrapped);
+
+            graph.refresh();
+
+            assertThat(graph.pools).extracting(Pool::closed).containsExactly(1, 0);
+            assertThat(graph.releasedUsers).containsExactlyInAnyOrder("server, pool closed: false", "feature, pool closed: false");
+        }
+    }
+
+    @Test
+    void sharedObjectOfOwnerAndAliasSwitchedOffTogetherIsReleasedOnceAfterItsUsers() {
+        for (var wrapped : List.of(false, true)) {
+            var graph = new SharedPoolGraph(true, wrapped);
+
+            graph.refresh();
+
+            assertThat(graph.pools).extracting(Pool::closed).containsExactly(1);
+            assertThat(graph.releasedUsers).containsExactlyInAnyOrder("server, pool closed: false", "feature, pool closed: false");
+        }
+    }
+
+    @Test
+    void refreshReleasesOldObjectsWhenWrappedValueThrows() {
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var version = new AtomicInteger(0);
+        var released = new ConcurrentLinkedDeque<String>();
+        var configNode = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> version.incrementAndGet());
+        var conditionNode = addFirstVersionCondition(draw, configNode);
+        draw.addNode(Wrapped.class, null, null, List.of(), List.of(), List.of(), _ -> (Wrapped<Object>) () -> {
+            throw new AssertionError("no value");
+        });
+        draw.addNode(AutoCloseable.class, null, null, List.of(configNode), List.of(configNode), List.of(),
+            _ -> (AutoCloseable) () -> released.add("replaced"));
+        draw.addNode(AutoCloseable.class, null, g -> g.condition(conditionNode).eval(), List.of(conditionNode), List.of(conditionNode), List.of(),
+            _ -> (AutoCloseable) () -> released.add("switched off"));
+        var graph = draw.init();
+
+        graph.refresh(configNode);
+
+        assertThat(released).containsExactlyInAnyOrder("replaced", "switched off");
+    }
+
+    @Test
     void replaceNodeTest() throws Exception {
         var graph = ReferenceGraph.graph();
         var draw = graph.draw.copy();
@@ -668,6 +766,78 @@ class GraphTest {
 
         assertThat(graph.get(outer)).isEqualTo("inner-outer");
         graph.release();
+    }
+
+
+    private static Node<GraphCondition> addFirstVersionCondition(ApplicationGraphDraw draw, Node<Integer> configNode) {
+        return draw.addNode(GraphCondition.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
+            var version = g.get(configNode);
+            return () -> version == 1 ? GraphCondition.ConditionResult.matched("on") : GraphCondition.ConditionResult.failed("off");
+        });
+    }
+
+    private record Pool(AtomicInteger closeCount, CountDownLatch closedLatch) implements AutoCloseable {
+        private int closed() {
+            return this.closeCount.get();
+        }
+
+        @Override
+        public void close() {
+            this.closeCount.incrementAndGet();
+            this.closedLatch.countDown();
+        }
+    }
+
+    /**
+     * <pre>
+     * {@code
+     *   config ___________ pool ______ server
+     *     |                 |
+     * condition ---------- alias ----- feature
+     * }
+     * </pre>
+     * The condition of the alias and the feature fails on the first refresh. The users of the pool check on release that it stays open until they finish.
+     * The feature takes longer than the server, so the pool has to wait for the users of the alias too.
+     */
+    private static class SharedPoolGraph {
+        private final List<Pool> pools = new CopyOnWriteArrayList<>();
+        private final List<String> releasedUsers = new CopyOnWriteArrayList<>();
+        private final ApplicationGraphDraw draw = new ApplicationGraphDraw(GraphTest.class);
+        private final AtomicInteger version = new AtomicInteger(0);
+        private final Node<Integer> config = draw.addNode(Integer.class, null, null, List.of(), List.of(), List.of(), _ -> version.incrementAndGet());
+        private final Node<GraphCondition> condition = addFirstVersionCondition(draw, config);
+        private final InitializedGraph graph;
+
+        private SharedPoolGraph(boolean conditionalPool, boolean wrappedPool) {
+            var pool = this.<Object>addNode(conditionalPool, config, _ -> {
+                var value = new Pool(new AtomicInteger(0), new CountDownLatch(1));
+                this.pools.add(value);
+                return wrappedPool ? new LifecycleWrapper<>(value, _ -> {}, Pool::close) : value;
+            });
+            var alias = this.addNode(true, pool, g -> unwrap(g.get(pool)));
+            this.addNode(conditionalPool, pool, g -> this.user("server", unwrap(g.get(pool)), 50));
+            this.addNode(true, alias, g -> this.user("feature", g.get(alias), 200));
+            this.graph = this.draw.init();
+        }
+
+        private <T> Node<T> addNode(boolean conditional, Node<?> dependency, Graph.Factory<T> factory) {
+            return conditional
+                ? this.draw.addNode(Object.class, null, g -> g.condition(this.condition).eval(),
+                    List.of(this.condition, dependency), List.of(this.condition, dependency), List.of(), factory)
+                : this.draw.addNode(Object.class, null, null, List.of(dependency), List.of(dependency), List.of(), factory);
+        }
+
+        private static Pool unwrap(Object pool) {
+            return (Pool) (pool instanceof Wrapped<?> wrapped ? wrapped.value() : pool);
+        }
+
+        private AutoCloseable user(String name, Pool pool, int releaseMillis) {
+            return () -> this.releasedUsers.add(name + ", pool closed: " + pool.closedLatch().await(releaseMillis, TimeUnit.MILLISECONDS));
+        }
+
+        private void refresh() {
+            this.graph.refresh(this.config);
+        }
     }
 
 
