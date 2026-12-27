@@ -619,6 +619,34 @@ class MaskingRulesTest : AbstractLogAspectTest() {
     }
 
     @Test
+    fun strategyBehindTypealias() {
+        compileRules(
+            rulesOnly,
+            """
+            typealias Full = MaskingFull
+            typealias Last = MaskingKeepLast
+
+            @Json
+            sealed interface Payment
+            """.trimIndent(),
+            """
+            @Json
+            data class Card(@Mask(Full::class) val number: String, @Mask(Last::class) val holder: String) : Payment
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class Order(@Mask(Full::class) val id: String, @Mask(Last::class) val code: String, val payment: Payment)
+            """.trimIndent()
+        )
+
+        assertThat(strategy("Order", "id")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "code")).isEqualTo(MaskingKeepLast::class.java)
+        assertThat(strategy("Order", "payment", "number")).isEqualTo(MaskingFull::class.java)
+        assertThat(strategy("Order", "payment", "holder")).isEqualTo(MaskingKeepLast::class.java)
+    }
+
+    @Test
     fun deprecatedStrategy() {
         allWarningsAsErrors = true
         compileRules(

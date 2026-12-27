@@ -28,6 +28,7 @@ import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isMap
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
 import io.koraframework.ksp.common.generatedClassName
@@ -171,7 +172,7 @@ private class MaskingRulesGenerator(
         val strategy = mask.findValueNoDefault<KSType>("value")
             ?: typeMask?.findValue<KSType>("value")
             ?: resolver.getClassDeclarationByName(resolver.getKSNameFromString(LoggingTypes.maskingFull.canonicalName))!!.asStarProjectedType()
-        return strategy.declaration as KSClassDeclaration
+        return strategy.expandAlias(resolver).declaration as KSClassDeclaration
     }
 
     private fun parse(type: KSClassDeclaration): List<MaskingField> {

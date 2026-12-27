@@ -267,7 +267,7 @@ internal class UnmatchedMaskCollector(
      */
     private fun strategy(mask: KSAnnotation, typeMask: KSAnnotation?): KSClassDeclaration {
         val written = mask.arguments.firstOrNull { it.origin != Origin.SYNTHETIC }?.value as KSType?
-        val strategy = (written ?: typeMask?.findValue<KSType>("value"))?.declaration as KSClassDeclaration?
+        val strategy = (written ?: typeMask?.findValue<KSType>("value"))?.expandAlias(resolver)?.declaration as KSClassDeclaration?
         val isUsable = strategy != null && strategy.typeParameters.isEmpty() && generateSequence<KSDeclaration>(strategy) { it.parentDeclaration }.all { it.isPublic() }
         return if (isUsable) strategy else resolver.getClassDeclarationByName(resolver.getKSNameFromString(LoggingTypes.maskingFull.canonicalName))!!
     }
