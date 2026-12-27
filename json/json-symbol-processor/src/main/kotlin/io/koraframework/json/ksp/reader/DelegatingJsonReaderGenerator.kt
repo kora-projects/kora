@@ -5,7 +5,6 @@ import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.isPrivate
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.squareup.kotlinpoet.*
@@ -17,6 +16,7 @@ import io.koraframework.json.ksp.jsonReaderName
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
+import io.koraframework.ksp.common.KspCommonUtils.internalIfNeeded
 import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
@@ -42,23 +42,16 @@ class DelegatingJsonReaderGenerator {
             CodeBlock.of("valueReader.read(parser)?.let { %T.%N(it) }", className, factory.methodName)
         }
 
-        val typeBuilder = TypeSpec.classBuilder(declaration.jsonReaderName())
+        return TypeSpec.classBuilder(declaration.jsonReaderName())
             .generated(DelegatingJsonReaderGenerator::class)
             .addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "DEPRECATION").build())
+            .internalIfNeeded(declaration)
+            .addSuperinterface(JsonTypes.jsonReader.parameterizedBy(typeName))
             .primaryConstructor(
                 FunSpec.constructorBuilder()
                     .addParameter("valueReader", valueReaderType)
                     .build()
             )
-            .addOriginatingKSFile(declaration)
-        val readerType = JsonTypes.jsonReader.parameterizedBy(typeName)
-        if (!isAccessibleFromPublicApi(declaration)) {
-            return typeBuilder
-                .addSuperinterface(readerType, CodeBlock.of("%T({ parser -> %L })", JsonTypes.jsonReader, value))
-                .build()
-        }
-        return typeBuilder
-            .addSuperinterface(readerType)
             .addProperty(
                 PropertySpec.builder("valueReader", valueReaderType, KModifier.PRIVATE)
                     .initializer("valueReader")
@@ -72,14 +65,8 @@ class DelegatingJsonReaderGenerator {
                     .addStatement("return %L", value)
                     .build()
             )
+            .addOriginatingKSFile(declaration)
             .build()
-    }
-
-    /**
-     * A public `read` can't return a type that is not public, so the reader of such a type implements the interface by delegation.
-     */
-    private fun isAccessibleFromPublicApi(declaration: KSClassDeclaration): Boolean {
-        return generateSequence<KSDeclaration>(declaration) { it.parentDeclaration }.all { it.isPublic() }
     }
 
     fun detectReaderFactory(declaration: KSClassDeclaration): ReaderFactory? {
