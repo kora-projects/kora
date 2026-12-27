@@ -1,6 +1,5 @@
 package io.koraframework.config.hocon;
 
-import com.typesafe.config.Config;
 import com.typesafe.config.ConfigFactory;
 import com.typesafe.config.ConfigIncludeContext;
 import com.typesafe.config.ConfigIncluder;
@@ -9,7 +8,9 @@ import com.typesafe.config.ConfigIncluderFile;
 import com.typesafe.config.ConfigIncluderURL;
 import com.typesafe.config.ConfigObject;
 import com.typesafe.config.ConfigParseOptions;
+import com.typesafe.config.ConfigParseable;
 import com.typesafe.config.ConfigSyntax;
+import com.typesafe.config.impl.Parseable;
 import org.jspecify.annotations.Nullable;
 
 import java.io.File;
@@ -25,8 +26,8 @@ import java.util.Set;
  * A resource that is already being read is not taken from the folder again, so {@code include "application"}
  * in {@code prod/application.conf} reads {@code application.conf} of the classpath root.
  * <p>
- * One instance serves the includes of one resource. Resources from the folder are read with an instance of their own,
- * everything else is read with the default includer, or with the one the options already had.
+ * One instance serves the includes of one resource and only decides where a name is. Reading is left to the default includer,
+ * or to the one the options already had, and only resources from the folder are read with an instance of their own.
  */
 final class ResourceConfigIncluder implements ConfigIncluder, ConfigIncluderFile, ConfigIncluderURL, ConfigIncluderClasspath {
 
@@ -63,22 +64,7 @@ final class ResourceConfigIncluder implements ConfigIncluder, ConfigIncluderFile
 
     @Override
     public ConfigObject include(ConfigIncludeContext context, String what) {
-        if (TrackingConfigIncluder.isUrl(what)) {
-            return this.delegate().include(context.setParseOptions(this.delegateOptions(context)), what);
-        }
-        var options = this.delegateOptions(context);
-        var names = TrackingConfigIncluder.fileNames(what);
-        if (names.contains(what)) {
-            options = options.setSyntax(ConfigSyntax.CONF);
-        }
-        ConfigObject included = null;
-        for (var name : names) {
-            var config = this.parse(name, options);
-            if (config != null) {
-                included = included == null ? config.root() : included.withFallback(config.root());
-            }
-        }
-        return included != null ? included : ConfigFactory.parseResourcesAnySyntax(rootName(what), options).root();
+        return this.delegate().include(new FolderIncludeContext(this.delegateOptions(context)), what);
     }
 
     @Override
@@ -100,16 +86,6 @@ final class ResourceConfigIncluder implements ConfigIncluder, ConfigIncluderFile
         return ConfigFactory.parseResourcesAnySyntax(what, this.delegateOptions(context)).root();
     }
 
-    private @Nullable Config parse(String name, ConfigParseOptions options) {
-        var loader = options.getClassLoader();
-        var sibling = this.folder + name;
-        if (!name.startsWith("/") && !this.reading.contains(sibling) && loader.getResource(sibling) != null) {
-            return ConfigFactory.parseResources(sibling, options.setIncluder(new ResourceConfigIncluder(sibling, this.reading, this.delegate)));
-        }
-        var root = rootName(name);
-        return loader.getResource(root) == null ? null : ConfigFactory.parseResources(root, options);
-    }
-
     private ConfigIncluder delegate() {
         return Objects.requireNonNull(this.delegate);
     }
@@ -118,7 +94,35 @@ final class ResourceConfigIncluder implements ConfigIncluder, ConfigIncluderFile
         return context.parseOptions().setIncluder(this.delegate());
     }
 
-    private static String rootName(String name) {
-        return name.startsWith("/") ? name.substring(1) : name;
+    private final class FolderIncludeContext implements ConfigIncludeContext {
+
+        private final ConfigParseOptions options;
+
+        private FolderIncludeContext(ConfigParseOptions options) {
+            this.options = options;
+        }
+
+        @Override
+        public ConfigParseable relativeTo(String name) {
+            var resourceOptions = this.options.setSyntax(ConfigSyntax.CONF);
+            if (name.startsWith("/")) {
+                return Parseable.newResources(name.substring(1), resourceOptions);
+            }
+            var sibling = folder + name;
+            if (reading.contains(sibling) || this.options.getClassLoader().getResource(sibling) == null) {
+                return Parseable.newResources(name, resourceOptions);
+            }
+            return Parseable.newResources(sibling, resourceOptions.setIncluder(new ResourceConfigIncluder(sibling, reading, delegate)));
+        }
+
+        @Override
+        public ConfigParseOptions parseOptions() {
+            return this.options;
+        }
+
+        @Override
+        public ConfigIncludeContext setParseOptions(ConfigParseOptions options) {
+            return new FolderIncludeContext(options.setSyntax(null).setOriginDescription(null));
+        }
     }
 }

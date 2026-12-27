@@ -135,6 +135,16 @@ class HoconConfigModuleTest {
             .hasMessageContaining("secrets");
     }
 
+    @Test
+    void optionalIncludeIsSkippedWhenItsOwnRequiredIncludeIsMissing(@TempDir Path dir) throws Exception {
+        var main = "include \"secrets\"\nname = app\n";
+
+        assertThat(loadFromJar(dir, "prod/application.conf", Map.of("prod/application.conf", main, "secrets.conf", "include required(\"missing\")\n")).get("name").asString())
+            .isEqualTo("app");
+        assertThat(loadFromJar(dir, "prod/application.conf", Map.of("prod/application.conf", main, "prod/secrets.conf", "include required(file(\"/missing/secrets.conf\"))\n")).get("name").asString())
+            .isEqualTo("app");
+    }
+
     private static Config loadFromJar(Path dir, String resource, Map<String, String> entries) throws Exception {
         var jar = Files.createTempFile(dir, "config", ".jar");
         try (var out = new JarOutputStream(Files.newOutputStream(jar))) {

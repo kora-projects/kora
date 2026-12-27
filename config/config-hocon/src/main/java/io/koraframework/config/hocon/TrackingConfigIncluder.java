@@ -67,10 +67,15 @@ final class TrackingConfigIncluder implements ConfigIncluder, ConfigIncluderFile
     }
 
     /**
-     * Records the files even if they do not exist yet, so that the watcher picks them up once they are created
+     * Records the files the way HOCON names them, even if they do not exist yet, so that the watcher picks them up
+     * once they are created: a name with a .conf/.json/.properties extension is that one file,
+     * any other name is loaded from name.conf, name.json and name.properties.
      */
     private void track(Path dir, String what) {
-        for (var name : fileNames(what)) {
+        var names = what.endsWith(".conf") || what.endsWith(".json") || what.endsWith(".properties")
+            ? List.of(what)
+            : List.of(what + ".conf", what + ".json", what + ".properties");
+        for (var name : names) {
             try {
                 var path = dir.resolve(name).toAbsolutePath();
                 if (!Files.isDirectory(path)) {
@@ -82,18 +87,8 @@ final class TrackingConfigIncluder implements ConfigIncluder, ConfigIncluderFile
         }
     }
 
-    /**
-     * @return names that HOCON loads for the included one: a name with a .conf/.json/.properties extension is that one file,
-     * any other name is loaded from name.conf, name.json and name.properties
-     */
-    static List<String> fileNames(String what) {
-        return what.endsWith(".conf") || what.endsWith(".json") || what.endsWith(".properties")
-            ? List.of(what)
-            : List.of(what + ".conf", what + ".json", what + ".properties");
-    }
-
     @SuppressWarnings("deprecation") // the same check the default includer makes
-    static boolean isUrl(String what) {
+    private static boolean isUrl(String what) {
         try {
             new URL(what);
             return true;
