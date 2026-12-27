@@ -11,6 +11,7 @@ import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
+import io.koraframework.kora.app.ksp.KoraAppUtils.expandAlias
 import io.koraframework.kora.app.ksp.KoraAppUtils.validateComponent
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
@@ -166,6 +167,11 @@ class KoraAppProcessor(
                 && name != "toString"
                 && it.returnType != null && !it.returnType!!.isVoid() // todo find out a better way to filter object methods
         }
+        fun factoryModuleMethods(module: KSClassDeclaration): Sequence<KSFunctionDeclaration> {
+            val isDataClass = Modifier.DATA in module.modifiers
+            return module.getAllFunctions().filter(filterObjectMethods)
+                .filterNot { isDataClass && it.origin == Origin.SYNTHETIC && it.parentDeclaration == module }
+        }
         val mixedInComponents = declaration.getAllFunctions()
             .filter(filterObjectMethods)
             .toMutableList()
@@ -200,7 +206,7 @@ class KoraAppProcessor(
             for (func in module.element.getDeclaredFunctions().filter(filterObjectMethods)) {
                 annotatedModuleComponentsTmp.add(ComponentDeclaration.fromModule(ctx, module, func))
                 if (func.isAnnotationPresent(CommonClassNames.factoryModule)) {
-                    val returnTypeDecl = func.returnType?.resolve()?.declaration
+                    val returnTypeDecl = func.returnType?.resolve()?.expandAlias(ctx.resolver)?.declaration
                     if (returnTypeDecl !is KSClassDeclaration) {
                         throw ProcessingErrorException(
                             """
@@ -216,8 +222,7 @@ class KoraAppProcessor(
                     }
                     val methodTag = TagUtils.parseTagValue(func)
                     val methodModule = ModuleDeclaration.FactoryModule(returnTypeDecl, methodTag)
-                    returnTypeDecl.getAllFunctions()
-                        .filter(filterObjectMethods)
+                    factoryModuleMethods(returnTypeDecl)
                         .forEach { innerFunc -> factoryModuleComponents.add(ComponentDeclaration.fromModule(ctx, methodModule, innerFunc)) }
                 }
             }
@@ -239,11 +244,10 @@ class KoraAppProcessor(
         for (func in mixedInComponents) {
             allComponents.add(ComponentDeclaration.fromModule(ctx, rootModule, func))
             if (func.isAnnotationPresent(CommonClassNames.factoryModule)) {
-                val returnTypeDecl = func.returnType?.resolve()?.declaration as? KSClassDeclaration ?: continue
+                val returnTypeDecl = func.returnType?.resolve()?.expandAlias(ctx.resolver)?.declaration as? KSClassDeclaration ?: continue
                 val methodTag = TagUtils.parseTagValue(func)
                 val methodModule = ModuleDeclaration.FactoryModule(returnTypeDecl, methodTag)
-                returnTypeDecl.getAllFunctions()
-                    .filter(filterObjectMethods)
+                factoryModuleMethods(returnTypeDecl)
                     .forEach { innerFunc -> allComponents.add(ComponentDeclaration.fromModule(ctx, methodModule, innerFunc)) }
             }
         }

@@ -14,6 +14,7 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.kora.app.ksp.KoraAppUtils.findSinglePublicConstructor
 import io.koraframework.kora.app.ksp.KoraAppUtils.validateComponent
+import io.koraframework.kora.app.ksp.KoraAppUtils.validateFactoryIsNotSuspend
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.CommonAopUtils.hasAopAnnotations
@@ -21,6 +22,7 @@ import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.TagUtils.parseTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
+import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : BaseSymbolProcessor(environment) {
     companion object {
@@ -51,9 +53,13 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Base
 
     override fun finishProcessing() {
         val resolver = lastResolver ?: return
-        for (submodule in submodules) {
-            val declaration = resolver.classDeclaration(submodule) ?: continue
-            generateSubmodule(resolver, declaration)
+        try {
+            for (submodule in submodules) {
+                val declaration = resolver.classDeclaration(submodule) ?: continue
+                generateSubmodule(resolver, declaration)
+            }
+        } catch (e: ProcessingErrorException) {
+            e.printError(kspLogger)
         }
     }
 
@@ -170,6 +176,7 @@ class KoraSubmoduleProcessor(val environment: SymbolProcessorEnvironment) : Base
             val type = module.toClassName()
             companion.addProperty(PropertySpec.builder(moduleName, type).initializer("object : %T {}", type).build())
             for (component in module.getDeclaredFunctions()) {
+                component.validateFactoryIsNotSuspend(component.returnType!!.resolve())
                 val componentType = component.returnType!!.toTypeName()
                 val mb = FunSpec.builder("_component" + componentCounter++)
                     .returns(componentType)
