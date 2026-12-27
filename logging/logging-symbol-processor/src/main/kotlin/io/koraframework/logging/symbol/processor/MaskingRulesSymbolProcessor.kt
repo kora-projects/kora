@@ -8,6 +8,7 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
+import com.google.devtools.ksp.symbol.Origin
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FileSpec
@@ -156,9 +157,13 @@ private class MaskingRulesGenerator(
         }
     }
 
+    /**
+     * @return the strategy of the field annotation when its value is written out, even if it repeats the default one, otherwise the strategy of the type
+     */
     private fun maskStrategy(mask: KSAnnotation, typeMask: KSAnnotation?): KSClassDeclaration {
+        val isWritten = mask.arguments.any { it.origin != Origin.SYNTHETIC }
         val strategy = mask.findValueNoDefault<KSType>("value")
-            ?: typeMask?.findValue<KSType>("value")
+            ?: typeMask?.takeIf { !isWritten }?.findValue<KSType>("value")
             ?: resolver.getClassDeclarationByName(resolver.getKSNameFromString(LoggingTypes.maskingFull.canonicalName))!!.asStarProjectedType()
         return strategy.declaration as KSClassDeclaration
     }
