@@ -250,16 +250,20 @@ class ConfigParserGenerator(private val resolver: Resolver) {
                     .build()
             )
         }
+        for (field in optional.drop(1)) {
+            val getter = FunSpec.getterBuilder()
+                .addStatement(
+                    "return if (_config.get(%N) is %T.NullValue) this._requiredOnly.%N else this.%N",
+                    "_${field.name}_path", ConfigClassNames.configValue, field.name, "_${field.name}_value"
+                )
+                .build()
+            values.addProperty(PropertySpec.builder("_${field.name}_later", field.typeName, KModifier.PRIVATE).getter(getter).build())
+        }
         optional.forEachIndexed { i, field ->
             val known = required.plus(optional.take(i)).map(::value)
             val default = FunSpec.builder("_${field.name}_default").returns(field.typeName)
             if (i < optional.lastIndex) {
-                val later = optional.drop(i + 1).map {
-                    CodeBlock.of(
-                        "%N = if (_config.get(%N) is %T.NullValue) this._requiredOnly.%N else this.%N",
-                        it.name, "_${it.name}_path", ConfigClassNames.configValue, it.name, "_${it.name}_value"
-                    )
-                }
+                val later = optional.drop(i + 1).map { CodeBlock.of("%N = this.%N", it.name, "_${it.name}_later") }
                 default.addStatement("val later = this._configured.drop(%L)", i + 1)
                 default.controlFlow("if (true in later)") {
                     controlFlow("if (false in later && true !in this._configured.take(%L))", i) {
