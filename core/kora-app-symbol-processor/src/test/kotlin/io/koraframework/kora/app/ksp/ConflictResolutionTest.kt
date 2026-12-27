@@ -335,4 +335,28 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
         @JvmField
         val EVENTS: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
     }
+
+    @Test
+    fun testDefaultRootComponentSurvivesDisabledOverride() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun disabled(): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+
+                @Root
+                @DefaultComponent
+                fun defaultService(): String = "default"
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun overrideService(): String = "override"
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val defaultNode = draw.nodes.single { it.type() == String::class.java && it.condition() == null }
+        assertThat(graph.get(defaultNode)).isEqualTo("default")
+    }
 }

@@ -83,11 +83,10 @@ class GraphBuilder {
                 continue
             }
             if (maybeRoot.isDefault()) {
-                // a default root overridden by a non default component is replaced with the override, same as a dependency on it would be
+                // Replace the default root only when its override can always start.
                 val overrides = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, DependencyClaim(maybeRoot.type, maybeRoot.tag, ONE_REQUIRED, maybeRoot.source))
                     .filter { !it.declaration.isDefault() }
-                // several overrides resolve only when all of them are conditional, otherwise the default root is kept as before
-                if (overrides.size == 1 || overrides.size > 1 && overrides.all { it.declaration.condition != null }) {
+                if (overrides.size == 1 && overrides.single().declaration.condition == null) {
                     overrides.forEach { rootIndexes.add(it.index) }
                     continue
                 }

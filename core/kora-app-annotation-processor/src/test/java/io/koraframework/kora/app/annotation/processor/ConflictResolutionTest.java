@@ -324,4 +324,29 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
         draw.init();
         assertThat(EVENTS).containsExactly("create user", "init user");
     }
+
+    @Test
+    public void testDefaultRootComponentSurvivesDisabledOverride() {
+        var failed = ConditionalComponentTest.FailedCondition.class.getCanonicalName();
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Tag(%1$s.class)
+                default GraphCondition disabled() { return new %1$s(); }
+
+                @Root
+                @DefaultComponent
+                default String defaultService() { return "default"; }
+
+                @Root
+                @Conditional(tag = %1$s.class)
+                default String overrideService() { return "override"; }
+            }
+            """.formatted(failed));
+        var graph = draw.init();
+        var defaultNode = draw.getNodes().stream()
+            .filter(node -> node.type().equals(String.class) && node.condition() == null)
+            .findFirst().orElseThrow();
+        assertThat(graph.get(defaultNode)).isEqualTo("default");
+    }
 }
