@@ -74,6 +74,18 @@ class OkHttpClientTest extends HttpClientTest {
     }
 
     @Test
+    void getFirstReturnsFirstValueOfRepeatedHeader() {
+        var headers = new OkHttpHeaders(new Headers.Builder()
+            .add("Set-Cookie", "a=1")
+            .add("set-cookie", "b=2")
+            .build());
+
+        assertThat(headers.getFirst("SET-COOKIE")).isEqualTo("a=1");
+        assertThat(headers.getFirst("x-missing")).isNull();
+    }
+
+
+    @Test
     void getAllOfAbsentHeaderIsNull() {
         var headers = new OkHttpHeaders(Headers.of("a", "1"));
 
