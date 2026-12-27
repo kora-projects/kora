@@ -7,10 +7,12 @@ import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class EnumTest extends AbstractJsonAnnotationProcessorTest {
     JsonReader<String> stringReader = JsonParser::getValueAsString;
@@ -123,6 +125,28 @@ public class EnumTest extends AbstractJsonAnnotationProcessorTest {
         compileResult.assertSuccess();
         var reader = reader("TestEnum", stringReader);
         assertThat(reader.read("null")).isEqualTo(enumConstant("TestEnum", "UNKNOWN"));
+    }
+
+    @Test
+    public void testEnumReaderFactoryWithCheckedException() {
+        compile("""
+            @Json
+            public enum TestEnum {
+              VALUE1;
+
+              @JsonReader
+              public static TestEnum fromValue(String value) throws java.io.IOException {
+                if (value.equals("VALUE1")) return VALUE1;
+                throw new java.io.IOException(value);
+              }
+            }
+            """);
+
+        compileResult.assertSuccess();
+        assertThat(compileResult.warnings()).isEmpty();
+        var reader = reader("TestEnum", stringReader);
+        assertThat(reader.read("\"VALUE1\"")).isEqualTo(enumConstant("TestEnum", "VALUE1"));
+        assertThatThrownBy(() -> reader.read("\"something\"")).isExactlyInstanceOf(IOException.class).hasMessage("something");
     }
 
     @Test

@@ -21,7 +21,7 @@ import javax.lang.model.element.TypeElement;
  */
 public class DelegatingReaderGenerator {
 
-    public record DelegatingRead(TypeName valueType, String methodName, boolean valueNullable) {}
+    public record DelegatingRead(TypeName valueType, String methodName, boolean valueNullable, boolean declaresExceptions) {}
 
     public TypeSpec generate(TypeElement typeElement) {
         var typeName = ClassName.get(typeElement);
@@ -31,20 +31,20 @@ public class DelegatingReaderGenerator {
         }
         var valueReaderType = ParameterizedTypeName.get(JsonTypes.jsonReader, factory.valueType().box());
 
-        var readBuilder = MethodSpec.methodBuilder("read")
+        var body = CodeBlock.builder();
+        if (factory.valueNullable()) {
+            body.addStatement("return $T.$N(this.valueReader.read(__parser))", typeName, factory.methodName());
+        } else {
+            body.addStatement("var value = this.valueReader.read(__parser)")
+                .addStatement("return value == null ? null : $T.$N(value)", typeName, factory.methodName());
+        }
+        var read = MethodSpec.methodBuilder("read")
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addParameter(JsonTypes.jsonParser, "__parser")
             .returns(typeName.withoutAnnotations().annotated(CommonClassNames.nullableAnnotation))
             .addAnnotation(Override.class);
-        if (factory.valueNullable()) {
-            readBuilder.addStatement("return $T.$N(this.valueReader.read(__parser))", typeName, factory.methodName());
-        } else {
-            readBuilder.addStatement("var value = this.valueReader.read(__parser)")
-                .addStatement("return value == null ? null : $T.$N(value)", typeName, factory.methodName());
-        }
-        var read = readBuilder.build();
 
-        return TypeSpec.classBuilder(JsonUtils.jsonReaderName(typeElement))
+        var typeBuilder = TypeSpec.classBuilder(JsonUtils.jsonReaderName(typeElement))
             .addAnnotation(AnnotationUtils.generated(DelegatingReaderGenerator.class))
             .addSuperinterface(ParameterizedTypeName.get(JsonTypes.jsonReader, typeName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -54,8 +54,31 @@ public class DelegatingReaderGenerator {
                 .addModifiers(Modifier.PUBLIC)
                 .addParameter(valueReaderType, "valueReader")
                 .addStatement("this.valueReader = valueReader")
-                .build())
-            .addMethod(read)
+                .build());
+        if (factory.declaresExceptions()) {
+            read.beginControlFlow("try")
+                .addCode(body.build())
+                .nextControlFlow("catch ($T e)", Throwable.class)
+                .addStatement("throw rethrow(e)")
+                .endControlFlow();
+            return typeBuilder.addMethod(read.build()).addMethod(this.rethrowMethod()).build();
+        }
+        return typeBuilder.addMethod(read.addCode(body.build()).build()).build();
+    }
+
+    /**
+     * {@code JsonReader#read} declares no checked exceptions, so an exception declared by the factory is rethrown as is through a generic {@code throws} clause.
+     */
+    private MethodSpec rethrowMethod() {
+        var exceptionType = TypeVariableName.get("E", Throwable.class);
+        return MethodSpec.methodBuilder("rethrow")
+            .addAnnotation(AnnotationSpec.builder(SuppressWarnings.class).addMember("value", "$S", "unchecked").build())
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addTypeVariable(exceptionType)
+            .returns(RuntimeException.class)
+            .addParameter(Throwable.class, "e")
+            .addException(exceptionType)
+            .addStatement("throw ($T) e", exceptionType)
             .build();
     }
 
@@ -96,6 +119,6 @@ public class DelegatingReaderGenerator {
                 factory);
         }
         var valueNullable = CommonUtils.isNullable(factory.getParameters().get(0));
-        return new DelegatingRead(TypeName.get(factory.getParameters().get(0).asType()), factory.getSimpleName().toString(), valueNullable);
+        return new DelegatingRead(TypeName.get(factory.getParameters().get(0).asType()), factory.getSimpleName().toString(), valueNullable, !factory.getThrownTypes().isEmpty());
     }
 }

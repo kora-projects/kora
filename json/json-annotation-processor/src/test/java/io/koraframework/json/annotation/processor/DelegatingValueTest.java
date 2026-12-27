@@ -6,10 +6,12 @@ import io.koraframework.json.common.JsonWriter;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class DelegatingValueTest extends AbstractJsonAnnotationProcessorTest {
     JsonReader<Long> longReader = JsonParser::getLongValue;
@@ -58,6 +60,24 @@ public class DelegatingValueTest extends AbstractJsonAnnotationProcessorTest {
         compileResult.assertSuccess();
         var mapper = mapper("Sku", List.of(stringReader), List.of(stringWriter));
         mapper.verify(newObject("Sku", String.class, "ABC"), "\"ABC\"");
+    }
+
+    @Test
+    public void testDelegatingReaderFactoryWithCheckedException() throws Exception {
+        compile("""
+            public record Sku(String code) {
+              @JsonReader
+              public static Sku parse(@Nullable String v) throws java.io.IOException {
+                if (v == null) throw new java.io.IOException("empty");
+                return new Sku(v);
+              }
+            }
+            """);
+        compileResult.assertSuccess();
+        assertThat(compileResult.warnings()).isEmpty();
+        var reader = reader("Sku", stringReader);
+        assertThat(reader.read("\"ABC\"")).isEqualTo(newObject("Sku", String.class, "ABC"));
+        assertThatThrownBy(() -> reader.read("null")).isExactlyInstanceOf(IOException.class).hasMessage("empty");
     }
 
     @Test
