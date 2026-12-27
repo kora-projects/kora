@@ -422,4 +422,17 @@ class AopAnnotationProcessorTest : AbstractSymbolProcessorTest() {
             .isInstanceOf(ClassNotFoundException::class.java)
     }
 
+
+    @Test
+    fun aspectOnAbstractClassWithoutGeneratedImplementationIsCompileError() {
+        val failure = compile0(listOf(AopSymbolProcessorProvider()), """
+            @io.koraframework.aop.ksp.TestAnnotation1("test")
+            abstract class AopTarget {
+                abstract fun execute()
+            }
+        """.trimIndent()).assertFailure()
+
+        assertThat(failure.messages.filter { it.contains("AOP aspect cannot be applied to abstract class") })
+            .hasSize(1)
+    }
 }

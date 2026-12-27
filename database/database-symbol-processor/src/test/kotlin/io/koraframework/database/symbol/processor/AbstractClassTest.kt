@@ -83,4 +83,40 @@ class AbstractClassTest : AbstractJdbcRepositoryTest() {
         assertThat(failure.messages.joinToString("\n"))
             .contains("Fix:")
     }
+
+    @Test
+    fun testAspectOnOneOverloadDoesNotCoverAnother() {
+        val failure = compile0(listOf(RepositorySymbolProcessorProvider(), AopSymbolProcessorProvider()), """
+            import io.koraframework.logging.common.annotation.Log
+
+            @Repository
+            abstract class TestRepository : JdbcRepository {
+                @Log
+                internal open fun query(value: Int) {}
+
+                @Log
+                @Query("INSERT INTO table(value) VALUES (:value)")
+                abstract fun query(value: String)
+            }
+        """.trimIndent()).assertFailure()
+
+        assertThat(failure.messages.filter { it.contains("AOP aspect cannot be applied to abstract class") })
+            .hasSize(1)
+    }
+
+    @Test
+    fun testAbstractRepositoryPropagatesParameterAspect() {
+        compile0(listOf(RepositorySymbolProcessorProvider(), AopSymbolProcessorProvider()), """
+            import io.koraframework.logging.common.annotation.Log
+
+            @Repository
+            abstract class TestRepository : JdbcRepository {
+                @Log
+                @Query("INSERT INTO table(value) VALUES (:value)")
+                abstract fun query(@Log value: String)
+            }
+        """.trimIndent()).assertSuccess()
+
+        assertThat(loadClass("\$TestRepository_Impl__AopProxy")).isNotNull()
+    }
 }
