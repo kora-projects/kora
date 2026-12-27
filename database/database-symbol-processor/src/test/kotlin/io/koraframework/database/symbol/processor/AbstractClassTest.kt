@@ -4,6 +4,11 @@ import io.koraframework.aop.symbol.processor.AopSymbolProcessorProvider
 import io.koraframework.database.symbol.processor.jdbc.AbstractJdbcRepositoryTest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
+import org.slf4j.ILoggerFactory
+import org.slf4j.Logger
+import kotlin.reflect.KVisibility
+import kotlin.reflect.full.declaredMemberFunctions
 
 class AbstractClassTest : AbstractJdbcRepositoryTest() {
 
@@ -67,14 +72,18 @@ class AbstractClassTest : AbstractJdbcRepositoryTest() {
     @Test
     fun testAbstractClassRepositoryWithUnpropagatedAspect() {
         val failure = compile0(listOf(RepositorySymbolProcessorProvider(), AopSymbolProcessorProvider()), """
+            abstract class BaseRepository {
+                @io.koraframework.logging.common.annotation.Log
+                internal open fun ordinary() {}
+            }
+
             @Repository
-            abstract class TestRepository : JdbcRepository {
+            abstract class TestRepository : BaseRepository(), JdbcRepository {
                 @io.koraframework.logging.common.annotation.Log
                 @Query("INSERT INTO table(value) VALUES (:value)")
                 abstract fun query(value: String)
 
-                @io.koraframework.logging.common.annotation.Log
-                internal open fun ordinary() {}
+                override fun ordinary() {}
             }
         """.trimIndent()).assertFailure()
 
@@ -89,10 +98,14 @@ class AbstractClassTest : AbstractJdbcRepositoryTest() {
         val failure = compile0(listOf(RepositorySymbolProcessorProvider(), AopSymbolProcessorProvider()), """
             import io.koraframework.logging.common.annotation.Log
 
-            @Repository
-            abstract class TestRepository : JdbcRepository {
+            abstract class BaseRepository {
                 @Log
                 internal open fun query(value: Int) {}
+            }
+
+            @Repository
+            abstract class TestRepository : BaseRepository(), JdbcRepository {
+                override fun query(value: Int) {}
 
                 @Log
                 @Query("INSERT INTO table(value) VALUES (:value)")
@@ -118,5 +131,44 @@ class AbstractClassTest : AbstractJdbcRepositoryTest() {
         """.trimIndent()).assertSuccess()
 
         assertThat(loadClass("\$TestRepository_Impl__AopProxy")).isNotNull()
+    }
+
+    @Test
+    fun testAspectRunsOnInternalOpenRepositoryMethod() {
+        compile0(listOf(RepositorySymbolProcessorProvider(), AopSymbolProcessorProvider()), """
+            import io.koraframework.logging.common.annotation.Log
+
+            @Repository
+            abstract class TestRepository : JdbcRepository {
+                var calls = 0
+                    private set
+
+                @Log
+                internal open fun validate() {
+                    calls++
+                }
+
+                fun callValidate(): Int {
+                    validate()
+                    return calls
+                }
+            }
+        """.trimIndent()).assertSuccess()
+
+        val logger = Mockito.mock(Logger::class.java)
+        val loggerFactory = Mockito.mock(ILoggerFactory::class.java)
+        Mockito.`when`(loggerFactory.getLogger("${testPackage()}.\$TestRepository_Impl.validate")).thenReturn(logger)
+        val implementation = loadClass("\$TestRepository_Impl")
+        val proxy = loadClass("\$TestRepository_Impl__AopProxy")
+        for (type in listOf(implementation, proxy)) {
+            val method = type.kotlin.declaredMemberFunctions.single { it.name == "validate" }
+            assertThat(method.visibility).isEqualTo(KVisibility.INTERNAL)
+        }
+
+        val repository = newObject("\$TestRepository_Impl__AopProxy", executor, loggerFactory)
+
+        assertThat(repository.invoke<Int>("callValidate")).isEqualTo(1)
+        Mockito.verify(logger).info(">")
+        Mockito.verify(logger).info("<")
     }
 }
