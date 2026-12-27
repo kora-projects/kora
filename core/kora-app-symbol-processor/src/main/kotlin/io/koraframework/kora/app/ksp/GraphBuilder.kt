@@ -2,6 +2,7 @@ package io.koraframework.kora.app.ksp
 
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.isOpen
+import com.google.devtools.ksp.isProtected
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Modifier
@@ -488,7 +489,8 @@ class GraphBuilder {
         }
 
         for (fn in claimTypeDeclaration.getAllFunctions()) {
-            if (!fn.isOpen() || fn.modifiers.contains(Modifier.PRIVATE)) {
+            // a protected member cannot be called on the delegate, so the proxy keeps the inherited implementation
+            if (!fn.isOpen() || fn.modifiers.contains(Modifier.PRIVATE) || fn.isProtected()) {
                 continue
             }
             if (fn.simpleName.asString() in setOf("equals", "hashCode", "toString")) {
@@ -513,6 +515,9 @@ class GraphBuilder {
             type.addFunction(method.build())
         }
         for (allProperty in claimTypeDeclaration.getAllProperties()) {
+            if (allProperty.isProtected()) {
+                continue
+            }
             val prop = PropertySpec.builder(allProperty.simpleName.asString(), allProperty.type.resolve().toTypeName(), KModifier.OVERRIDE)
                 .getter(
                     FunSpec.getterBuilder()
@@ -596,6 +601,17 @@ class GraphBuilder {
             val declIdx: Int
             val proxyComponentDeclaration: ComponentDeclaration
             if (proxyComponentDeclarations.isEmpty()) {
+                val protectedAbstractMember = claimTypeDeclaration.getAllFunctions()
+                    .firstOrNull { it.isProtected() && Modifier.ABSTRACT in it.modifiers }?.simpleName
+                    ?: claimTypeDeclaration.getAllProperties()
+                        .firstOrNull { it.isProtected() && Modifier.ABSTRACT in it.modifiers }?.simpleName
+                if (protectedAbstractMember != null) {
+                    throw cycleException(
+                        frame, prevFrame, dependencyClaim,
+                        "Kora cannot generate a cycle-breaking proxy for ${DependencySourceFormatter.type(dependencyClaim.type)} with protected abstract member '${protectedAbstractMember.asString()}'.",
+                        "Depend on an interface implemented by the component, or inject the dependency lazily with ValueOf<T> or PromiseOf<T>."
+                    )
+                }
                 val generatedDeclaration = generatePromisedProxy(ctx, claimTypeDeclaration)
                 if (generatedDeclaration.isTemplate()) {
                     templateDeclarations.add(generatedDeclaration)

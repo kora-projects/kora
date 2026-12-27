@@ -4,6 +4,8 @@ import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 open class DependencyTest : AbstractKoraAppProcessorTest() {
     @Test
@@ -58,6 +60,62 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
             }
         """.trimIndent()
         )
+    }
+
+    @Test
+    fun cycleProxyOfOpenClassWithInheritedProtectedFunction() {
+        compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                abstract class Base {
+                    protected open fun hook(): Int = 1
+                    protected open val protectedVal: Int = 1
+                    open fun hello() = "hello"
+                }
+                open class Class1 : Base()
+                class Class2(val value: Class1)
+
+                @Root
+                fun class1(value: Class2) = Class1()
+
+                fun class2(value: Class1) = Class2(value)
+            }
+            """.trimIndent()
+        ).init()
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun cycleProxyOfAbstractClassWithProtectedAbstractMember(property: Boolean) {
+        val member = if (property) "val hook: Int" else "fun hook(): Int"
+        val implementation = if (property) "val hook = 1" else "fun hook() = 1"
+        Assertions.assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    abstract class Base {
+                        protected abstract $member
+                    }
+                    class Class1 : Base() {
+                        override $implementation
+                    }
+                    class Class2(val value: Base)
+
+                    @Root
+                    fun class1(value: Class2): Base = Class1()
+
+                    fun class2(value: Base) = Class2(value)
+                }
+                """.trimIndent()
+            )
+        }.isInstanceOf(CompilationErrorException::class.java)
+
+        val messages = compileResult.assertFailure().messages.joinToString("\n")
+        Assertions.assertThat(messages)
+            .contains("protected abstract member 'hook'")
+            .contains("Depend on an interface")
     }
 
     @Test
