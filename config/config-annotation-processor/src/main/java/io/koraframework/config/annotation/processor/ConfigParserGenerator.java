@@ -401,24 +401,26 @@ public class ConfigParserGenerator {
      */
     private TypeSpec buildValuesType(DeclaredType type, TypeElement element, List<ConfigUtils.ConfigField> fields) {
         var mapperName = NameUtils.generatedType(element, ConfigClassNames.configValueMapper);
+        var configType = fullyQualified(ConfigClassNames.objectValue);
         var values = TypeSpec.classBuilder(valuesTypeName(element))
             .addOriginatingElement(element)
             .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
             .addModifiers(Modifier.PRIVATE, Modifier.FINAL)
             .addSuperinterface(type)
-            .addField(ConfigClassNames.objectValue, "_config", Modifier.PRIVATE, Modifier.FINAL)
+            .addField(configType, "_config", Modifier.PRIVATE, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder()
                 .addModifiers(Modifier.PRIVATE)
-                .addParameter(ConfigClassNames.objectValue, "_config")
+                .addParameter(configType, "_config")
                 .addStatement("this._config = _config")
                 .build());
         for (var field : fields) {
-            values.addField(field.typeName(), "_" + field.name() + "_value", Modifier.PRIVATE);
+            var fieldType = fullyQualified(field.typeName());
+            values.addField(fieldType, "_" + field.name() + "_value", Modifier.PRIVATE);
             values.addField(TypeName.BOOLEAN, "_" + field.name() + "_ready", Modifier.PRIVATE);
             values.addMethod(MethodSpec.methodBuilder(field.name())
                 .addAnnotation(Override.class)
                 .addModifiers(Modifier.PUBLIC)
-                .returns(field.typeName())
+                .returns(fieldType)
                 .beginControlFlow("if (!this._$L_ready)", field.name())
                 .addStatement("this._$L_value = $L.this.parse_$L($L)", field.name(), mapperName, field.name(), field.hasDefault() ? "this, this._config" : "this._config")
                 .addStatement("this._$L_ready = true", field.name())
@@ -428,12 +430,20 @@ public class ConfigParserGenerator {
             if (field.hasDefault()) {
                 values.addMethod(MethodSpec.methodBuilder("_" + field.name() + "_default")
                     .addModifiers(Modifier.PRIVATE)
-                    .returns(field.typeName())
-                    .addStatement("return $T.super.$L()", ClassName.get(element), field.name())
+                    .returns(fieldType)
+                    .addStatement("return $T.super.$L()", fullyQualified(ClassName.get(element)), field.name())
                     .build());
             }
         }
         return values.build();
+    }
+
+    /**
+     * The body of a class that implements the config interface sees the nested types of that interface and of its parents,
+     * and they hide imports and classes of the package with the same simple name. A type variable name is written as it is.
+     */
+    private static TypeName fullyQualified(TypeName type) {
+        return TypeVariableName.get(type.toString());
     }
 
     private TypeSpec buildConfigInterfaceRecord(TypeElement typeElement, List<ConfigUtils.ConfigField> fields) {
