@@ -108,6 +108,51 @@ class EnumTest : AbstractJsonSymbolProcessorTest() {
     }
 
     @Test
+    fun testEnumReaderFactoryWithTypealiasOfNullableValue() {
+        allWarningsAsErrors = true
+        compile("""
+            typealias RawValue = String?
+
+            @Json
+            enum class TestEnum {
+              VALUE1, UNKNOWN;
+
+              companion object {
+                @JsonReader
+                fun fromValue(value: RawValue): TestEnum = if (value == null) UNKNOWN else VALUE1
+              }
+            }
+
+            @KoraApp
+            interface TestApp : io.koraframework.json.common.JsonModule {
+              @Root
+              fun root(r: io.koraframework.json.common.JsonReader<TestEnum>): Any = r
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+        reader("TestEnum", stringReader).assertRead("null", enumConstant("TestEnum", "UNKNOWN"))
+    }
+
+    @Test
+    fun testDeprecatedEnumReaderFactory() {
+        allWarningsAsErrors = true
+        compile("""
+            @Json
+            enum class TestEnum {
+              VALUE1, UNKNOWN;
+
+              companion object {
+                @Deprecated("test")
+                @JsonReader
+                fun fromValue(value: String): TestEnum = if (value == "value1") VALUE1 else UNKNOWN
+              }
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+        reader("TestEnum", stringReader).assertRead("\"value1\"", enumConstant("TestEnum", "VALUE1"))
+    }
+
+    @Test
     fun testReaderFactoryOfInternalEnumReturningTypealias() {
         compile("""
             internal typealias TestAlias = TestEnum

@@ -5,6 +5,9 @@ import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.isPrivate
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -33,22 +36,50 @@ class DelegatingJsonReaderGenerator {
             ?: throw ProcessingErrorException("No @JsonReader factory method found on ${declaration.simpleName.asString()}", declaration)
         val valueReaderType = JsonTypes.jsonReader.parameterizedBy(factory.valueType)
 
-        val delegate = if (factory.valueNullable) {
-            CodeBlock.of("%T({ parser -> %T.%N(valueReader.read(parser)) })", JsonTypes.jsonReader, className, factory.methodName)
+        val value = if (factory.valueNullable) {
+            CodeBlock.of("%T.%N(valueReader.read(parser))", className, factory.methodName)
         } else {
-            CodeBlock.of("%T({ parser -> valueReader.read(parser)?.let { %T.%N(it) } })", JsonTypes.jsonReader, className, factory.methodName)
+            CodeBlock.of("valueReader.read(parser)?.let { %T.%N(it) }", className, factory.methodName)
         }
 
-        return TypeSpec.classBuilder(declaration.jsonReaderName())
+        val typeBuilder = TypeSpec.classBuilder(declaration.jsonReaderName())
             .generated(DelegatingJsonReaderGenerator::class)
-            .addSuperinterface(JsonTypes.jsonReader.parameterizedBy(typeName), delegate)
+            .addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "DEPRECATION").build())
             .primaryConstructor(
                 FunSpec.constructorBuilder()
                     .addParameter("valueReader", valueReaderType)
                     .build()
             )
             .addOriginatingKSFile(declaration)
+        val readerType = JsonTypes.jsonReader.parameterizedBy(typeName)
+        if (!isAccessibleFromPublicApi(declaration)) {
+            return typeBuilder
+                .addSuperinterface(readerType, CodeBlock.of("%T({ parser -> %L })", JsonTypes.jsonReader, value))
+                .build()
+        }
+        return typeBuilder
+            .addSuperinterface(readerType)
+            .addProperty(
+                PropertySpec.builder("valueReader", valueReaderType, KModifier.PRIVATE)
+                    .initializer("valueReader")
+                    .build()
+            )
+            .addFunction(
+                FunSpec.builder("read")
+                    .addModifiers(KModifier.OVERRIDE)
+                    .addParameter("parser", JsonTypes.jsonParser)
+                    .returns(typeName.copy(nullable = true))
+                    .addStatement("return %L", value)
+                    .build()
+            )
             .build()
+    }
+
+    /**
+     * A public `read` can't return a type that is not public, so the reader of such a type implements the interface by delegation.
+     */
+    private fun isAccessibleFromPublicApi(declaration: KSClassDeclaration): Boolean {
+        return generateSequence<KSDeclaration>(declaration) { it.parentDeclaration }.all { it.isPublic() }
     }
 
     fun detectReaderFactory(declaration: KSClassDeclaration): ReaderFactory? {
@@ -109,8 +140,17 @@ class DelegatingJsonReaderGenerator {
                 factory
             )
         }
-        val valueType = factory.parameters[0].type.toTypeName()
-        val valueNullable = factory.parameters[0].type.resolve().isMarkedNullable
-        return ReaderFactory(factory.simpleName.asString(), valueType, valueNullable)
+        val nullableType = factory.parameters[0].type.resolve().findNullable()
+        val valueType = nullableType?.toTypeName() ?: factory.parameters[0].type.toTypeName()
+        return ReaderFactory(factory.simpleName.asString(), valueType, nullableType != null)
+    }
+
+    /**
+     * Returns the nullable type behind this type: itself for `X?`, `String?` for `X` with `typealias X = String?`, null when the type is not nullable.
+     */
+    private fun KSType.findNullable(): KSType? {
+        if (this.isMarkedNullable) return this
+        val alias = this.declaration as? KSTypeAlias ?: return null
+        return if (alias.typeParameters.isEmpty()) alias.type.resolve().findNullable() else null
     }
 }
