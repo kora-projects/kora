@@ -601,6 +601,17 @@ class GraphBuilder {
             val declIdx: Int
             val proxyComponentDeclaration: ComponentDeclaration
             if (proxyComponentDeclarations.isEmpty()) {
+                val protectedAbstractMember = claimTypeDeclaration.getAllFunctions()
+                    .firstOrNull { it.isProtected() && Modifier.ABSTRACT in it.modifiers }?.simpleName
+                    ?: claimTypeDeclaration.getAllProperties()
+                        .firstOrNull { it.isProtected() && Modifier.ABSTRACT in it.modifiers }?.simpleName
+                if (protectedAbstractMember != null) {
+                    throw cycleException(
+                        frame, prevFrame, dependencyClaim,
+                        "Kora cannot generate a cycle-breaking proxy for ${DependencySourceFormatter.type(dependencyClaim.type)} with protected abstract member '${protectedAbstractMember.asString()}'.",
+                        "Depend on an interface implemented by the component, or inject the dependency lazily with ValueOf<T> or PromiseOf<T>."
+                    )
+                }
                 val generatedDeclaration = generatePromisedProxy(ctx, claimTypeDeclaration)
                 if (generatedDeclaration.isTemplate()) {
                     templateDeclarations.add(generatedDeclaration)
