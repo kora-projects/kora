@@ -182,6 +182,9 @@ final class KafkaPublisherGenerator {
             .superclass(abstractPublisher)
             .addAnnotation(AnnotationUtils.generated(KafkaPublisherAnnotationProcessor.class))
             .addField(topicConfigTypeName, "topicConfig", Modifier.PRIVATE, Modifier.FINAL);
+        if (DeprecationUtils.usesDeprecated(this.elements, publisher)) {
+            b.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructorBuilder = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC)
             .addParameter(producerTelemetryFactory, "telemetryFactory")
