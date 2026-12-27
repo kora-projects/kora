@@ -4,6 +4,7 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
+import io.koraframework.annotation.processor.common.DeprecationUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
@@ -41,6 +42,9 @@ public class UserDefinedTypeResultExtractorGenerator {
             .addAnnotation(AnnotationUtils.generated(UserDefinedTypeResultExtractorGenerator.class))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(CassandraTypes.RESULT_COLUMN_MAPPER, typeName));
+        if (DeprecationUtils.usesDeprecated(elements, element)) {
+            typeSpec.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
         var entity = Objects.requireNonNull(DbEntity.parseEntity(this.types, type));
         this.addMappers(typeSpec, constructor, entity);
@@ -74,6 +78,9 @@ public class UserDefinedTypeResultExtractorGenerator {
             .addAnnotation(AnnotationUtils.generated(UserDefinedTypeResultExtractorGenerator.class))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(CassandraTypes.RESULT_COLUMN_MAPPER, ParameterizedTypeName.get(CommonClassNames.list, typeName)));
+        if (DeprecationUtils.usesDeprecated(elements, element)) {
+            typeSpec.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
         var entity = Objects.requireNonNull(DbEntity.parseEntity(this.types, type));
         this.addMappers(typeSpec, constructor, entity);
