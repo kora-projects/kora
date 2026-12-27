@@ -400,6 +400,7 @@ public class ConfigParserGenerator {
      * so a default method sees the same values as the user of the config.
      */
     private TypeSpec buildValuesType(DeclaredType type, TypeElement element, List<ConfigUtils.ConfigField> fields) {
+        var mapperName = NameUtils.generatedType(element, ConfigClassNames.configValueMapper);
         var values = TypeSpec.classBuilder(valuesTypeName(element))
             .addOriginatingElement(element)
             .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
@@ -419,7 +420,7 @@ public class ConfigParserGenerator {
                 .addModifiers(Modifier.PUBLIC)
                 .returns(field.typeName())
                 .beginControlFlow("if (!this._$L_ready)", field.name())
-                .addStatement("this._$L_value = parse_$L($L)", field.name(), field.name(), field.hasDefault() ? "this, this._config" : "this._config")
+                .addStatement("this._$L_value = $L.this.parse_$L($L)", field.name(), mapperName, field.name(), field.hasDefault() ? "this, this._config" : "this._config")
                 .addStatement("this._$L_ready = true", field.name())
                 .endControlFlow()
                 .addStatement("return this._$L_value", field.name())
