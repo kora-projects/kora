@@ -480,7 +480,7 @@ class GraphBuilder {
                         CodeBlock.builder()
                             .addStatement("var delegate = this.proxyDelegate")
                             .controlFlow("if (delegate == null)") {
-                                addStatement("delegate = this.proxyPromise.get().get()!!")
+                                addStatement("delegate = this.proxyPromise.get().get()")
                                 addStatement("this.proxyDelegate = delegate")
                             }
                             .addStatement("return delegate")

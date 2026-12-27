@@ -1,6 +1,8 @@
 package io.koraframework.kora.app.ksp
 
+import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 
@@ -612,5 +614,172 @@ class ModuleTest : AbstractKoraAppProcessorTest() {
         )
         assertThat(draw.nodes).hasSize(3)
         draw.init()
+    }
+
+    @Test
+    fun testModuleExtendsGenericInterfaceFails() {
+        assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    fun value(): String = "value"
+
+                    @Root
+                    fun root(holder: Holder<String>): Any = holder
+                }
+                """.trimIndent(),
+                """
+                class Holder<T>(val value: T)
+                """.trimIndent(),
+                """
+                interface GenericModule<T> {
+                    fun holder(value: T): Holder<T> = Holder(value)
+                }
+                """.trimIndent(),
+                """
+                @Module
+                interface StringModule : GenericModule<String>
+                """.trimIndent()
+            )
+        }
+            .isInstanceOf(CompilationErrorException::class.java)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<")
+            .hasMessageContaining("Declare the type parameter on the factory method")
+    }
+
+    @Test
+    fun testModuleExtendsGenericInterfaceTransitivelyFails() {
+        assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    fun value(): String = "value"
+
+                    @Root
+                    fun root(holder: Holder<String>): Any = holder
+                }
+                """.trimIndent(),
+                """
+                class Holder<T>(val value: T)
+                """.trimIndent(),
+                """
+                interface GenericModule<T> {
+                    fun holder(value: T): Holder<T> = Holder(value)
+                }
+                """.trimIndent(),
+                """
+                interface StringBaseModule : GenericModule<String>
+                """.trimIndent(),
+                """
+                @Module
+                interface StringModule : StringBaseModule
+                """.trimIndent()
+            )
+        }
+            .isInstanceOf(CompilationErrorException::class.java)
+            .hasMessageContaining("@Module interface cannot extend a generic interface")
+            .hasMessageContaining("StringModule")
+            .hasMessageContaining("GenericModule<")
+    }
+
+    @Test
+    fun testKoraAppExtendsGenericInterface() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication : GenericModule<String> {
+                fun value(): String = "value"
+
+                @Root
+                fun root(holder: Holder<String>): Any = holder
+            }
+            """.trimIndent(),
+            """
+            class Holder<T>(val value: T)
+            """.trimIndent(),
+            """
+            interface GenericModule<T> {
+                fun holder(value: T): Holder<T> = Holder(value)
+            }
+            """.trimIndent()
+        )
+        assertThat(draw.nodes).hasSize(3)
+        draw.init()
+    }
+
+    @Test
+    fun testSubmoduleLibraryCompilesWithoutGraph() {
+        compile0(listOf(KoraAppProcessorProvider(), KoraSubmoduleProcessorProvider()), """
+            interface GenericBase<T>
+        """.trimIndent(), """
+            @Module
+            interface StringModule : GenericBase<String> {
+                fun value(): String = "value"
+            }
+        """.trimIndent(), """
+            @KoraSubmodule
+            interface Library
+        """.trimIndent()).assertSuccess()
+        assertThat(loadClass("LibrarySubmoduleImpl").declaredMethods)
+            .anyMatch { it.returnType == String::class.java }
+    }
+
+    @Test
+    fun testGenericFactoryMethodOnModule() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                fun value(): String = "value"
+
+                @Root
+                fun root(holder: Holder<String>): Any = holder
+            }
+            """.trimIndent(),
+            """
+            class Holder<T>(val value: T)
+            """.trimIndent(),
+            """
+            @Module
+            interface FactoryModule {
+                fun <T> holder(value: T): Holder<T> = Holder(value)
+            }
+            """.trimIndent()
+        )
+        assertThat(draw.nodes).hasSize(3)
+        draw.init()
+    }
+
+    @Test
+    fun testDataClassMethodModule() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @FactoryModule
+                fun inner(): InnerModule = InnerModule("inner")
+                fun value(): String = "value"
+                @Root
+                fun root(cls: TestClass, value: String): StringBuilder = StringBuilder(cls.value).append(value)
+            }
+            """.trimIndent(),
+            """
+            class TestClass(val value: String)
+            """.trimIndent(),
+            """
+            data class InnerModule(val value: String) {
+                fun testClass(): TestClass = TestClass(value)
+            }
+            """.trimIndent()
+        )
+        // 4 nodes: root, TestClass, InnerModule, String; no copy()/component1() factories
+        assertThat(draw.nodes).hasSize(4)
+        val graph = draw.init()
+        val root = draw.nodes.single { it.type() == StringBuilder::class.java }
+        assertThat(graph.get(root).toString()).isEqualTo("innervalue")
     }
 }
