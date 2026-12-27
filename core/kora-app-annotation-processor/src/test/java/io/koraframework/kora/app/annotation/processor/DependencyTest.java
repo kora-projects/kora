@@ -4,7 +4,6 @@ import com.palantir.javapoet.*;
 import io.koraframework.common.annotation.Module;
 import io.koraframework.common.annotation.Tag;
 import org.assertj.core.api.Assertions;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.processing.AbstractProcessor;
@@ -177,20 +176,46 @@ public class DependencyTest extends AbstractKoraAppTest {
     }
 
     @Test
-    @Disabled
-    public void testBugged() {
+    public void testAllWithDefaultRequestedAfterAll() {
         var draw = compile("""
             @KoraApp
             public interface ExampleApplication {
                 interface TestInterface {}
                 class TestClass1 implements TestInterface {}
                 class TestClass2 implements TestInterface {}
+                class Root1 {}
+                class Root2 {}
+                class Root3 {}
+                class Root4 {}
+            
+                static int count(Iterable<?> all) {
+                    int count = 0;
+                    for (var _ : all) {
+                        count++;
+                    }
+                    return count;
+                }
             
                 @Root
-                default Object root2(TestClass1 cl) { return ""; }
+                default Root1 root1(All<TestInterface> all) {
+                    assert count(all) == 2;
+                    return new Root1();
+                }
             
                 @Root
-                default Object root1(All<TestInterface> all) { return ""; }
+                default Root2 root2(All<ValueOf<TestInterface>> all) {
+                    assert count(all) == 2;
+                    return new Root2();
+                }
+            
+                @Root
+                default Root3 root3(All<PromiseOf<TestInterface>> all) {
+                    assert count(all) == 2;
+                    return new Root3();
+                }
+            
+                @Root
+                default Root4 root4(TestClass1 cl) { return new Root4(); }
             
                 @DefaultComponent
                 default TestClass1 defaultDependency() { return new TestClass1(); }
@@ -198,8 +223,91 @@ public class DependencyTest extends AbstractKoraAppTest {
                 default TestClass2 nonDefaultDependency() { return new TestClass2(); }
             }
             """);
-        assertThat(draw.getNodes()).hasSize(4);
+        assertThat(draw.getNodes()).hasSize(6);
         draw.init();
+    }
+
+    @Test
+    public void testAllWithDefaultThatHasDependenciesRequestedAfterAll() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                interface TestInterface {}
+                class TestClass1 implements TestInterface {
+                    boolean intercepted = false;
+                }
+                class TestClass2 implements TestInterface {}
+                class TestInterceptor implements GraphInterceptor<TestClass1> {
+                    public TestClass1 afterInit(TestClass1 value) {
+                        value.intercepted = true;
+                        return value;
+                    }
+                    public TestClass1 beforeRelease(TestClass1 value) { return value; }
+                }
+                class Generic<T> implements TestInterface {}
+                class Root1 {}
+                class Root2 {}
+            
+                static int count(Iterable<?> all) {
+                    int count = 0;
+                    for (var _ : all) {
+                        count++;
+                    }
+                    return count;
+                }
+            
+                @Root
+                default Root1 root1(All<TestInterface> all) {
+                    assert count(all) == 3;
+                    for (var item : all) {
+                        assert !(item instanceof TestClass1 cl) || cl.intercepted;
+                    }
+                    return new Root1();
+                }
+            
+                @Root
+                default Root2 root2(TestClass1 cl) { return new Root2(); }
+            
+                @DefaultComponent
+                default TestClass1 defaultDependency(Generic<String> generic, ValueOf<Integer> value) { return new TestClass1(); }
+            
+                default <T> Generic<T> template() { return new Generic<>(); }
+            
+                default Integer value() { return 42; }
+            
+                default TestInterceptor interceptor(Integer value) { return new TestInterceptor(); }
+            
+                default TestClass2 nonDefaultDependency() { return new TestClass2(); }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(7);
+        draw.init();
+    }
+
+    @Test
+    public void testAllWithDefaultThatDependsOnTheComponentWithAll() {
+        Assertions.assertThatThrownBy(() -> compile("""
+                @KoraApp
+                public interface ExampleApplication {
+                    interface TestInterface {}
+                    class TestClass1 implements TestInterface {}
+                    class TestClass2 implements TestInterface {}
+                    class Collector {}
+                
+                    @Root
+                    default Collector collector(All<TestInterface> all) { return new Collector(); }
+                
+                    @Root
+                    default Object root(TestClass1 cl) { return ""; }
+                
+                    @DefaultComponent
+                    default TestClass1 defaultDependency(Collector collector) { return new TestClass1(); }
+                
+                    default TestClass2 nonDefaultDependency() { return new TestClass2(); }
+                }
+                """))
+            .hasMessageContaining("Circular dependency found:")
+            .hasMessageContaining("Add a @Tag to this component");
     }
 
     @Test
