@@ -92,9 +92,7 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
                 open class Base<T> {
                     var value: T? = null
                 }
-                abstract class Class1 : Base<String>() {
-                    protected abstract fun hidden(): String
-                }
+                abstract class Class1 : Base<String>()
                 class Class2(val value: Class1)
 
                 @Root
@@ -108,7 +106,7 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
         val app = testPackage() + ".ExampleApplication"
         assertThat(message)
             .contains("Circular dependency found:")
-            .contains("Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $app.Class1 it cannot override: $app.Class1#hidden(), value.")
+            .contains("Kora can break a cycle with a proxy only if the proxy can override all properties and graphRefreshed(), but in $app.Class1 it cannot override: value.")
     }
 
     @Test

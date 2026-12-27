@@ -633,18 +633,21 @@ class GraphBuilder {
 
     private fun functionList(functions: List<KSFunctionDeclaration>) = functions.joinToString("") { "\n    - " + DependencySourceFormatter.compactSignature(it) }
 
+    private fun protectedAbstractMember(declaration: KSClassDeclaration) = memberFunctions(declaration)
+        .filter { it.simpleName.asString() != "graphRefreshed" || it.parameters.isNotEmpty() }
+        .firstOrNull { it.isAbstract && it.isProtectedFor(declaration) }?.simpleName
+        ?: declaration.getAllProperties().firstOrNull { it.isProtected() && it.isAbstract() }?.simpleName
+
     /**
-     * Members a promised proxy has to override and cannot, because they are final or protected.
+     * Members a promised proxy has to override and cannot, because they are final or have a protected setter.
      */
     private fun notOverridableMembers(declaration: KSClassDeclaration): List<String> {
         val functions = memberFunctions(declaration)
-            .filter { if (it.simpleName.asString() == "graphRefreshed" && it.parameters.isEmpty()) !it.isOpen() else it.isAbstract && it.isProtectedFor(declaration) }
+            .filter { it.simpleName.asString() == "graphRefreshed" && it.parameters.isEmpty() && !it.isOpen() }
             .map { DependencySourceFormatter.compactSignature(it) }
-        val abstractProtectedProperties = declaration.getAllProperties()
-            .filter { it.isProtected() && it.isAbstract() }
         val properties = proxiedProperties(declaration)
             .filter { !it.isOpen() || it.setter?.modifiers?.contains(Modifier.PROTECTED) == true }
-        return functions.toList() + (abstractProtectedProperties + properties).map { it.simpleName.asString() }
+        return functions.toList() + properties.map { it.simpleName.asString() }
     }
 
     /**
@@ -710,9 +713,17 @@ class GraphBuilder {
                         "Depend on an interface implemented by $type instead of the class itself, or add a non-private constructor callable without arguments to it, so Kora can break the cycle with a proxy.")
                 }
             }
+            val protectedAbstractMember = protectedAbstractMember(claimTypeDeclaration)
+            if (protectedAbstractMember != null) {
+                throw cycleException(
+                    frame, prevFrame, dependencyClaim,
+                    "Kora cannot generate a cycle-breaking proxy for ${DependencySourceFormatter.type(dependencyClaim.type)} with protected abstract member '${protectedAbstractMember.asString()}'.",
+                    "Depend on an interface implemented by the component, or inject the dependency lazily with ValueOf<T> or PromiseOf<T>."
+                )
+            }
             val notOverridable = notOverridableMembers(claimTypeDeclaration)
             if (notOverridable.isNotEmpty()) {
-                throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override all properties and abstract members, but in $type it cannot override: ${notOverridable.joinToString(", ")}.",
+                throw cycleException(frame, prevFrame, dependencyClaim, "Kora can break a cycle with a proxy only if the proxy can override all properties and graphRefreshed(), but in $type it cannot override: ${notOverridable.joinToString(", ")}.",
                     "Depend on another interface implemented by the component instead of $type, or make these members open and public, so Kora can break the cycle with a proxy.")
             }
             val unsupported = unsupportedMembers(claimTypeDeclaration)
