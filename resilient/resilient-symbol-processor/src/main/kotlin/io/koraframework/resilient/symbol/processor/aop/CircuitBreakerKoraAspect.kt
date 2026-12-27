@@ -144,6 +144,6 @@ class CircuitBreakerKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     private fun buildMethodCall(method: KSFunctionDeclaration, call: String): CodeBlock {
-        return CodeBlock.of(method.parameters.asSequence().map { p -> CodeBlock.of("%L", p) }.joinToString(", ", "$call(", ")"))
+        return method.superCall(call)
     }
 }

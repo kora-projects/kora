@@ -4,6 +4,7 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
+import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingError
@@ -15,11 +16,11 @@ data class FallbackMeta(val method: String, val arguments: List<String>, val rea
     fun call(): String = call("_e")
 
     fun call(reason: String): String {
-        val args = ArrayList(arguments)
+        val args = arguments.mapTo(ArrayList()) { CodeBlock.of("%N", it).toString() }
         if (reasonType != null) {
             args.add("($reason as ${reasonType.toTypeName()})")
         }
-        return method + "(" + args.joinToString(", ") + ")"
+        return CodeBlock.of("%N", method).toString() + "(" + args.joinToString(", ") + ")"
     }
 
     fun reasonTypeName(): TypeName? = reasonType?.toTypeName()

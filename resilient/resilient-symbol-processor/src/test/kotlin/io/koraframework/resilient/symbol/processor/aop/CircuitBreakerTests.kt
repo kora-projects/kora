@@ -411,6 +411,51 @@ class CircuitBreakerTests : AbstractSymbolProcessorTest() {
         """
     }
 
+    @Test
+    fun keywordParameterNames() {
+        compile0(
+            processors,
+            app(circuitBreakerConfig("custom1")),
+            circuitBreakerInterface(),
+            """
+            @Component
+            @Root
+            open class TestTarget {
+                @CircuitBreakable(TestCircuitBreaker::class)
+                open fun getValue(`in`: String, `object`: String): String = `in` + `object`
+            }
+            """
+        )
+        compileResult.assertSuccess()
+
+        val service = loadService("TestTarget")
+        val value = service.javaClass.getMethod("getValue", String::class.java, String::class.java).invoke(service, "a", "b")
+
+        assertThat(value).isEqualTo("ab")
+    }
+
+    @Test
+    fun keywordFunctionName() {
+        compile0(
+            processors,
+            app(circuitBreakerConfig("custom1")),
+            circuitBreakerInterface(),
+            """
+            @Component
+            @Root
+            open class TestTarget {
+                @CircuitBreakable(TestCircuitBreaker::class)
+                open fun `in`(): String = "OK"
+            }
+            """
+        )
+        compileResult.assertSuccess()
+
+        val service = loadService("TestTarget")
+
+        assertThat(service.javaClass.getMethod("in").invoke(service)).isEqualTo("OK")
+    }
+
     private fun circuitBreakerInterface(): String {
         return """
             @CircuitBreakerSpec("custom1")

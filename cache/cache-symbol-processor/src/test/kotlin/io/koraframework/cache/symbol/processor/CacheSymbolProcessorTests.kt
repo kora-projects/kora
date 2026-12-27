@@ -91,4 +91,95 @@ class CacheSymbolProcessorTests : AbstractSymbolProcessorTest() {
         )
         compileResult.assertSuccess()
     }
+
+    @Test
+    fun keywordParameterNameAsKey() {
+        compile0(listOf(AopSymbolProcessorProvider(), CacheSymbolProcessorProvider()), """
+        @io.koraframework.cache.annotation.Cache("test")
+        interface MyCache : io.koraframework.cache.caffeine.CaffeineCache<String, String>
+        """.trimIndent(), """
+        open class CacheTarget {
+          @io.koraframework.cache.annotation.Cacheable(MyCache::class)
+          open fun get(`in`: String): String = `in`
+
+          @io.koraframework.cache.annotation.CachePut(MyCache::class, args = ["in"])
+          open fun put(`in`: String, `object`: String): String = `in` + `object`
+
+          @io.koraframework.cache.annotation.CacheInvalidate(MyCache::class)
+          open fun invalidate(`in`: String) {}
+
+          @io.koraframework.cache.annotation.CacheInvalidateAll(MyCache::class)
+          open fun invalidateAll(`in`: String) {}
+        }
+        """.trimIndent()
+        )
+        compileResult.assertSuccess()
+    }
+
+    @Test
+    fun keywordParameterNamesAsCompositeKey() {
+        compile0(listOf(AopSymbolProcessorProvider(), CacheSymbolProcessorProvider()), """
+        @io.koraframework.cache.annotation.Cache("test")
+        interface MyCache : io.koraframework.cache.caffeine.CaffeineCache<Key, String>
+        """.trimIndent(), """
+        data class Key(val first: String, val second: Long)
+
+        open class CacheTarget {
+          @io.koraframework.cache.annotation.Cacheable(MyCache::class)
+          open fun get(`in`: String, `object`: Long): String = `in` + `object`
+        }
+        """.trimIndent()
+        )
+        compileResult.assertSuccess()
+    }
+
+    @Test
+    fun keywordParameterNamesWithKeyMapper() {
+        compile0(listOf(AopSymbolProcessorProvider(), CacheSymbolProcessorProvider()), """
+        @io.koraframework.cache.annotation.Cache("test")
+        interface MyCache : io.koraframework.cache.caffeine.CaffeineCache<String, String>
+        """.trimIndent(), """
+        open class CacheTarget {
+          @io.koraframework.cache.annotation.Cacheable(MyCache::class)
+          open fun get(`in`: String, `object`: Long): String = `in` + `object`
+        }
+        """.trimIndent()
+        )
+        compileResult.assertSuccess()
+    }
+
+    @Test
+    fun keywordParameterNamesWithCustomKeyMapper() {
+        compile0(listOf(AopSymbolProcessorProvider(), CacheSymbolProcessorProvider()), """
+        @io.koraframework.cache.annotation.Cache("test")
+        interface MyCache : io.koraframework.cache.caffeine.CaffeineCache<String, String>
+        """.trimIndent(), """
+        class KeyMapper : io.koraframework.cache.CacheKeyMapper.CacheKeyMapper2<String, String, Long> {
+          override fun map(first: String, second: Long): String = first + second
+        }
+
+        open class CacheTarget {
+          @io.koraframework.common.annotation.Mapping(KeyMapper::class)
+          @io.koraframework.cache.annotation.Cacheable(MyCache::class)
+          open fun get(`in`: String, `object`: Long): String = `in` + `object`
+        }
+        """.trimIndent()
+        )
+        compileResult.assertSuccess()
+    }
+
+    @Test
+    fun keywordFunctionName() {
+        compile0(listOf(AopSymbolProcessorProvider(), CacheSymbolProcessorProvider()), """
+        @io.koraframework.cache.annotation.Cache("test")
+        interface MyCache : io.koraframework.cache.caffeine.CaffeineCache<String, String>
+        """.trimIndent(), """
+        open class CacheTarget {
+          @io.koraframework.cache.annotation.Cacheable(MyCache::class)
+          open fun `in`(key: String): String = key
+        }
+        """.trimIndent()
+        )
+        compileResult.assertSuccess()
+    }
 }

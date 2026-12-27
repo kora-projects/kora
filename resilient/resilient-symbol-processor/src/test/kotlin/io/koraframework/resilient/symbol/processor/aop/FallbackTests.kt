@@ -138,6 +138,53 @@ class FallbackTests : ResilientAopSymbolTestSupport() {
         assertEquals("Error:throwable-message", call(service, "call"))
     }
 
+    @Test
+    fun keywordParameterNames() {
+        val service = compileFallbackTarget("""
+            @Fallback(method = "fallback(object, in)")
+            open fun call(`in`: String, `object`: String): String {
+                if (alwaysFail) {
+                    throw IllegalStateException("Failed")
+                }
+                return `in` + `object`
+            }
+            fun fallback(first: String, second: String): String = "fallback-" + first + second
+        """)
+
+        assertEquals("ab", call(service, "call", "a", "b"))
+        setAlwaysFail(service, true)
+        assertEquals("fallback-ba", call(service, "call", "a", "b"))
+    }
+
+    @Test
+    fun keywordParameterNamesNotPassedToFallback() {
+        val service = compileFallbackTarget("""
+            @Fallback(method = "fallback()")
+            open fun call(`in`: String): String = `in`
+            fun fallback(): String = "fallback"
+        """)
+
+        assertEquals("a", call(service, "call", "a"))
+    }
+
+    @Test
+    fun keywordFunctionNames() {
+        val service = compileFallbackTarget("""
+            @Fallback(method = "object()")
+            open fun `in`(): String {
+                if (alwaysFail) {
+                    throw IllegalStateException("Failed")
+                }
+                return "value"
+            }
+            fun `object`(): String = "fallback"
+        """)
+
+        assertEquals("value", call(service, "in"))
+        setAlwaysFail(service, true)
+        assertEquals("fallback", call(service, "in"))
+    }
+
     private fun compileFallbackTarget(methods: String): Any {
         return compileApp("", """
             interface TestFallbackMarker

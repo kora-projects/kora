@@ -48,6 +48,32 @@ class TimeoutTests : ResilientAopSymbolTestSupport() {
         assertThrows<TimeoutExhaustedException> { call(service, "call") }
     }
 
+    @Test
+    fun keywordParameterNames() {
+        val service = compileTimeoutTarget("""
+            @Timeout(TestTimeout::class)
+            open fun call(`in`: Long, `object`: Long): Long {
+                Thread.sleep(`in` + `object`)
+                return `in`
+            }
+        """)
+
+        assertThrows<TimeoutExhaustedException> { call(service, "call", 50L, 50L) }
+    }
+
+    @Test
+    fun keywordFunctionName() {
+        val service = compileTimeoutTarget("""
+            @Timeout(TestTimeout::class)
+            open fun `in`(): String {
+                Thread.sleep(100)
+                return "OK"
+            }
+        """)
+
+        assertThrows<TimeoutExhaustedException> { call(service, "in") }
+    }
+
     private fun compileTimeoutTarget(method: String): Any {
         return compileApp("""
             custom1 {

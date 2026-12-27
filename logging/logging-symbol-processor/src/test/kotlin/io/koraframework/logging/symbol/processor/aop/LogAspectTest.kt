@@ -667,6 +667,26 @@ class LogAspectTest : AbstractLogAspectTest() {
         verifyInJson("{\"arg1\":\"{\\\"name\\\":\\\"user\\\",\\\"token\\\":\\\"rules-secret\\\"}\"}")
     }
 
+    @Test
+    fun testLogKeywordParameterName() {
+        val aopProxy = compile(
+            """
+            open class Target {
+                @Log.`in`
+                open fun test(`object`: String) {}
+            }
+        """.trimIndent()
+        )
+
+        val log = Objects.requireNonNull(loggers[testPackage() + ".Target.test"])!!
+        reset(log, Level.DEBUG)
+
+        aopProxy.invoke<Any>("test", "test1")
+
+        Mockito.verify(log).info(inData.capture(), ArgumentMatchers.eq(">"))
+        verifyInData(mapOf("object" to "test1"))
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun maskingRules(moduleName: String, vararg args: Any): MaskingRules<Any?> {
         val module = loadClass(moduleName)
