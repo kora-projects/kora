@@ -114,9 +114,8 @@ public class ConfigWatcher implements Lifecycle {
         while (this.isStarted.get()) {
             var newConfig = this.graph.get(this.applicationConfigNode);
             if (config != newConfig) {
-                config = newConfig;
                 var changed = false;
-                origins = this.parseOrigin(config);
+                origins = this.parseOrigin(newConfig);
 
                 // a refresh recreates the origin object even when its files are the same, so already tracked
                 // files keep their state: dropping it made every refresh look like a changed origin and refresh again
@@ -137,21 +136,26 @@ public class ConfigWatcher implements Lifecycle {
                         changed = true;
                     }
                 }
-                state = newStates;
-                if (changed && this.isStarted.get()) {
+                if (changed) {
+                    if (!this.isStarted.get()) {
+                        break;
+                    }
                     try {
                         this.graph.refresh(this.applicationConfigNode);
                         logger.info("Config refreshed");
-                        Thread.sleep(this.checkTime);
-                    } catch (InterruptedException ignore) {
                     } catch (Throwable e) {
-                        logger.warn("Error on checking config for changes", e);
+                        if (!(e instanceof InterruptedException)) {
+                            logger.warn("Error on checking config for changes", e);
+                        }
                         try {
                             Thread.sleep(this.checkTime);
                         } catch (InterruptedException ignore) {
                         }
+                        continue;
                     }
                 }
+                config = newConfig;
+                state = newStates;
                 continue;
             }
 

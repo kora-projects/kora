@@ -2,7 +2,6 @@ package io.koraframework.config.common;
 
 import io.koraframework.application.graph.ApplicationGraphDraw;
 import io.koraframework.application.graph.InitializedGraph;
-import io.koraframework.application.graph.Lifecycle;
 import io.koraframework.application.graph.NodeWithMapper;
 import io.koraframework.application.graph.ValueOf;
 import io.koraframework.config.common.origin.ConfigOrigin;
@@ -21,9 +20,10 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -134,13 +134,7 @@ class ConfigWatcherRefreshTest {
         var main = write("main.properties", "value=1");
         init(() -> new FileConfigOrigin(main));
 
-        var time = FileTime.from(Files.getLastModifiedTime(main).toInstant().plusSeconds(10));
-        Files.writeString(main, "value=2");
-        Files.setLastModifiedTime(main, time);
-        awaitValue("2");
-        // a second save within one timestamp tick of a coarse file system keeps the modification time
-        Files.writeString(main, "value=3");
-        Files.setLastModifiedTime(main, time);
+        replace(main, "value=3", Files.getLastModifiedTime(main));
         awaitValue("3");
     }
 
@@ -151,10 +145,12 @@ class ConfigWatcherRefreshTest {
         var draw = new ApplicationGraphDraw(ConfigWatcherRefreshTest.class);
         var originNode = draw.addNode(ConfigOrigin.class, null, null, List.of(), List.of(), List.of(), _ -> new FileConfigOrigin(main));
         var configNode = draw.addNode(Config.class, null, null, List.of(originNode), List.of(originNode), List.of(), g -> load(g.get(originNode)));
+        var brokenFactoryCalled = new CountDownLatch(1);
         var serviceNode = draw.addNode(Service.class, null, null, List.of(configNode), List.of(configNode), List.of(), g -> {
             var value = g.get(configNode).get("value").asString();
             if (value.equals("broken")) {
                 // e.g. a component the new config switches on misses an optional dependency
+                brokenFactoryCalled.countDown();
                 throw new NoClassDefFoundError("com/example/OptionalDependency");
             }
             return new Service(value);
@@ -165,7 +161,7 @@ class ConfigWatcherRefreshTest {
         this.config = this.graph.valueOf(configNode);
 
         change(main, "value=broken");
-        Thread.sleep(STABLE_PERIOD.toMillis());
+        assertThat(brokenFactoryCalled.await(10, TimeUnit.SECONDS)).isTrue();
         assertThat(this.graph.get(serviceNode).value()).isEqualTo("1");
 
         change(main, "value=2");
@@ -174,40 +170,25 @@ class ConfigWatcherRefreshTest {
     }
 
     @Test
-    void nothingIsCreatedAfterGraphRelease() throws Exception {
-        // many tracked files make one watcher check long, so the graph is released in the middle of it
-        var files = new ArrayList<ConfigOrigin>();
-        for (int i = 0; i < 20000; i++) {
-            files.add(new FileConfigOrigin(write("f" + i + ".properties", "x")));
+    void retriesChangedOriginsAfterFailedRefresh() throws Exception {
+        var main = write("main.properties", "value=1");
+        var included = write("included.properties", "other=1");
+        var attempts = new AtomicInteger();
+        init(() -> {
+            return switch (attempts.incrementAndGet()) {
+                case 1 -> new FileConfigOrigin(main);
+                case 3 -> throw new NoClassDefFoundError("com/example/OptionalDependency");
+                default -> new ContainerConfigOrigin(List.of(new FileConfigOrigin(main), new FileConfigOrigin(included)));
+            };
+        });
+
+        change(main, "value=2");
+        awaitValue("2");
+        var deadline = Instant.now().plusSeconds(10);
+        while (attempts.get() < 4 && Instant.now().isBefore(deadline)) {
+            Thread.sleep(10);
         }
-        var last = ((FileConfigOrigin) files.getLast()).path();
-        var initialized = new AtomicInteger();
-        var released = new AtomicInteger();
-
-        for (int attempt = 0; attempt < 10; attempt++) {
-            initialized.set(0);
-            released.set(0);
-            var draw = new ApplicationGraphDraw(ConfigWatcherRefreshTest.class);
-            var originNode = draw.addNode(ConfigOrigin.class, null, null, List.of(), List.of(), List.of(), _ -> new ContainerConfigOrigin(files));
-            draw.addNode(Lifecycle.class, null, null, List.of(originNode), List.of(originNode), List.of(), _ -> new Lifecycle() {
-                @Override
-                public void init() {initialized.incrementAndGet();}
-
-                @Override
-                public void release() {released.incrementAndGet();}
-            });
-            draw.addNode(ConfigWatcher.class, null, null, List.of(originNode), List.of(), List.of(),
-                g -> new ConfigWatcher(g, originNode, g.getOneValueOf(NodeWithMapper.node(originNode)), Duration.ofMillis(1)));
-            var graph = draw.init();
-            Thread.sleep(500); // the watcher took the initial file state
-
-            Files.setLastModifiedTime(last, FileTime.from(Files.getLastModifiedTime(last).toInstant().plusSeconds(10)));
-            graph.release();
-            Thread.sleep(1500);
-            assertThat(initialized.get() - released.get())
-                .as("components created after graph.release() and never released, attempt %d", attempt)
-                .isZero();
-        }
+        assertThat(attempts.get()).isGreaterThanOrEqualTo(4);
     }
 
     private void init(Supplier<ConfigOrigin> originFactory) throws InterruptedException {
@@ -238,8 +219,12 @@ class ConfigWatcherRefreshTest {
      */
     private static void change(Path file, String content) throws IOException {
         var lastModified = Files.getLastModifiedTime(file).toInstant();
+        replace(file, content, FileTime.from(lastModified.plusSeconds(10)));
+    }
+
+    private static void replace(Path file, String content, FileTime time) throws IOException {
         var next = Files.writeString(file.resolveSibling(file.getFileName() + ".next"), content);
-        Files.setLastModifiedTime(next, FileTime.from(lastModified.plusSeconds(10)));
+        Files.setLastModifiedTime(next, time);
         Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 

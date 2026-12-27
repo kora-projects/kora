@@ -113,15 +113,13 @@ public final class GraphImpl implements InitializedGraph {
         var root = new BitSet(this.objects.length());
         root.set(fromNode.index);
         this.initLock.lock();
-        if (this.released) {
-            // a refresh that waited for release() to finish must not create components of a released graph
-            this.initLock.unlock();
-            throw new IllegalStateException("Application graph is released and can't be refreshed");
-        }
-
-        logger.debug("Dependency container refreshing from node {} of class {}...", fromNode.index, this.objects.get(fromNode.index).getClass());
-        final long started = logger.isDebugEnabled() ? started() : 0;
         try {
+            if (this.released) {
+                throw new IllegalStateException("Application graph is released and can't be refreshed");
+            }
+
+            logger.debug("Dependency container refreshing from node {} of class {}...", fromNode.index, this.objects.get(fromNode.index).getClass());
+            final long started = logger.isDebugEnabled() ? started() : 0;
             this.initializeSubgraph(fromNode.index);
             if (logger.isDebugEnabled()) {
                 logger.debug("Dependency container refreshed in {}", tookForLogging(started));
@@ -140,9 +138,13 @@ public final class GraphImpl implements InitializedGraph {
         root.set(0, this.objects.length());
         this.initLock.lock();
 
-        logger.debug("Dependency container initializing...");
-        final long started = started();
         try {
+            if (this.released) {
+                throw new IllegalStateException("Application graph is released and can't be initialized");
+            }
+
+            logger.debug("Dependency container initializing...");
+            final long started = started();
             this.initializeSubgraph(0);
             logger.debug("Dependency container initialized in {}", tookForLogging(started));
         } catch (Exception e) {
