@@ -285,6 +285,64 @@ public class DependencyTest extends AbstractKoraAppTest {
     }
 
     @Test
+    public void testAllWithDefaultRequestedAfterAllByConditionalComponents() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                interface TestInterface {}
+                class TestClass1 implements TestInterface {}
+                class TestClass2 implements TestInterface {}
+                class Matched implements GraphCondition {
+                    public ConditionResult eval() { return new ConditionResult.Matched("test"); }
+                }
+                class MatchedWithDependency extends Matched {}
+                class Failed implements GraphCondition {
+                    public ConditionResult eval() { return new ConditionResult.Failed("test"); }
+                }
+                class Root1 {}
+                class Root2 {}
+                class Root3 {}
+            
+                @Root
+                @Conditional(tag = Matched.class)
+                default Root1 root1(All<TestInterface> all) {
+                    var items = all.iterator();
+                    items.next();
+                    items.next();
+                    assert !items.hasNext();
+                    return new Root1();
+                }
+            
+                @Root
+                @Conditional(tag = MatchedWithDependency.class)
+                default Root2 root2(TestClass1 cl) { return new Root2(); }
+            
+                @Root
+                @Conditional(tag = Failed.class)
+                default Root3 root3(TestClass1 cl) { throw new IllegalStateException(); }
+            
+                @DefaultComponent
+                default TestClass1 defaultDependency() { return new TestClass1(); }
+            
+                default TestClass2 nonDefaultDependency() { return new TestClass2(); }
+            
+                default Integer value() { return 42; }
+            
+                @Tag(Matched.class)
+                default GraphCondition matched() { return new Matched(); }
+            
+                @Tag(MatchedWithDependency.class)
+                default GraphCondition matchedWithDependency(Integer value) { return new MatchedWithDependency(); }
+            
+                @Tag(Failed.class)
+                default GraphCondition failed() { return new Failed(); }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(9);
+        draw.init();
+    }
+
+    @Test
     public void testAllWithDefaultThatDependsOnTheComponentWithAll() {
         Assertions.assertThatThrownBy(() -> compile("""
                 @KoraApp

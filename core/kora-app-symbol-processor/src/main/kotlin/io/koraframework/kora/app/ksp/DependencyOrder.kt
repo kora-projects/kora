@@ -10,6 +10,7 @@ import java.util.Collections
 /**
  * Order of components in which every component comes after everything it uses, including the items of its `All<T>` collections.
  * An item of a collection may be resolved after the component that requests the collection, every other used component is resolved before its user.
+ * Conditions come first, because a component also depends on the conditions of the components that use it.
  */
 internal class DependencyOrder private constructor(
     private val ctx: ProcessingContext,
@@ -26,6 +27,7 @@ internal class DependencyOrder private constructor(
          */
         fun order(ctx: ProcessingContext, components: List<ResolvedComponent>, conditionByTag: Map<ClassName, ResolvedComponent>): Collection<ResolvedComponent> {
             val order = DependencyOrder(ctx, components, conditionByTag)
+            conditionByTag.values.forEach(order::add)
             components.forEach(order::add)
             return order.ordered
         }

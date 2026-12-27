@@ -346,10 +346,10 @@ class GraphBuilder {
 
         if (hasLateItems) {
             resolvedComponents.reorder(DependencyOrder.order(ctx, resolvedComponents.components().toList(), conditionByTag))
+        } else {
+            // we should move conditions as early in graph as possible
+            resolvedComponents.processConditions(conditionByTag)
         }
-
-        // we should move conditions as early in graph as possible
-        resolvedComponents.processConditions(conditionByTag)
         for (component in resolvedComponents.componentsReversed()) {
             component.processCondition()
         }

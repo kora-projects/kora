@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 /**
  * Order of components in which every component comes after everything it uses, including the items of its {@code All<T>} collections.
  * An item of a collection may be resolved after the component that requests the collection, every other used component is resolved before its user.
+ * Conditions come first, because a component also depends on the conditions of the components that use it.
  */
 final class DependencyOrder {
     private final ProcessingContext ctx;
@@ -33,9 +34,8 @@ final class DependencyOrder {
      */
     static SequencedCollection<ResolvedComponent> order(ProcessingContext ctx, List<ResolvedComponent> components, Map<ClassName, ResolvedComponent> conditionByTag) {
         var order = new DependencyOrder(ctx, components, conditionByTag);
-        for (var component : components) {
-            order.add(component);
-        }
+        conditionByTag.values().forEach(order::add);
+        components.forEach(order::add);
         return order.ordered;
     }
 

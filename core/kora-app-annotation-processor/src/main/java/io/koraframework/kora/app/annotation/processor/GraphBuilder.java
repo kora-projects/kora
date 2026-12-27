@@ -359,10 +359,10 @@ public class GraphBuilder {
         }
         if (hasLateItems) {
             this.resolvedComponents.reorder(DependencyOrder.order(ctx, this.resolvedComponents.components(), this.conditionByTag));
+        } else {
+            // we should move conditions as early in graph as possible
+            this.resolvedComponents.processConditions(this.conditionByTag);
         }
-
-        // we should move conditions as early in graph as possible
-        this.resolvedComponents.processConditions(this.conditionByTag);
         for (var component : this.resolvedComponents.components().reversed()) {
             component.processCondition();
         }

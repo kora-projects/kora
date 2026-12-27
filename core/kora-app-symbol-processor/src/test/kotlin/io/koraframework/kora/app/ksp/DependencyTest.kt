@@ -233,6 +233,60 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
+    fun testAllWithDefaultRequestedAfterAllByConditionalComponents() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface
+                class TestClass1 : TestInterface
+                class TestClass2 : TestInterface
+                open class Matched : GraphCondition {
+                    override fun eval(): GraphCondition.ConditionResult = GraphCondition.ConditionResult.Matched("test")
+                }
+                class MatchedWithDependency : Matched()
+                class Failed : GraphCondition {
+                    override fun eval(): GraphCondition.ConditionResult = GraphCondition.ConditionResult.Failed("test")
+                }
+
+                @Root
+                @Conditional(tag = Matched::class)
+                fun root1(all: All<TestInterface>): Any {
+                    check(all.count() == 2)
+                    return Any()
+                }
+
+                @Root
+                @Conditional(tag = MatchedWithDependency::class)
+                fun root2(cl: TestClass1) = Any()
+
+                @Root
+                @Conditional(tag = Failed::class)
+                fun root3(cl: TestClass1): Any = throw IllegalStateException()
+
+                @DefaultComponent
+                fun defaultDependency() = TestClass1()
+
+                fun nonDefaultDependency() = TestClass2()
+
+                fun value() = 42
+
+                @Tag(Matched::class)
+                fun matched(): GraphCondition = Matched()
+
+                @Tag(MatchedWithDependency::class)
+                fun matchedWithDependency(value: Int): GraphCondition = MatchedWithDependency()
+
+                @Tag(Failed::class)
+                fun failed(): GraphCondition = Failed()
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(9)
+        draw.init()
+    }
+
+    @Test
     fun testAllWithDefaultThatDependsOnTheComponentWithAll() {
         Assertions.assertThatThrownBy {
             compile(
