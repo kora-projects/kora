@@ -58,6 +58,25 @@ class HttpClientCommonTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testDefaultMethodWithAopAnnotationAndNamesInBackticks() {
+        val client = compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+
+              @HttpRoute(method = "GET", path = "/test")
+              fun request()
+
+              @io.koraframework.logging.common.annotation.Log
+              fun `object`(`in`: String, `my name`: String): String = `in` + `my name`
+            }
+            """.trimIndent()
+        )
+
+        assertThat(client.invoke<String>("object", "a", "b")).isEqualTo("ab")
+    }
+
+    @Test
     fun testOverloadedMethodsAreRejected() {
         val result = compile0(
             listOf(HttpClientSymbolProcessorProvider()), """
