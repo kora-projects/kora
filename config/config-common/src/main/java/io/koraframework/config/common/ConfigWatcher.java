@@ -12,17 +12,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
 
 public class ConfigWatcher implements Lifecycle {
 
@@ -86,7 +88,7 @@ public class ConfigWatcher implements Lifecycle {
         // by the time this thread starts and reading it here cannot race with initialization
         ConfigOrigin config = this.applicationConfig.get();
         var origins = this.parseOrigin(config);
-        record State(Path configPath, Instant lastModifiedTime, byte[] content) {}
+        record State(Path configPath, Instant lastModifiedTime, long contentChecksum) {}
         BiFunction<Path, @Nullable State, @Nullable State> stateExtractor = (configuredPath, previous) -> {
             try {
                 var configPath = configuredPath.toAbsolutePath().toRealPath();
@@ -95,7 +97,10 @@ public class ConfigWatcher implements Lifecycle {
                     && previous.lastModifiedTime().equals(lastModifiedTime)) {
                     return previous;
                 }
-                return new State(configPath, lastModifiedTime, Files.readAllBytes(configPath));
+                try (var input = new CheckedInputStream(Files.newInputStream(configPath), new CRC32())) {
+                    input.transferTo(OutputStream.nullOutputStream());
+                    return new State(configPath, lastModifiedTime, input.getChecksum().getValue());
+                }
             } catch (NoSuchFileException e) {
                 // an optional include that is not created yet, it is picked up once it appears
                 logger.debug("Config file {} does not exist", configuredPath);
@@ -166,7 +171,7 @@ public class ConfigWatcher implements Lifecycle {
                 if (newState == null || newState == previous) {
                     continue;
                 }
-                if (previous != null && Arrays.equals(previous.content(), newState.content())) {
+                if (previous != null && previous.contentChecksum() == newState.contentChecksum()) {
                     entry.setValue(newState);
                     continue;
                 }
