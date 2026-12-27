@@ -1,5 +1,6 @@
 package io.koraframework.kora.app.ksp
 
+import io.koraframework.ksp.common.KspCommonUtils.isEffectivelyInternal
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getDeclaredFunctions
@@ -395,9 +396,10 @@ class KoraAppProcessor(
 
         for ((index, module) in modules.withIndex()) {
             val moduleClass = module.toClassName()
+            val property = PropertySpec.builder("module$index", moduleClass)
+            if (module.isEffectivelyInternal()) property.addModifiers(KModifier.INTERNAL)
             classBuilder.addProperty(
-                PropertySpec.builder("module$index", moduleClass)
-                    .initializer("@%T(%S) object : %T {}", CommonClassNames.generated, KoraAppProcessor::class.qualifiedName, moduleClass)
+                property.initializer("@%T(%S) object : %T {}", CommonClassNames.generated, KoraAppProcessor::class.qualifiedName, moduleClass)
                     .build()
             )
         }
