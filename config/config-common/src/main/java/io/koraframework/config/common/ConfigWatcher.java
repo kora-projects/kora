@@ -18,11 +18,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Function;
-import java.util.zip.CRC32;
+import java.util.function.BiFunction;
 
 public class ConfigWatcher implements Lifecycle {
 
@@ -86,17 +86,16 @@ public class ConfigWatcher implements Lifecycle {
         // by the time this thread starts and reading it here cannot race with initialization
         ConfigOrigin config = this.applicationConfig.get();
         var origins = this.parseOrigin(config);
-        // any difference counts as a change: an mtime can go back (a restored backup) or stay the same
-        // (two saves within one timestamp tick), so the content is compared as well
-        // the whole file is read on every check; config files are small
-        record State(Path configPath, Instant lastModifiedTime, long contentChecksum) {}
-        Function<Path, State> stateExtractor = configuredPath -> {
+        record State(Path configPath, Instant lastModifiedTime, byte[] content) {}
+        BiFunction<Path, @Nullable State, @Nullable State> stateExtractor = (configuredPath, previous) -> {
             try {
                 var configPath = configuredPath.toAbsolutePath().toRealPath();
                 var lastModifiedTime = Files.getLastModifiedTime(configPath).toInstant();
-                var checksum = new CRC32();
-                checksum.update(Files.readAllBytes(configPath));
-                return new State(configPath, lastModifiedTime, checksum.getValue());
+                if (previous != null && previous.configPath().equals(configPath)
+                    && previous.lastModifiedTime().equals(lastModifiedTime)) {
+                    return previous;
+                }
+                return new State(configPath, lastModifiedTime, Files.readAllBytes(configPath));
             } catch (NoSuchFileException e) {
                 // an optional include that is not created yet, it is picked up once it appears
                 logger.debug("Config file {} does not exist", configuredPath);
@@ -108,7 +107,7 @@ public class ConfigWatcher implements Lifecycle {
         };
         var state = new HashMap<Path, State>();
         for (var origin : origins) {
-            var originalState = stateExtractor.apply(origin.path());
+            var originalState = stateExtractor.apply(origin.path(), null);
             state.put(origin.path(), originalState);
         }
         while (this.isStarted.get()) {
@@ -127,7 +126,7 @@ public class ConfigWatcher implements Lifecycle {
                     } else {
                         logger.debug("New config origin {}", origin);
                         changed = true;
-                        newStates.put(path, stateExtractor.apply(path));
+                        newStates.put(path, stateExtractor.apply(path, null));
                     }
                 }
                 for (var oldPath : state.keySet()) {
@@ -162,14 +161,17 @@ public class ConfigWatcher implements Lifecycle {
             var changed = new HashMap<Path, State>();
             for (var entry : state.entrySet()) {
                 var path = entry.getKey();
-                var newState = stateExtractor.apply(path);
-                if (newState == null) {
+                var previous = entry.getValue();
+                var newState = stateExtractor.apply(path, previous);
+                if (newState == null || newState == previous) {
                     continue;
                 }
-                if (!newState.equals(entry.getValue())) {
-                    logger.debug("Config file {} changed", path);
-                    changed.put(path, newState);
+                if (previous != null && Arrays.equals(previous.content(), newState.content())) {
+                    entry.setValue(newState);
+                    continue;
                 }
+                logger.debug("Config file {} changed", path);
+                changed.put(path, newState);
             }
             try {
                 // the graph may be released while the files were being checked

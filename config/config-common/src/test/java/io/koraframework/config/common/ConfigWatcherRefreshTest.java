@@ -130,12 +130,16 @@ class ConfigWatcherRefreshTest {
     }
 
     @Test
-    void fileRewrittenWithSameModificationTimeIsReloaded() throws Exception {
+    void replacementWithIdenticalContentDoesNotRefresh() throws Exception {
         var main = write("main.properties", "value=1");
         init(() -> new FileConfigOrigin(main));
 
-        replace(main, "value=3", Files.getLastModifiedTime(main));
-        awaitValue("3");
+        change(main, "value=1");
+        assertLoadsStayAt(1);
+
+        change(main, "value=2");
+        awaitValue("2");
+        assertLoadsStayAt(2);
     }
 
     @Test
