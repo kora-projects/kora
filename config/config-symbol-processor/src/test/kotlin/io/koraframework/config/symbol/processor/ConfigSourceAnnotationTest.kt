@@ -105,4 +105,21 @@ class ConfigSourceAnnotationTest : AbstractConfigTest() {
         assertThat(topLevelModule.getMethod("fooServiceConfig", Config::class.java, ConfigValueMapper::class.java).returnType)
             .isEqualTo(loadClass("FooServiceConfig"))
     }
+
+    @Test
+    fun testInternalConfigSource() {
+        val mapper = compileConfig(
+            listOf<Any>(), """
+            @ConfigSource("test.path")
+            internal data class TestConfig(val value: Int)
+            """.trimIndent()
+        )
+        val moduleClass = loadClass("TestConfigModule")
+        val module = java.lang.reflect.Proxy.newProxyInstance(moduleClass.classLoader, arrayOf(moduleClass)) { proxy, method, args ->
+            java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, *args)
+        }
+        val config = ConfigMappingUtils.fromMap(mapOf("test" to mapOf("path" to mapOf("value" to 42))))
+        val provider = moduleClass.getMethod("testConfig", Config::class.java, ConfigValueMapper::class.java)
+        assertThat(provider.invoke(module, config, mapper)).isEqualTo(new("TestConfig", 42))
+    }
 }

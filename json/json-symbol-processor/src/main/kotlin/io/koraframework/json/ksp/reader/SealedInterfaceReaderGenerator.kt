@@ -12,6 +12,8 @@ import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.collectFinalSealedSubtypes
 import io.koraframework.ksp.common.KspCommonUtils.generated
+import io.koraframework.ksp.common.KspCommonUtils.internalIfNeeded
+import io.koraframework.ksp.common.KspCommonUtils.isEffectivelyInternal
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import java.util.*
@@ -27,8 +29,8 @@ class SealedInterfaceReaderGenerator {
 
         val typeBuilder = TypeSpec.classBuilder(jsonClassDeclaration.jsonReaderName())
             .generated(SealedInterfaceReaderGenerator::class)
+            .internalIfNeeded(jsonClassDeclaration)
             .addSuperinterface(readerInterface)
-            .addModifiers(KModifier.PUBLIC)
             .addOriginatingKSFile(jsonClassDeclaration)
 
         jsonClassDeclaration.typeParameters.forEach {
@@ -117,6 +119,7 @@ class SealedInterfaceReaderGenerator {
 
     private fun addReaders(typeBuilder: TypeSpec.Builder, jsonElements: List<KSClassDeclaration>, typeArgMap: IdentityHashMap<KSTypeParameter, TypeName>) {
         val constructor = FunSpec.constructorBuilder()
+        if (jsonElements.any { it.isEffectivelyInternal() }) constructor.addModifiers(KModifier.INTERNAL)
         jsonElements.forEach { sealedSub ->
             val fieldName = getReaderFieldName(sealedSub)
             val subtypeTypeName = sealedSub.toTypeName(sealedSub.typeParameters.map { typeArgMap[it] ?: STAR })

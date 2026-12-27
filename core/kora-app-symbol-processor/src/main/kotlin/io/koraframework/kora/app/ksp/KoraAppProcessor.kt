@@ -1,5 +1,6 @@
 package io.koraframework.kora.app.ksp
 
+import io.koraframework.ksp.common.KspCommonUtils.isEffectivelyInternal
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.getDeclaredFunctions
@@ -10,6 +11,7 @@ import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
+import io.koraframework.kora.app.ksp.KoraAppUtils.expandAlias
 import io.koraframework.kora.app.ksp.KoraAppUtils.validateComponent
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
@@ -134,6 +136,26 @@ class KoraAppProcessor(
                 declaration
             )
         }
+        val discoveredModules = annotatedInterfaceModules.map { ctx.resolver.getClassDeclarationByName(it)!! }
+        for (module in discoveredModules) {
+            val genericSuperinterface = module.getAllSuperTypes()
+                .firstOrNull { (it.declaration as? KSClassDeclaration)?.typeParameters?.isNotEmpty() == true }
+            if (genericSuperinterface != null) {
+                throw ProcessingErrorException(
+                    """
+                    @Module interface cannot extend a generic interface when used as a standalone graph module:
+                      module: ${module.qualifiedName!!.asString()}
+                      generic interface: ${DependencySourceFormatter.type(genericSuperinterface)}
+
+                    Fix:
+                      - Remove the generic superinterface and declare the factory methods with concrete types.
+                      - Declare the type parameter on the factory method (for example, fun <T> holder(value: T): Holder<T>) if it should work for any matching type.
+                      - Inherit the specialized interface directly from @KoraApp without annotating it with @Module.
+                    """.trimIndent(),
+                    module
+                )
+            }
+        }
         val rootErasure = declaration.asStarProjectedType()
         val rootModule = ModuleDeclaration.MixedInModule(declaration)
         val filterObjectMethods: (KSFunctionDeclaration) -> Boolean = {
@@ -144,6 +166,11 @@ class KoraAppProcessor(
                 && name != "hashCode"
                 && name != "toString"
                 && it.returnType != null && !it.returnType!!.isVoid() // todo find out a better way to filter object methods
+        }
+        fun factoryModuleMethods(module: KSClassDeclaration): Sequence<KSFunctionDeclaration> {
+            val isDataClass = Modifier.DATA in module.modifiers
+            return module.getAllFunctions().filter(filterObjectMethods)
+                .filterNot { isDataClass && it.origin == Origin.SYNTHETIC && it.parentDeclaration == module }
         }
         val mixedInComponents = declaration.getAllFunctions()
             .filter(filterObjectMethods)
@@ -158,7 +185,7 @@ class KoraAppProcessor(
 
         val allInterfaces = declaration.getAllSuperTypes().toList()
         val submodules = findKoraSubmoduleModules(ctx.resolver, allInterfaces, declaration)
-        val allModules = (submodules + annotatedInterfaceModules.map { resolver!!.getClassDeclarationByName(it)!! })
+        val allModules = (submodules + discoveredModules)
             .flatMap { it.getAllSuperTypes().map { it.declaration as KSClassDeclaration } + it }
             .filter { it.qualifiedName?.asString() != "kotlin.Any" }
             .toSet()
@@ -179,7 +206,7 @@ class KoraAppProcessor(
             for (func in module.element.getDeclaredFunctions().filter(filterObjectMethods)) {
                 annotatedModuleComponentsTmp.add(ComponentDeclaration.fromModule(ctx, module, func))
                 if (func.isAnnotationPresent(CommonClassNames.factoryModule)) {
-                    val returnTypeDecl = func.returnType?.resolve()?.declaration
+                    val returnTypeDecl = func.returnType?.resolve()?.expandAlias(ctx.resolver)?.declaration
                     if (returnTypeDecl !is KSClassDeclaration) {
                         throw ProcessingErrorException(
                             """
@@ -195,8 +222,7 @@ class KoraAppProcessor(
                     }
                     val methodTag = TagUtils.parseTagValue(func)
                     val methodModule = ModuleDeclaration.FactoryModule(returnTypeDecl, methodTag)
-                    returnTypeDecl.getAllFunctions()
-                        .filter(filterObjectMethods)
+                    factoryModuleMethods(returnTypeDecl)
                         .forEach { innerFunc -> factoryModuleComponents.add(ComponentDeclaration.fromModule(ctx, methodModule, innerFunc)) }
                 }
             }
@@ -218,11 +244,10 @@ class KoraAppProcessor(
         for (func in mixedInComponents) {
             allComponents.add(ComponentDeclaration.fromModule(ctx, rootModule, func))
             if (func.isAnnotationPresent(CommonClassNames.factoryModule)) {
-                val returnTypeDecl = func.returnType?.resolve()?.declaration as? KSClassDeclaration ?: continue
+                val returnTypeDecl = func.returnType?.resolve()?.expandAlias(ctx.resolver)?.declaration as? KSClassDeclaration ?: continue
                 val methodTag = TagUtils.parseTagValue(func)
                 val methodModule = ModuleDeclaration.FactoryModule(returnTypeDecl, methodTag)
-                returnTypeDecl.getAllFunctions()
-                    .filter(filterObjectMethods)
+                factoryModuleMethods(returnTypeDecl)
                     .forEach { innerFunc -> allComponents.add(ComponentDeclaration.fromModule(ctx, methodModule, innerFunc)) }
             }
         }
@@ -375,9 +400,10 @@ class KoraAppProcessor(
 
         for ((index, module) in modules.withIndex()) {
             val moduleClass = module.toClassName()
+            val property = PropertySpec.builder("module$index", moduleClass)
+            if (module.isEffectivelyInternal()) property.addModifiers(KModifier.INTERNAL)
             classBuilder.addProperty(
-                PropertySpec.builder("module$index", moduleClass)
-                    .initializer("@%T(%S) object : %T {}", CommonClassNames.generated, KoraAppProcessor::class.qualifiedName, moduleClass)
+                property.initializer("@%T(%S) object : %T {}", CommonClassNames.generated, KoraAppProcessor::class.qualifiedName, moduleClass)
                     .build()
             )
         }
