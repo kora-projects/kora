@@ -197,7 +197,11 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
         return """
             AOP aspect cannot be applied to abstract class '%s'.
 
-            Fix: move the aspect annotation to a concrete non-final class or to a non-final member method of such a class that can be proxied.
+            AOP requires a concrete class to proxy. No generated implementation carries this annotation for the indicated target.
+
+            Fix:
+              - Move the aspect annotation to a concrete non-final class.
+              - For a member aspect, move the annotation to the corresponding non-final override in a concrete class.
             """.formatted(element.getQualifiedName()).trim();
     }
 
