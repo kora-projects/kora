@@ -4,6 +4,7 @@ import com.typesafe.config.ConfigException;
 import com.typesafe.config.ConfigFactory;
 import com.typesafe.config.ConfigList;
 import com.typesafe.config.ConfigObject;
+import com.typesafe.config.ConfigOriginFactory;
 import com.typesafe.config.ConfigParseOptions;
 import com.typesafe.config.ConfigRenderOptions;
 import io.koraframework.config.common.Config;
@@ -17,8 +18,11 @@ import io.koraframework.config.common.origin.FileConfigOrigin;
 import io.koraframework.config.common.origin.ResourceConfigOrigin;
 import org.jspecify.annotations.Nullable;
 
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
+import java.net.JarURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -96,7 +100,29 @@ public final class HoconConfigFactory {
 
     static ConfigOrigin resourceOrigin(URL url) {
         var primary = new ResourceConfigOrigin(url);
-        return withIncludes(primary, includedFiles(options -> ConfigFactory.parseURL(url, options)));
+        return withIncludes(primary, includedFiles(options -> parseResource(url, options)));
+    }
+
+    /**
+     * Reads the resource as HOCON; its relative includes are looked up on the classpath, first in the folder of the resource and then at the root
+     */
+    static com.typesafe.config.Config parseResource(URL url, ConfigParseOptions options) {
+        try {
+            var connection = url.openConnection();
+            connection.connect();
+            var resourceOptions = connection instanceof JarURLConnection jar ? ResourceConfigIncluder.addTo(options, jar.getEntryName()) : options;
+            try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
+                return ConfigFactory.parseReader(reader, resourceOptions);
+            } finally {
+                if (connection instanceof AutoCloseable closeable) {
+                    closeable.close();
+                }
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ConfigException.IO(ConfigOriginFactory.newURL(url), "Config resource can't be read: " + e.getMessage(), e);
+        }
     }
 
     private static ConfigOrigin withIncludes(ConfigOrigin primary, List<FileConfigOrigin> includedFiles) {

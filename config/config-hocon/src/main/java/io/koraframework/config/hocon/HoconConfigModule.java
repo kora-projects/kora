@@ -14,9 +14,7 @@ import io.koraframework.config.common.origin.FileConfigOrigin;
 import io.koraframework.config.common.origin.ResourceConfigOrigin;
 import io.koraframework.config.common.origin.SimpleConfigOrigin;
 
-import java.io.InputStreamReader;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 public interface HoconConfigModule extends ConfigModule {
@@ -61,15 +59,7 @@ public interface HoconConfigModule extends ConfigModule {
             var options = ConfigParseOptions.defaults().setSyntax(ConfigSyntax.CONF).setAllowMissing(false);
             return ConfigFactory.parseFile(file.path().toFile(), options);
         } else if (source instanceof ResourceConfigOrigin resource) {
-            var connection = resource.url().openConnection();
-            connection.connect();
-            try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
-                return ConfigFactory.parseReader(reader);
-            } finally {
-                if (connection instanceof AutoCloseable closeable) {
-                    closeable.close();
-                }
-            }
+            return HoconConfigFactory.parseResource(resource.url(), ConfigParseOptions.defaults());
         } else {
             return ConfigFactory.empty();
         }

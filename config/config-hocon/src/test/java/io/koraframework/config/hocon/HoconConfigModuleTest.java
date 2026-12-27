@@ -1,5 +1,6 @@
 package io.koraframework.config.hocon;
 
+import com.typesafe.config.ConfigException;
 import io.koraframework.config.common.Config;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,10 +11,12 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class HoconConfigModuleTest {
 
@@ -62,6 +65,84 @@ class HoconConfigModuleTest {
 
         assertThat(config.get("db.user").asString()).isEqualTo("app");
         assertThat(config.get("db.password").asString()).isEqualTo("s3cret");
+    }
+
+    @Test
+    void relativeIncludeInConfigResourceFromJarFolderIsResolvedNextToIt(@TempDir Path dir) throws Exception {
+        var config = loadFromJar(dir, "prod/application.conf", Map.of(
+            "prod/application.conf", "include \"conf/secrets\"\ninclude \"db.conf\"\n",
+            "prod/conf/secrets.conf", "include \"password\"\ninclude \"common\"\n",
+            "prod/conf/password.json", "{\"password\": \"s3cret\"}",
+            "prod/db.conf", "db = prod\n",
+            "db.conf", "db = root\n",
+            "common.conf", "common = root\n"
+        ));
+
+        assertThat(config.get("password").asString()).isEqualTo("s3cret");
+        assertThat(config.get("db").asString()).isEqualTo("prod");
+        assertThat(config.get("common").asString()).isEqualTo("root");
+    }
+
+    @Test
+    void includeInConfigResourceFromJarFolderFallsBackToClasspathRoot(@TempDir Path dir) throws Exception {
+        var config = loadFromJar(dir, "prod/application.conf", Map.of(
+            "prod/application.conf", "include \"application\"\ninclude \"db\"\nname = prod\n",
+            "prod/db.conf", "include \"application\"\ninclude \"db\"\n",
+            "application.conf", "name = root\napplication = root\n",
+            "db.conf", "db = root\n"
+        ));
+
+        assertThat(config.get("name").asString()).isEqualTo("prod");
+        assertThat(config.get("application").asString()).isEqualTo("root");
+        assertThat(config.get("db").asString()).isEqualTo("root");
+    }
+
+    @Test
+    void includesWithExplicitLocationInConfigResourceFromJarFolderDoNotLookInTheFolder(@TempDir Path dir) throws Exception {
+        var external = Files.writeString(dir.resolve("external.conf"), "include \"fromFile\"\n");
+        var url = Files.writeString(dir.resolve("url.conf"), "include \"fromUrl\"\n").toUri();
+        var config = loadFromJar(dir, "prod/application.conf", Map.of(
+            "prod/application.conf", """
+                include classpath("nested/db")
+                include file("%s")
+                include url("%s")
+                """.formatted(external.toString().replace("\\", "\\\\"), url),
+            "nested/db.conf", "include \"password\"\n",
+            "nested/password.conf", "password = nested\n",
+            "prod/password.conf", "password = prod\n",
+            "prod/nested/db.conf", "password = prod\n",
+            "prod/fromFile.conf", "byFile = prod\n",
+            "fromFile.conf", "byFile = root\n",
+            "prod/fromUrl.conf", "byUrl = prod\n",
+            "fromUrl.conf", "byUrl = root\n"
+        ));
+
+        assertThat(config.get("password").asString()).isEqualTo("nested");
+        assertThat(config.get("byFile").asString()).isEqualTo("root");
+        assertThat(config.get("byUrl").asString()).isEqualTo("root");
+    }
+
+    @Test
+    void requiredIncludeInConfigResourceFromJar(@TempDir Path dir) throws Exception {
+        var main = "include required(\"secrets\")\n";
+
+        assertThat(loadFromJar(dir, "application.conf", Map.of("application.conf", main, "secrets.conf", "password = root\n")).get("password").asString())
+            .isEqualTo("root");
+        assertThat(loadFromJar(dir, "prod/application.conf", Map.of("prod/application.conf", main, "prod/secrets.conf", "password = prod\n")).get("password").asString())
+            .isEqualTo("prod");
+        assertThatThrownBy(() -> loadFromJar(dir, "prod/application.conf", Map.of("prod/application.conf", main)))
+            .isInstanceOf(ConfigException.IO.class)
+            .hasMessageContaining("secrets");
+    }
+
+    private static Config loadFromJar(Path dir, String resource, Map<String, String> entries) throws Exception {
+        var jar = Files.createTempFile(dir, "config", ".jar");
+        try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
+            for (var entry : entries.entrySet()) {
+                putEntry(out, entry.getKey(), entry.getValue());
+            }
+        }
+        return withClassLoader(jar, () -> withProperty("config.resource", resource, HoconConfigModuleTest::loadApplicationConfig));
     }
 
     private static Config loadApplicationConfig() throws Exception {
