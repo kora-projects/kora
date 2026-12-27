@@ -154,6 +154,9 @@ public class AopProcessor {
             .superclass(typeElement.asType())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addAnnotation(CommonClassNames.aopProxy);
+        if (DeprecationUtils.usesDeprecated(this.elements, typeElement)) {
+            typeBuilder.addAnnotation(DeprecationUtils.SUPPRESS_DEPRECATION);
+        }
 
         var typeFieldFactory = new TypeFieldFactory(this.types);
         var aopContext = new KoraAspect.AspectContext(typeBuilder, typeFieldFactory);
