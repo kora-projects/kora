@@ -10,6 +10,9 @@ import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.kora.app.ksp.KoraAppUtils.expandAlias
+import io.koraframework.kora.app.ksp.KoraAppUtils.findSinglePublicConstructor
+import io.koraframework.kora.app.ksp.KoraAppUtils.validateFactoryIsNotSuspend
 import io.koraframework.kora.app.ksp.ProcessingContext
 import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
@@ -150,7 +153,7 @@ sealed interface ComponentDeclaration {
     companion object {
         fun fromModule(ctx: ProcessingContext, module: ModuleDeclaration, method: KSFunctionDeclaration): FromModuleComponent {
             // modules can be written in java so we better fix platform nullability
-            val type = method.returnType!!.resolve().fixPlatformType(ctx.resolver)
+            val type = method.returnType!!.resolve().expandAlias(ctx.resolver).fixPlatformType(ctx.resolver)
             if (type.isError) {
                 throw ProcessingErrorException(
                     """
@@ -164,6 +167,7 @@ sealed interface ComponentDeclaration {
                     method
                 )
             }
+            method.validateFactoryIsNotSuspend(type)
             val typeDeclaration = type.declaration
             if (typeDeclaration is KSClassDeclaration && typeDeclaration.isAnnotationPresent(CommonClassNames.aopProxy)) {
                 throw ProcessingErrorException(
@@ -203,7 +207,7 @@ sealed interface ComponentDeclaration {
             val condition = conditionalAnnotation?.findValueNoDefault<KSType>("tag")
                 ?.toClassName()
 
-            val parameterTypes = method.parameters.map { it.type.resolve().fixPlatformType(ctx.resolver) }
+            val parameterTypes = method.parameters.map { it.type.resolve().expandAlias(ctx.resolver).fixPlatformType(ctx.resolver) }
             val typeParameters = method.typeParameters.map {
                 val t = it.bounds.firstOrNull()?.resolve()?.fixPlatformType(ctx.resolver) ?: ctx.resolver.builtIns.anyType
 
@@ -216,20 +220,7 @@ sealed interface ComponentDeclaration {
         }
 
         fun fromAnnotated(ctx: ProcessingContext, classDeclaration: KSClassDeclaration): AnnotatedComponent {
-            val constructor = classDeclaration.primaryConstructor
-            if (constructor == null) {
-                throw ProcessingErrorException(
-                    """
-                    @Component class must have a primary constructor:
-                      class: ${classDeclaration.qualifiedName?.asString()}
-
-                    Fix:
-                      - Add a primary constructor.
-                      - Move construction to a module function if primary constructor is not possible.
-                    """.trimIndent(),
-                    classDeclaration
-                )
-            }
+            val constructor = classDeclaration.findSinglePublicConstructor()
             val typeParameters = classDeclaration.typeParameters.map {
                 val t = it.bounds.firstOrNull()?.resolve() ?: ctx.resolver.builtIns.anyType
 
@@ -246,7 +237,7 @@ sealed interface ComponentDeclaration {
                 type = classDeclaration.superTypes.first().resolve()
             }
             val tags = TagUtils.parseTagValue(classDeclaration)
-            val parameterTypes = constructor.parameters.map { it.type.resolve() }
+            val parameterTypes = constructor.parameters.map { it.type.resolve().expandAlias(ctx.resolver) }
 
             return AnnotatedComponent(type, classDeclaration, tags, constructor, parameterTypes, typeParameters, ctx.serviceTypesHelper.isInterceptor(type), condition)
         }
@@ -254,7 +245,7 @@ sealed interface ComponentDeclaration {
         fun fromExtension(ctx: ProcessingContext, extensionResult: ExtensionResult.GeneratedResult): FromExtensionComponent {
             val sourceMethod = extensionResult.constructor
             val sourceType = extensionResult.type
-            val parameterTypes = sourceType.parameterTypes.map { it!!.fixPlatformType(ctx.resolver) }
+            val parameterTypes = sourceType.parameterTypes.map { it!!.expandAlias(ctx.resolver).fixPlatformType(ctx.resolver) }
             val parameterTags = sourceMethod.parameters.map { it.parseTag() }
             val type = sourceType.returnType!!
             if (type.isError) {

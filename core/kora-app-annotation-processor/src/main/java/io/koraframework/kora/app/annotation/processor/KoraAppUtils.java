@@ -13,7 +13,6 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -132,7 +131,7 @@ public class KoraAppUtils {
                     continue;
                 }
                 var method = (ExecutableElement) enclosedElement;
-                if (!types.isSubsignature((ExecutableType) executableElement.asType(), (ExecutableType) method.asType())) {
+                if (!elements.overrides(executableElement, method, typeElement)) {
                     continue;
                 }
                 result.add(method);

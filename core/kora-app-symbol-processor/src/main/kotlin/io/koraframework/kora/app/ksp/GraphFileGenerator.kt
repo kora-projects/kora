@@ -1,6 +1,9 @@
 package io.koraframework.kora.app.ksp
 
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.KSTypeAlias
+import io.koraframework.ksp.common.KspCommonUtils.isEffectivelyInternal
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -89,7 +92,9 @@ class GraphFileGenerator(
 
             val propertyType = component.type.toTypeName()
 
-            currentClass!!.addProperty(component.fieldName, CommonClassNames.node.parameterizedBy(propertyType))
+            val property = PropertySpec.builder(component.fieldName, CommonClassNames.node.parameterizedBy(propertyType))
+            if (component.type.exposesInternalType()) property.addModifiers(KModifier.INTERNAL)
+            currentClass!!.addProperty(property.build())
             val statement = this.generateComponentStatement(component)
             currentConstructor!!.addCode(statement).addCode("\n")
         }
@@ -127,6 +132,11 @@ class GraphFileGenerator(
         ).build()
     }
 
+
+    private fun KSType.exposesInternalType(): Boolean =
+        declaration.isEffectivelyInternal() ||
+            arguments.any { it.type?.resolve()?.exposesInternalType() == true } ||
+            (declaration as? KSTypeAlias)?.type?.resolve()?.exposesInternalType() == true
 
     private fun parentCondition(component: ResolvedComponent): CodeBlock {
         if (component.getParentConditions().size == 1) {
