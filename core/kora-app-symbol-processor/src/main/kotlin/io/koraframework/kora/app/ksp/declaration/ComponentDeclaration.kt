@@ -11,6 +11,7 @@ import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kora.app.ksp.KoraAppUtils.findSinglePublicConstructor
+import io.koraframework.kora.app.ksp.KoraAppUtils.validateFactoryIsNotSuspend
 import io.koraframework.kora.app.ksp.ProcessingContext
 import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
@@ -166,18 +167,7 @@ sealed interface ComponentDeclaration {
                     method
                 )
             }
-            if (method.modifiers.contains(Modifier.SUSPEND)) {
-                throw ProcessingErrorException(
-                    """
-                    Component factory method cannot be suspend:
-                      type: ${DependencySourceFormatter.type(type)}
-                    """.trimIndent() + DependencySourceFormatter.locationSection(method) + "\n\n" + """
-                    Fix:
-                      - Make it a regular function (use runBlocking inside if needed).
-                    """.trimIndent(),
-                    method
-                )
-            }
+            method.validateFactoryIsNotSuspend(type)
             val typeDeclaration = type.declaration
             if (typeDeclaration is KSClassDeclaration && typeDeclaration.isAnnotationPresent(CommonClassNames.aopProxy)) {
                 throw ProcessingErrorException(

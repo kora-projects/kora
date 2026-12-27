@@ -227,6 +227,25 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
         assertThat(message).contains("Component factory method cannot be suspend")
     }
 
+    @Test
+    fun suspendFactoryInSubmoduleIsRejected() {
+        val result = compile0(
+            listOf(KoraSubmoduleProcessorProvider()),
+            """
+            @Module
+            interface LibraryModule {
+                suspend fun value(): String = "value"
+            }
+            """.trimIndent(),
+            """
+            @KoraSubmodule
+            interface Library
+            """.trimIndent()
+        )
+        assertThat(result.assertFailure().messages)
+            .anyMatch { it.contains("Component factory method cannot be suspend") }
+    }
+
     private fun errorMessage(vararg sources: String): String {
         assertThat(catchThrowable { compile(*sources) }).isNotNull()
         return compileResult.assertFailure().messages.first()
