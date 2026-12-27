@@ -145,6 +145,35 @@ class HoconConfigModuleTest {
             .isEqualTo("app");
     }
 
+    @Test
+    void syntaxErrorInConfigResourceFromJarNamesTheResource(@TempDir Path dir) {
+        assertThatThrownBy(() -> loadFromJar(dir, "application.conf", Map.of("application.conf", "name = app\nbroken = }\n")))
+            .isInstanceOf(ConfigException.Parse.class)
+            .hasMessageContaining(".jar!/application.conf: 2:");
+    }
+
+    @Test
+    void includeInConfigResourceFromMultiReleaseJarIsResolvedByResourceName(@TempDir Path dir) throws Exception {
+        var manifest = "Manifest-Version: 1.0\nMulti-Release: true\n";
+        var main = "include \"db\"\n";
+
+        assertThat(loadFromJar(dir, "application.conf", Map.of(
+            "META-INF/MANIFEST.MF", manifest,
+            "application.conf", "",
+            "db.conf", "",
+            "META-INF/versions/9/application.conf", main,
+            "META-INF/versions/9/db.conf", "db = 9\n",
+            "META-INF/versions/11/db.conf", "db = 11\n"
+        )).get("db").asString()).isEqualTo("11");
+        assertThat(loadFromJar(dir, "prod/application.conf", Map.of(
+            "META-INF/MANIFEST.MF", manifest,
+            "prod/application.conf", "",
+            "prod/db.conf", "",
+            "META-INF/versions/9/prod/application.conf", main,
+            "META-INF/versions/11/prod/db.conf", "db = prod\n"
+        )).get("db").asString()).isEqualTo("prod");
+    }
+
     private static Config loadFromJar(Path dir, String resource, Map<String, String> entries) throws Exception {
         var jar = Files.createTempFile(dir, "config", ".jar");
         try (var out = new JarOutputStream(Files.newOutputStream(jar))) {

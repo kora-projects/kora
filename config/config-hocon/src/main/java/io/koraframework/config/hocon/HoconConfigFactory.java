@@ -20,7 +20,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
-import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -104,13 +103,22 @@ public final class HoconConfigFactory {
     }
 
     /**
-     * Reads the resource as HOCON; its relative includes are looked up on the classpath, first in the folder of the resource and then at the root
+     * @return classpath name of the resource with the application config
+     */
+    static String applicationResource() {
+        var resource = System.getProperty("config.resource", "application.conf");
+        return resource.startsWith("/") ? resource.substring(1) : resource;
+    }
+
+    /**
+     * Reads the resource as HOCON; its relative includes are looked up on the classpath, first in the folder of the resource and then at the root.
+     * The folder is known only for the resource with the application config, includes of any other one are looked up at the root.
      */
     static com.typesafe.config.Config parseResource(URL url, ConfigParseOptions options) {
         try {
             var connection = url.openConnection();
             connection.connect();
-            var resourceOptions = connection instanceof JarURLConnection jar ? ResourceConfigIncluder.addTo(options, jar.getEntryName()) : options;
+            var resourceOptions = withFolderIncludes(url, options).setOriginDescription(url.toExternalForm());
             try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
                 return ConfigFactory.parseReader(reader, resourceOptions);
             } finally {
@@ -123,6 +131,15 @@ public final class HoconConfigFactory {
         } catch (Exception e) {
             throw new ConfigException.IO(ConfigOriginFactory.newURL(url), "Config resource can't be read: " + e.getMessage(), e);
         }
+    }
+
+    private static ConfigParseOptions withFolderIncludes(URL url, ConfigParseOptions options) {
+        var resource = applicationResource();
+        var resourceUrl = options.getClassLoader().getResource(resource);
+        if (resourceUrl == null || !resourceUrl.toExternalForm().equals(url.toExternalForm())) {
+            return options;
+        }
+        return ResourceConfigIncluder.addTo(options, resource);
     }
 
     private static ConfigOrigin withIncludes(ConfigOrigin primary, List<FileConfigOrigin> includedFiles) {

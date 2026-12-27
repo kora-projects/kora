@@ -22,24 +22,13 @@ public interface HoconConfigModule extends ConfigModule {
     @ApplicationConfig
     default ConfigOrigin applicationConfigOrigin() throws URISyntaxException {
         var resource = System.getProperty("config.resource");
-        int specified = 0;
-        if (resource != null)
-            specified += 1;
         var file = System.getProperty("config.file");
-        if (file != null)
-            specified += 1;
-
-        if (specified == 0) {
-            resource = "application.conf";
-        } else if (specified > 1) {
+        if (resource != null && file != null) {
             throw new IllegalArgumentException("Application config source is ambiguous: both 'config.file'='%s' and 'config.resource'='%s' are set; remove one of these system properties".formatted(file, resource));
         }
-        if (resource != null) {
-            if (resource.startsWith("/")) {
-                resource = resource.substring(1);
-            }
+        if (file == null) {
             var loader = Thread.currentThread().getContextClassLoader();
-            var resourceUrl = loader.getResource(resource);
+            var resourceUrl = loader.getResource(HoconConfigFactory.applicationResource());
             if (resourceUrl == null) {
                 return new SimpleConfigOrigin("empty");
             }
