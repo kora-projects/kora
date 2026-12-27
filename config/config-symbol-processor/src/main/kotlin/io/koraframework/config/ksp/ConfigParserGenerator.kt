@@ -258,25 +258,36 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             .primaryConstructor(FunSpec.constructorBuilder().addParameter("_config", ConfigClassNames.objectValue).build())
             .addProperty(PropertySpec.builder("_config", ConfigClassNames.objectValue, KModifier.PRIVATE).initializer("_config").build())
         for (field in fields) {
-            val parseArguments = if (field.hasDefault) "this, _config" else "_config"
-            values.addProperty(
-                PropertySpec.builder("_${field.name}_value", field.typeName)
-                    .delegate("lazy(%T.NONE) { %N(%L) }", LazyThreadSafetyMode::class, "parse_${field.name}", parseArguments)
-                    .build()
-            )
+            val valueType = if (field.acceptsNull) field.typeName else field.typeName.copy(true)
+            values.addProperty(PropertySpec.builder("_${field.name}_value", valueType, KModifier.PRIVATE).mutable().initializer("null").build())
+            values.addProperty(PropertySpec.builder("_${field.name}_ready", BOOLEAN, KModifier.PRIVATE).mutable().initializer("false").build())
         }
         return values
+    }
+
+    private fun readValue(field: ConfigField): CodeBlock {
+        val value = "_${field.name}_value"
+        val ready = "_${field.name}_ready"
+        val read = CodeBlock.builder().controlFlow("if (!this.%N)", ready) {
+            addStatement("this.%N = %N(%L)", value, "parse_${field.name}", if (field.hasDefault) "this, this._config" else "this._config")
+            addStatement("this.%N = true", ready)
+        }
+        if (field.acceptsNull) {
+            read.addStatement("return this.%N", value)
+        } else {
+            read.addStatement("return this.%N as %T", value, field.typeName)
+        }
+        return read.build()
     }
 
     private fun buildInterfaceValuesType(typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec {
         val values = buildValuesType(typeDecl, fields).addSuperinterface(typeDecl.toClassName())
         for (field in fields) {
-            val value = CodeBlock.of("return this.%N\n", "_${field.name}_value")
             if (field.isVal) {
-                val getter = FunSpec.getterBuilder().addCode(value).build()
+                val getter = FunSpec.getterBuilder().addCode(readValue(field)).build()
                 values.addProperty(PropertySpec.builder(field.name, field.typeName, KModifier.OVERRIDE).getter(getter).build())
             } else {
-                values.addFunction(FunSpec.builder(field.name).addModifiers(KModifier.OVERRIDE).returns(field.typeName).addCode(value).build())
+                values.addFunction(FunSpec.builder(field.name).addModifiers(KModifier.OVERRIDE).returns(field.typeName).addCode(readValue(field)).build())
             }
             if (field.hasDefault) {
                 values.addFunction(
@@ -304,28 +315,47 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val (optional, required) = fields.partition { it.hasDefault }
         val values = buildValuesType(typeDecl, fields)
 
-        fun value(field: ConfigField) = CodeBlock.of("%N = this.%N", field.name, "_${field.name}_value")
+        fun value(field: ConfigField) = CodeBlock.of("%N = this.%N()", field.name, "_${field.name}_get")
         fun newInstance(arguments: List<CodeBlock>) = CodeBlock.of("%T(%L)", className, arguments.joinToCode(",\n"))
 
+        for (field in fields) {
+            values.addFunction(FunSpec.builder("_${field.name}_get").returns(field.typeName).addCode(readValue(field)).build())
+        }
         values.addProperty(PropertySpec.builder("_remaining", className.copy(true), KModifier.PRIVATE).mutable().initializer("null").build())
         if (optional.size > 1) {
-            val paths = optional.map { CodeBlock.of("%N", "_${it.name}_path") }.joinToCode()
+            val configured = optional.map { CodeBlock.of("_config.get(%N) !is %T.NullValue", "_${it.name}_path", ConfigClassNames.configValue) }
             values.addProperty(
-                PropertySpec.builder("_configured", LIST.parameterizedBy(BOOLEAN), KModifier.PRIVATE)
-                    .initializer("listOf(%L).map { _config.get(it) !is %T.NullValue }", paths, ConfigClassNames.configValue)
+                PropertySpec.builder("_configured", BOOLEAN_ARRAY, KModifier.PRIVATE)
+                    .initializer("booleanArrayOf(%L)", configured.joinToCode(",\n"))
                     .build()
             )
-            values.addProperty(
-                PropertySpec.builder("_requiredOnly", className, KModifier.PRIVATE)
-                    .delegate("lazy(%T.NONE) { %L }", LazyThreadSafetyMode::class, newInstance(required.map(::value)))
+            values.addFunction(
+                FunSpec.builder("_configured_count")
+                    .addModifiers(KModifier.PRIVATE)
+                    .addParameter("from", INT)
+                    .addParameter("to", INT)
+                    .returns(INT)
+                    .addStatement("var count = 0")
+                    .controlFlow("for (i in from..<to)") {
+                        addStatement("if (this._configured[i]) count++")
+                    }
+                    .addStatement("return count")
+                    .build()
+            )
+            values.addProperty(PropertySpec.builder("_requiredOnly", className.copy(true), KModifier.PRIVATE).mutable().initializer("null").build())
+            values.addFunction(
+                FunSpec.builder("_requiredOnly_get")
+                    .addModifiers(KModifier.PRIVATE)
+                    .returns(className)
+                    .addStatement("return this._requiredOnly ?: %L.also { this._requiredOnly = it }", newInstance(required.map(::value)))
                     .build()
             )
         }
         for (field in optional.drop(1)) {
             val getter = FunSpec.getterBuilder()
                 .addStatement(
-                    "return if (_config.get(%N) is %T.NullValue) this._requiredOnly.%N else this.%N",
-                    "_${field.name}_path", ConfigClassNames.configValue, field.name, "_${field.name}_value"
+                    "return if (_config.get(%N) is %T.NullValue) this._requiredOnly_get().%N else this.%N()",
+                    "_${field.name}_path", ConfigClassNames.configValue, field.name, "_${field.name}_get"
                 )
                 .build()
             values.addProperty(PropertySpec.builder("_${field.name}_later", field.typeName, KModifier.PRIVATE).getter(getter).build())
@@ -335,10 +365,10 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             val default = FunSpec.builder("_${field.name}_default").returns(field.typeName)
             if (i < optional.lastIndex) {
                 val later = optional.drop(i + 1).map { CodeBlock.of("%N = this.%N", it.name, "_${it.name}_later") }
-                default.addStatement("val later = this._configured.drop(%L)", i + 1)
-                default.controlFlow("if (true in later)") {
-                    controlFlow("if (false in later && true !in this._configured.take(%L))", i) {
-                        addStatement("return this._requiredOnly.%N", field.name)
+                default.addStatement("val configuredLater = this._configured_count(%L, %L)", i + 1, optional.size)
+                default.controlFlow("if (configuredLater > 0)") {
+                    controlFlow("if (configuredLater < %L && this._configured_count(0, %L) == 0)", later.size, i) {
+                        addStatement("return this._requiredOnly_get().%N", field.name)
                     }
                     addStatement("return %L.%N", newInstance(known + later), field.name)
                 }
@@ -404,7 +434,11 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             rootParse.addStatement("val _values = %T(_config)", valuesTypeName(typeDecl))
         }
         fun fieldValue(field: ConfigField, parseArguments: String) = if (readsDefaultsFromValues) {
-            CodeBlock.of("_values.%N", "_${field.name}_value")
+            when {
+                typeDecl.classKind != ClassKind.INTERFACE -> CodeBlock.of("_values.%N()", "_${field.name}_get")
+                field.isVal -> CodeBlock.of("_values.%N", field.name)
+                else -> CodeBlock.of("_values.%N()", field.name)
+            }
         } else {
             CodeBlock.of("this.%N(%L)", "parse_${field.name}", parseArguments)
         }

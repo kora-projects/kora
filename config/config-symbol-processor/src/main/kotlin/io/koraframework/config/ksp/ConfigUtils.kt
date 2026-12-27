@@ -10,6 +10,7 @@ import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.Either
 import io.koraframework.ksp.common.JavaUtils.isRecord
 import io.koraframework.ksp.common.JavaUtils.recordComponents
+import io.koraframework.ksp.common.KspCommonUtils.isNullableThroughAliases
 import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.exception.ProcessingError
 import io.koraframework.ksp.common.parseMappingData
@@ -101,7 +102,7 @@ object ConfigUtils {
                 val fieldType = parameter.type.resolve()
                 val isNullable = fieldType.isMarkedNullable
                 val mapping = parameter.parseMappingData().getMapping(ConfigClassNames.configValueMapper)
-                fields.add(ConfigField(name, fieldType.toTypeName(), isNullable, parameter.hasDefault, false, mapping))
+                fields.add(ConfigField(name, fieldType.toTypeName(), isNullable, parameter.hasDefault, false, mapping, fieldType.isNullableThroughAliases()))
             }
         }
 
@@ -114,7 +115,7 @@ object ConfigUtils {
                 val mapping = property.parseMappingData().getMapping(ConfigClassNames.configValueMapper)
                 fields.add(
                     ConfigField(
-                        name, propertyType.toTypeName().copy(isNullable), isNullable, false, true, mapping
+                        name, propertyType.toTypeName().copy(isNullable), isNullable, false, true, mapping, propertyType.isNullableThroughAliases()
                     )
                 )
             }
@@ -166,7 +167,8 @@ object ConfigUtils {
                     val mapping = function.parseMappingData().getMapping(ConfigClassNames.configValueMapper)
                     fields.add(
                         ConfigField(
-                            name, functionType.returnType!!.toTypeName().copy(isNullable), isNullable, !function.isAbstract, false, mapping
+                            name, functionType.returnType!!.toTypeName().copy(isNullable), isNullable, !function.isAbstract, false, mapping,
+                            isNullable || functionType.returnType!!.isNullableThroughAliases()
                         )
                     )
                 }
@@ -199,7 +201,18 @@ object ConfigUtils {
         }
     }
 
-    data class ConfigField(val name: String, val typeName: TypeName, val isNullable: Boolean, val hasDefault: Boolean, val isVal: Boolean, val mapping: MappingData?)
+    /**
+     * @property acceptsNull whether `null` is a value of [typeName], also when the `?` is inside a typealias
+     */
+    data class ConfigField(
+        val name: String,
+        val typeName: TypeName,
+        val isNullable: Boolean,
+        val hasDefault: Boolean,
+        val isVal: Boolean,
+        val mapping: MappingData?,
+        val acceptsNull: Boolean = isNullable,
+    )
 
     private fun invalidConfigTypeError(element: KSClassDeclaration): String {
         return """
