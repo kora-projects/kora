@@ -1,7 +1,9 @@
 package io.koraframework.config.hocon;
 
 import com.typesafe.config.ConfigFactory;
+import com.typesafe.config.ConfigParseOptions;
 import com.typesafe.config.ConfigResolveOptions;
+import com.typesafe.config.ConfigSyntax;
 import com.typesafe.config.impl.ConfigImpl;
 import io.koraframework.config.common.ConfigModule;
 import io.koraframework.config.common.Config;
@@ -12,10 +14,7 @@ import io.koraframework.config.common.origin.FileConfigOrigin;
 import io.koraframework.config.common.origin.ResourceConfigOrigin;
 import io.koraframework.config.common.origin.SimpleConfigOrigin;
 
-import java.io.InputStreamReader;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 public interface HoconConfigModule extends ConfigModule {
@@ -23,24 +22,13 @@ public interface HoconConfigModule extends ConfigModule {
     @ApplicationConfig
     default ConfigOrigin applicationConfigOrigin() throws URISyntaxException {
         var resource = System.getProperty("config.resource");
-        int specified = 0;
-        if (resource != null)
-            specified += 1;
         var file = System.getProperty("config.file");
-        if (file != null)
-            specified += 1;
-
-        if (specified == 0) {
-            resource = "application.conf";
-        } else if (specified > 1) {
+        if (resource != null && file != null) {
             throw new IllegalArgumentException("Application config source is ambiguous: both 'config.file'='%s' and 'config.resource'='%s' are set; remove one of these system properties".formatted(file, resource));
         }
-        if (resource != null) {
-            if (resource.startsWith("/")) {
-                resource = resource.substring(1);
-            }
+        if (file == null) {
             var loader = Thread.currentThread().getContextClassLoader();
-            var resourceUrl = loader.getResource(resource);
+            var resourceUrl = loader.getResource(HoconConfigFactory.applicationResource());
             if (resourceUrl == null) {
                 return new SimpleConfigOrigin("empty");
             }
@@ -57,19 +45,10 @@ public interface HoconConfigModule extends ConfigModule {
     default com.typesafe.config.Config applicationConfigHoconUnresolved(@ApplicationConfig ConfigOrigin origin) throws Exception {
         var source = origin instanceof ContainerConfigOrigin container ? container.origins().get(0) : origin;
         if (source instanceof FileConfigOrigin file) {
-            try (var reader = Files.newBufferedReader(file.path(), StandardCharsets.UTF_8)) {
-                return ConfigFactory.parseReader(reader);
-            }
+            var options = ConfigParseOptions.defaults().setSyntax(ConfigSyntax.CONF).setAllowMissing(false);
+            return ConfigFactory.parseFile(file.path().toFile(), options);
         } else if (source instanceof ResourceConfigOrigin resource) {
-            var connection = resource.url().openConnection();
-            connection.connect();
-            try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
-                return ConfigFactory.parseReader(reader);
-            } finally {
-                if (connection instanceof AutoCloseable closeable) {
-                    closeable.close();
-                }
-            }
+            return HoconConfigFactory.parseResource(resource.url(), ConfigParseOptions.defaults());
         } else {
             return ConfigFactory.empty();
         }
