@@ -6,10 +6,12 @@ import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.AnnotationSpec
+import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.ParameterSpec
 import com.squareup.kotlinpoet.TypeSpec
+import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toAnnotationSpec
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
@@ -57,9 +59,9 @@ object CommonAopUtils {
             }
 
             if (isMethodAop && !method.isAbstract) {
-                val superParameters = method.parameters.joinToString(", ") { p -> p.name!!.asString() }
+                val superParameters = method.parameters.map { p -> CodeBlock.of("%N", p.name!!.asString()) }.joinToCode()
 
-                val call = if (method.isVoid()) "super.%L(%L)" else "return super.%L(%L)"
+                val call = if (method.isVoid()) "super.%N(%L)" else "return super.%N(%L)"
                 b.addFunction(
                     method.overridingKeepAop(resolver)
                         .addCode(call, method.simpleName.asString(), superParameters)
