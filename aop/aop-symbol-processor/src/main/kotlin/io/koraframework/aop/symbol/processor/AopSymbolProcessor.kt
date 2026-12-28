@@ -1,5 +1,6 @@
 package io.koraframework.aop.symbol.processor
 
+import com.google.devtools.ksp.KspExperimental
 import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.isAbstract
 import com.google.devtools.ksp.isOpen
@@ -26,6 +27,8 @@ class AopSymbolProcessor(
     private val log = LoggerFactory.getLogger(AopSymbolProcessor::class.java)
     private val codeGenerator: CodeGenerator = environment.codeGenerator
     private var aspectsLogged = false
+    // Only stable identifiers cross rounds. KSP invalidates resolved symbols between rounds.
+    private val pendingAbstractAspects = linkedMapOf<Triple<String, String?, Int?>, MutableMap<String, ProcessingError>>()
 
     override fun processRound(resolver: Resolver): List<KSAnnotated> {
         val aspectsFactories = ServiceLoader.load(KoraAspectFactory::class.java, KoraAspectFactory::class.java.classLoader)
@@ -51,12 +54,18 @@ class AopSymbolProcessor(
         val symbolsToProcess = mutableMapOf<String, KSClassDeclaration>()
 
         for (annotation in annotations) {
-            val symbols = resolver.getSymbolsWithAnnotation(annotation.qualifiedName!!.asString())
+            val annotationName = annotation.qualifiedName!!.asString()
+            val symbols = resolver.getSymbolsWithAnnotation(annotationName)
             for (symbol in symbols) {
                 when (val classDeclaration = symbol.findKsClassDeclaration()) {
                     is Either.Left -> classDeclaration.value.let {
                         when {
                             it == null -> {}
+                            it.isAbstract() -> {
+                                if (!rememberAbstractAspect(resolver, it, symbol, annotationName)) {
+                                    deferred.add(symbol)
+                                }
+                            }
                             it.validateAll() -> symbolsToProcess[it.qualifiedName!!.asString()] = it
                             else -> deferred.add(symbol)
                         }
@@ -90,6 +99,10 @@ class AopSymbolProcessor(
             )
             try {
                 fileSpec.addType(typeSpec).build().writeTo(codeGenerator, false)
+                val generated = declarationEntry.value
+                if (generated.isAnnotationPresent(CommonClassNames.generated)) {
+                    checkPropagatedAspects(resolver, generated)
+                }
             } catch (_: FileAlreadyExistsException) {
             } catch (e: Throwable) {
                 throw IllegalStateException(
@@ -106,6 +119,56 @@ class AopSymbolProcessor(
         return deferred
     }
 
+    private fun rememberAbstractAspect(
+        resolver: Resolver,
+        owner: KSClassDeclaration,
+        source: KSAnnotated,
+        annotationName: String,
+    ): Boolean {
+        val function = when (source) {
+            is KSFunctionDeclaration -> source
+            is KSValueParameter -> source.parent as? KSFunctionDeclaration
+            else -> null
+        }
+        val signature = if (function == null) null else functionSignature(resolver, function) ?: return false
+        val parameterIndex = if (source is KSValueParameter) function?.parameters?.indexOf(source) else null
+        val application = Triple(owner.qualifiedName!!.asString(), signature, parameterIndex)
+        pendingAbstractAspects.getOrPut(application) { linkedMapOf() }
+            .putIfAbsent(annotationName, ProcessingError(abstractClassError(owner), source))
+        return true
+    }
+
+    @OptIn(KspExperimental::class)
+    private fun functionSignature(resolver: Resolver, function: KSFunctionDeclaration): String? =
+        resolver.mapToJvmSignature(function)?.let { function.simpleName.asString() + it }
+
+    override fun finishProcessing() {
+        pendingAbstractAspects.values.forEach { it.values.first().print(kspLogger) }
+    }
+
+    private fun checkPropagatedAspects(resolver: Resolver, generated: KSClassDeclaration) {
+        pendingAbstractAspects.entries.removeIf { (application, aspects) ->
+            val (ownerName, signature, parameterIndex) = application
+            val owner = resolver.getClassDeclarationByName(ownerName) ?: return@removeIf false
+            if (!owner.asStarProjectedType().isAssignableFrom(generated.asStarProjectedType())) {
+                return@removeIf false
+            }
+            val target = if (signature == null) {
+                generated
+            } else {
+                val function = owner.declarations.filterIsInstance<KSFunctionDeclaration>()
+                    .firstOrNull { functionSignature(resolver, it) == signature } ?: return@removeIf false
+                val overriding = generated.declarations.filterIsInstance<KSFunctionDeclaration>()
+                    .firstOrNull { resolver.overrides(it, function) } ?: return@removeIf false
+                if (parameterIndex == null) overriding else overriding.parameters.getOrNull(parameterIndex)
+            }
+            target?.annotations?.forEach {
+                aspects.remove(it.annotationType.resolve().declaration.qualifiedName?.asString())
+            }
+            aspects.isEmpty()
+        }
+    }
+
     private fun KSAnnotated.findKsClassDeclaration(): Either<KSClassDeclaration?, ProcessingError> = when (this) {
         is KSValueParameter -> when (val declarationParent = this.parent) {
             is KSFunctionDeclaration -> declarationParent.findKsClassDeclaration()
@@ -114,7 +177,7 @@ class AopSymbolProcessor(
         }
 
         is KSClassDeclaration -> when {
-            classKind == ClassKind.CLASS && isAbstract() -> Either.right(ProcessingError(abstractClassError(this), this))
+            classKind == ClassKind.CLASS && isAbstract() -> Either.left(this)
             classKind == ClassKind.CLASS && !isOpen() -> Either.right(ProcessingError(closedClassError(this), this))
             classKind == ClassKind.CLASS && findAopConstructor() == null -> Either.right(ProcessingError(missingConstructorError(this), this))
             classKind == ClassKind.CLASS -> Either.left(this)
@@ -134,7 +197,11 @@ class AopSymbolProcessor(
         return """
             AOP aspect cannot be applied to abstract class '${declaration.qualifiedName?.asString()}'.
 
-            Fix: move the aspect annotation to a concrete open class or to an open member function that can be proxied.
+            AOP requires a concrete class to proxy. No generated implementation carries this annotation for the indicated target.
+
+            Fix:
+              - Move the aspect annotation to a concrete open class.
+              - For a member aspect, move the annotation to the corresponding open override in a concrete class.
         """.trimIndent()
     }
 

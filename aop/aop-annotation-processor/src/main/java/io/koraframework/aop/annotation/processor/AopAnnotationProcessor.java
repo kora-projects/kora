@@ -13,8 +13,10 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -24,6 +26,7 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
     private List<KoraAspect> aspects;
     private Set<ClassName> annotations;
     private AopProcessor aopProcessor;
+    private final Map<Element, TypeElement> pendingAbstractAspects = new LinkedHashMap<>();
 
     public AopAnnotationProcessor() {
     }
@@ -78,8 +81,17 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
             if (typeElement.isRight()) {
                 typeElement.right().print(processingEnv);
             } else if (typeElement.isLeft() && typeElement.left() != null) {
-                classesToProcess.put(ClassName.get(typeElement.left()), typeElement.left());
+                var te = typeElement.left();
+                if (te.getModifiers().contains(Modifier.ABSTRACT)) {
+                    this.pendingAbstractAspects.put(element, te);
+                } else {
+                    classesToProcess.put(ClassName.get(te), te);
+                }
             }
+        }
+        if (roundEnv.processingOver() && !roundEnv.errorRaised()) {
+            this.pendingAbstractAspects.forEach((element, owner) ->
+                this.messager.printMessage(Diagnostic.Kind.ERROR, abstractClassError(owner), element));
         }
 
         if (!classesToProcess.isEmpty()) {
@@ -101,6 +113,10 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
             var javaFile = JavaFile.builder(packageElement.getQualifiedName().toString(), typeSpec.toBuilder().addOriginatingElement(te).build()).build();
             try {
                 javaFile.writeTo(this.processingEnv.getFiler());
+                if (AnnotationUtils.isAnnotationPresent(te, CommonClassNames.koraGenerated)) {
+                    this.pendingAbstractAspects.entrySet().removeIf(entry ->
+                        this.hasPropagatedAspects(entry.getKey(), entry.getValue(), te));
+                }
             } catch (IOException e) {
                 throw new IllegalStateException("""
                     Kora internal error: failed to write generated AOP proxy '%s' for '%s'.
@@ -111,19 +127,48 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
         }
     }
 
+    private boolean hasPropagatedAspects(Element source, TypeElement owner, TypeElement generated) {
+        if (!this.types.isSubtype(this.types.erasure(generated.asType()), this.types.erasure(owner.asType()))) {
+            return false;
+        }
+        if (source.equals(owner)) {
+            return this.hasSameAspectAnnotations(source, generated);
+        }
+        var sourceMethod = source instanceof ExecutableElement method
+            ? method
+            : (ExecutableElement) source.getEnclosingElement();
+        for (var member : generated.getEnclosedElements()) {
+            if (member instanceof ExecutableElement method && this.elements.overrides(method, sourceMethod, generated)) {
+                if (source.equals(sourceMethod)) {
+                    return this.hasSameAspectAnnotations(source, method);
+                }
+                var parameterIndex = sourceMethod.getParameters().indexOf(source);
+                return this.hasSameAspectAnnotations(source, method.getParameters().get(parameterIndex));
+            }
+        }
+        return false;
+    }
+
+    private boolean hasSameAspectAnnotations(Element source, Element target) {
+        return source.getAnnotationMirrors().stream()
+            .map(annotation -> ClassName.get((TypeElement) annotation.getAnnotationType().asElement()))
+            .filter(this.annotations::contains)
+            .allMatch(annotation -> AnnotationUtils.isAnnotationPresent(target, annotation));
+    }
+
     @Nullable
     private Either<TypeElement, ProcessingError> findTypeElement(Element element) {
         if (element.getKind() == ElementKind.INTERFACE) {
             return Either.left(null);
         }
         if (element.getKind() == ElementKind.CLASS) {
-            if (element.getModifiers().contains(Modifier.ABSTRACT)) {
-                return Either.left(null);
-            }
             if (element.getModifiers().contains(Modifier.FINAL)) {
                 return Either.right(new ProcessingError(finalClassError((TypeElement) element), element));
             }
             var typeElement = (TypeElement) element;
+            if (element.getModifiers().contains(Modifier.ABSTRACT)) {
+                return Either.left(typeElement);
+            }
             var constructor = AopUtils.findAopConstructor(typeElement);
             if (constructor == null) {
                 return Either.right(new ProcessingError(missingConstructorError(typeElement), element));
@@ -146,6 +191,18 @@ public class AopAnnotationProcessor extends AbstractKoraProcessor {
             return Either.right(new ProcessingError(staticMethodError(element), element));
         }
         return this.findTypeElement(element.getEnclosingElement());
+    }
+
+    private static String abstractClassError(TypeElement element) {
+        return """
+            AOP aspect cannot be applied to abstract class '%s'.
+
+            AOP requires a concrete class to proxy. No generated implementation carries this annotation for the indicated target.
+
+            Fix:
+              - Move the aspect annotation to a concrete non-final class.
+              - For a member aspect, move the annotation to the corresponding non-final override in a concrete class.
+            """.formatted(element.getQualifiedName()).trim();
     }
 
     private static String finalClassError(TypeElement element) {
