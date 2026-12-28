@@ -426,7 +426,7 @@ class LogKoraAspect : KoraAspect {
                 if (type == STRING) {
                     addStatement("gen.writeStringProperty(%S, %N)", fieldName, parameterName)
                 } else {
-                    addStatement("gen.writeStringProperty(%S, %L.toString())", fieldName, parameterName)
+                    addStatement("gen.writeStringProperty(%S, %N.toString())", fieldName, parameterName)
                 }
             }
         }

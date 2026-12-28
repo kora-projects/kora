@@ -317,6 +317,24 @@ class AopAnnotationProcessorTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
+    fun testEscapedParameterNameProxied() {
+        compile0(listOf(AopSymbolProcessorProvider()), """
+            open class AopTarget {
+                @io.koraframework.aop.ksp.TestAnnotation1("outer")
+                @io.koraframework.aop.ksp.TestAnnotation2("inner")
+                open fun test(vararg values: String, `when`: String): String = values.joinToString() + `when`
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+
+        val listener = mock<TestMethodCallListener>()
+        val target = TestObject(loadClass("AopTarget").kotlin, new("\$AopTarget__AopProxy", listener))
+        assertThat(target.invoke<String>("test", arrayOf("a", "b"), "!")).isEqualTo("a, b!")
+        verify(listener).after("inner", "a, b!")
+        verify(listener).after("outer", "a, b!")
+    }
+
+    @Test
     fun testInternalFunctionProxied() {
         compile0(listOf(AopSymbolProcessorProvider()), """
             open class AopTarget {

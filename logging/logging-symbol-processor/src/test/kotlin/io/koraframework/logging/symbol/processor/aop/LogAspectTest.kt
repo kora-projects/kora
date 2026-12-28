@@ -287,7 +287,7 @@ class LogAspectTest : AbstractLogAspectTest() {
             """
             open class Target {
               @Log.`in`
-              open fun test(@Log(INFO) vararg args: String) {}
+              open fun test(@Log(INFO) vararg `when`: String) {}
             }
             """.trimIndent()
         )
@@ -304,7 +304,7 @@ class LogAspectTest : AbstractLogAspectTest() {
         reset(log, Level.INFO)
         aopProxy.invoke<Any>("test", arrayOf("a", "b"))
         Mockito.verify(log).info(inData.capture(), ArgumentMatchers.eq(">"))
-        assertThat((inData.value as StructuredArgumentWriter).writeToString()).isEqualTo("{\"args\":[\"a\",\"b\"]}")
+        assertThat((inData.value as StructuredArgumentWriter).writeToString()).isEqualTo("{\"when\":[\"a\",\"b\"]}")
     }
 
     @Test
