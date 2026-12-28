@@ -571,6 +571,41 @@ class LogAspectTest : AbstractLogAspectTest() {
 
     @Test
     @Suppress("UNCHECKED_CAST")
+    fun testMaskingStrategyWrittenOnFieldOverridesStrategyOfType() {
+        compile0(
+            listOf(JsonSymbolProcessorProvider(), MaskingRulesSymbolProcessorProvider(), AopSymbolProcessorProvider()),
+            """
+            @Mask(MaskingKeepLast::class)
+            @Json
+            data class Card(@Mask(MaskingFull::class) val number: String, @Mask val holder: String)
+            """.trimIndent(),
+            """
+            open class Target {
+                @Log.out
+                @Mask
+                @Json
+                open fun test(): Card {
+                    return Card("4111111111111111", "holder")
+                }
+            }
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val writer = new("\$Card_JsonWriter") as JsonWriter<Any?>
+        val rules = maskingRules("\$Card_MaskingRulesModule", MaskingFull(), MaskingKeepLast("###", 2))
+        val mapper = MaskedStructuredArgumentMapper(writer, rules)
+        val aopProxy = TestObject(loadClass("\$Target__AopProxy").kotlin, new("\$Target__AopProxy", factory, mapper))
+
+        val log = Objects.requireNonNull(loggers[testPackage() + ".Target.test"])!!
+        reset(log, Level.DEBUG)
+        aopProxy.invoke<Any>("test")
+        Mockito.verify(log).info(outData.capture(), ArgumentMatchers.eq("<"))
+        verifyOutJson("{\"out\":{\"number\":\"***\",\"holder\":\"###er\"}}")
+    }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
     fun testLogResultWithCustomMaskingRulesMapping() {
         compile0(
             listOf(JsonSymbolProcessorProvider(), MaskingRulesSymbolProcessorProvider(), AopSymbolProcessorProvider()),
