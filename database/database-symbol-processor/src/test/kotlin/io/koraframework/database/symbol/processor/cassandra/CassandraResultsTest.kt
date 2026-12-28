@@ -184,4 +184,34 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
         assertThat(tag).isNotNull()
         assertThat(tag.value.java).isEqualTo(loadClass("TestRepository"))
     }
+
+    @Test
+    fun testTagOnMappingRowMapper() {
+        val repository = compile(
+            listOf(newGenerated("TestRowMapper")), """
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Tag(TestRepository::class)
+                @Mapping(TestRowMapper::class)
+                @Query("SELECT count(*) FROM test")
+                fun one(): Int
+
+                @Tag(TestRepository::class)
+                @Mapping(TestRowMapper::class)
+                @Query("SELECT count(*) FROM test")
+                fun list(): List<Int>
+            }
+            """.trimIndent(), """
+            class TestRowMapper : CassandraRowMapper<Int> {
+                override fun apply(row: Row): Int = 42
+            }
+            """.trimIndent()
+        )
+
+        val constructorParameters = repository.objectClass.constructors.first().parameters
+        assertThat(constructorParameters).hasSize(2)
+        assertThat(constructorParameters[1].type.jvmErasure.java).isEqualTo(loadClass("TestRowMapper"))
+        val tag = constructorParameters[1].findAnnotations(Tag::class).firstOrNull()
+        assertThat(tag?.value?.java).isEqualTo(loadClass("TestRepository"))
+    }
 }

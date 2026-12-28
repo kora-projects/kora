@@ -95,11 +95,11 @@ public final class JdbcRepositoryGenerator implements RepositoryGenerator {
         var mappings = CommonUtils.parseMapping(method);
         var mapperType = ParameterizedTypeName.get(JdbcTypes.RESULT_SET_MAPPER, TypeName.get(returnType).box());
         var resultSetMapper = mappings.getMapping(JdbcTypes.RESULT_SET_MAPPER);
-        if (resultSetMapper != null) {
+        var rowMapper = mappings.getMapping(JdbcTypes.ROW_MAPPER);
+        if (resultSetMapper != null && (resultSetMapper.mapperClass() != null || rowMapper == null || rowMapper.mapperClass() == null)) {
             return Optional.of(new Mapper(resultSetMapper.mapperClass(), mapperType, mappings.tag()));
         }
 
-        var rowMapper = mappings.getMapping(JdbcTypes.ROW_MAPPER);
         if (rowMapper != null) {
             if (CommonUtils.isList(returnType)) {
                 return Optional.of(new Mapper(rowMapper.mapperClass(), mapperType, mappings.tag(), c -> CodeBlock.of("$T.listResultSetMapper($L)", JdbcTypes.RESULT_SET_MAPPER, c)));

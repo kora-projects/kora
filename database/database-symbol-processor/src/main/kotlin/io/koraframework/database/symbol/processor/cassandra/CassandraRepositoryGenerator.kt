@@ -160,7 +160,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
             return Mapper(mapperType, mapperName)
         }
         val mapperType = CassandraTypes.resultSetMapper.parameterizedBy(returnType.toTypeName())
-        if (resultSetMapper != null) {
+        if (resultSetMapper != null && (resultSetMapper.mapper != null || rowMapper?.mapper == null)) {
             return Mapper(resultSetMapper, mapperType, mapperName)
         }
         if (rowMapper != null) {

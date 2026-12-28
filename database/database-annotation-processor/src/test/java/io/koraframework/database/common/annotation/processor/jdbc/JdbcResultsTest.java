@@ -536,4 +536,64 @@ public class JdbcResultsTest extends AbstractJdbcRepositoryTest {
         assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
     }
 
+    @Test
+    public void testTagOnMappingResultMapper() {
+        var repository = compileJdbc(List.of(newGeneratedObject("TestResultMapper")), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Tag(TestRepository.class)
+                @Mapping(TestResultMapper.class)
+                @Query("SELECT count(*) FROM test")
+                Integer test();
+            }
+            """, """
+            public class TestResultMapper implements JdbcResultSetMapper<Integer> {
+                public Integer apply(ResultSet rs) {
+                  return 42;
+                }
+            }
+            """);
+
+        var mapperConstructorParameter = repository.objectClass.getConstructors()[0].getParameters()[1];
+        assertThat(mapperConstructorParameter.getType()).isEqualTo(compileResult.loadClass("TestResultMapper"));
+        var tag = mapperConstructorParameter.getAnnotation(Tag.class);
+        assertThat(tag).isNotNull();
+        assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
+    }
+
+    @Test
+    public void testTagOnMappingRowMapper() {
+        var repository = compileJdbc(List.of(newGeneratedObject("TestRowMapper")), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Tag(TestRepository.class)
+                @Mapping(TestRowMapper.class)
+                @Query("SELECT count(*) FROM test")
+                Integer one();
+
+                @Tag(TestRepository.class)
+                @Mapping(TestRowMapper.class)
+                @Query("SELECT count(*) FROM test")
+                Optional<Integer> optional();
+
+                @Tag(TestRepository.class)
+                @Mapping(TestRowMapper.class)
+                @Query("SELECT count(*) FROM test")
+                java.util.List<Integer> list();
+            }
+            """, """
+            public final class TestRowMapper implements JdbcRowMapper<Integer> {
+                public Integer apply(ResultSet rs) {
+                  return 42;
+                }
+            }
+            """);
+
+        var constructorParameters = repository.objectClass.getConstructors()[0].getParameters();
+        assertThat(constructorParameters).hasSize(2);
+        assertThat(constructorParameters[1].getType()).isEqualTo(compileResult.loadClass("TestRowMapper"));
+        var tag = constructorParameters[1].getAnnotation(Tag.class);
+        assertThat(tag).isNotNull();
+        assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
+    }
 }

@@ -102,7 +102,12 @@ public class FieldFactory {
                 this.constructor.addStatement("var $N = new $T()", name, typeName);
             }
         } else {
-            this.constructor.addParameter(typeName, name);
+            var parameter = ParameterSpec.builder(typeName, name);
+            var tagAnnotation = TagUtils.makeAnnotationSpec(tag);
+            if (tagAnnotation != null) {
+                parameter.addAnnotation(tagAnnotation);
+            }
+            this.constructor.addParameter(parameter.build());
             if (this.builder != null) {
                 this.builder.addField(typeName, name, Modifier.PRIVATE, Modifier.FINAL);
                 this.constructor.addStatement("this.$N = $N", name, name);
