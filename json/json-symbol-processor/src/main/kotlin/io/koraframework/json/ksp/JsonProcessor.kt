@@ -45,8 +45,8 @@ class JsonProcessor(
         }
         val readerType = when {
             isSealed(jsonClassDeclaration) -> sealedReaderGenerator.generateSealedReader(jsonClassDeclaration)
-            jsonClassDeclaration.modifiers.contains(Modifier.ENUM) -> enumJsonReaderGenerator.generateEnumReader(jsonClassDeclaration)
             delegatingReaderGenerator.detectReaderFactory(jsonClassDeclaration) != null -> delegatingReaderGenerator.generate(jsonClassDeclaration)
+            jsonClassDeclaration.modifiers.contains(Modifier.ENUM) -> enumJsonReaderGenerator.generateEnumReader(jsonClassDeclaration)
             else -> {
                 val meta = readerTypeMetaParser.parse(jsonClassDeclaration)
                 readerGenerator.generate(meta)

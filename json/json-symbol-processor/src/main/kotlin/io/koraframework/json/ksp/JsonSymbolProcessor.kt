@@ -7,7 +7,10 @@ import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.processing.SymbolProcessorProvider
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSPropertyGetter
+import com.google.devtools.ksp.symbol.Modifier
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.BaseSymbolProcessor
 import io.koraframework.ksp.common.LogUtils
@@ -90,10 +93,19 @@ class JsonSymbolProcessor(
                             val enclosing = enclosingType(it)
                             if (enclosing == null) {
                                 kspLogger.error(
-                                    "@JsonWriter on a method is supported only for a method of a class or enum",
+                                    "@JsonWriter on a method is supported only for a method of a class",
                                     it
                                 )
                             } else if (processedWriters.add(enclosing.qualifiedName!!.asString())) {
+                                jsonProcessor.generateWriter(enclosing)
+                            }
+                        }
+                    }
+
+                    is KSPropertyGetter -> {
+                        val enclosing = enclosingType(it.receiver)
+                        if (enclosing != null && enclosing.modifiers.contains(Modifier.ENUM) && it.isAnnotationPresent(JsonTypes.jsonWriterAnnotation)) {
+                            if (processedWriters.add(enclosing.qualifiedName!!.asString())) {
                                 jsonProcessor.generateWriter(enclosing)
                             }
                         }
@@ -106,8 +118,8 @@ class JsonSymbolProcessor(
         return symbolsToDelay
     }
 
-    private fun enclosingType(function: KSFunctionDeclaration): KSClassDeclaration? {
-        val parent = function.parentDeclaration as? KSClassDeclaration ?: return null
+    private fun enclosingType(member: KSDeclaration): KSClassDeclaration? {
+        val parent = member.parentDeclaration as? KSClassDeclaration ?: return null
         return if (parent.isCompanionObject) parent.parentDeclaration as? KSClassDeclaration else parent
     }
 }

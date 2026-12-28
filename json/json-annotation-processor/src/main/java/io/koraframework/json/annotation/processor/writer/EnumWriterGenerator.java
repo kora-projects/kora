@@ -3,6 +3,7 @@ package io.koraframework.json.annotation.processor.writer;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.json.annotation.processor.JsonTypes;
 import io.koraframework.json.annotation.processor.JsonUtils;
 
@@ -21,6 +22,7 @@ public class EnumWriterGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addOriginatingElement(typeElement);
         var enumValue = this.detectValueType(typeElement);
+        this.rejectIgnoredWriterMethods(typeElement, enumValue);
         var delegateType = ParameterizedTypeName.get(JsonTypes.enumJsonWriter, typeName, enumValue.type.box());
 
         typeBuilder.addField(delegateType, "delegate", Modifier.PRIVATE, Modifier.FINAL);
@@ -56,5 +58,30 @@ public class EnumWriterGenerator {
         }
         var typeName = ClassName.get(String.class);
         return new EnumValue(typeName, "toString");
+    }
+
+    private void rejectIgnoredWriterMethods(TypeElement typeElement, EnumValue enumValue) {
+        for (var enclosedElement : typeElement.getEnclosedElements()) {
+            if (enclosedElement.getKind() != ElementKind.METHOD) continue;
+            if (!AnnotationUtils.isAnnotationPresent(enclosedElement, JsonTypes.jsonWriterAnnotation)) continue;
+            var method = (ExecutableElement) enclosedElement;
+            if (method.getParameters().isEmpty() && method.getSimpleName().contentEquals(enumValue.accessor)) continue;
+            var enumHasWriter = AnnotationUtils.isAnnotationPresent(typeElement, JsonTypes.json) || AnnotationUtils.isAnnotationPresent(typeElement, JsonTypes.jsonWriterAnnotation);
+            throw new ProcessingErrorException("""
+                @JsonWriter can't be used on a method of an enum:
+                  %s#%s
+
+                Problem:
+                  The JSON value of an enum comes from its method annotated with @Json, or from toString() when there is none.
+                  This enum would be written as the result of %s(), and the @JsonWriter method would be ignored.
+
+                Hint:
+                  @Json on a method defines the value for both writing and reading. If the enum has a @JsonReader factory method, reading goes through that method.
+
+                Fix:
+                  Remove @JsonWriter and annotate a public instance method without parameters that returns the JSON value with @Json.
+                  %s
+                """.formatted(typeElement, method, enumValue.accessor, enumHasWriter ? "" : "Annotate the enum itself with @Json too, otherwise no JsonWriter is generated for it.").stripTrailing(), method);
+        }
     }
 }

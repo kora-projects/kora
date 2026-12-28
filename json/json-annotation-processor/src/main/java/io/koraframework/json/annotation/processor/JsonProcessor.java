@@ -64,17 +64,18 @@ public class JsonProcessor {
         if (readerElement != null) {
             return;
         }
-        if (jsonElement.getKind() == ElementKind.ENUM) {
-            this.generateEnumReader(jsonElement);
-            return;
-        }
-        if (jsonElement.getModifiers().contains(Modifier.SEALED)) {
+        var isEnum = jsonElement.getKind() == ElementKind.ENUM;
+        if (!isEnum && jsonElement.getModifiers().contains(Modifier.SEALED)) {
             this.generateSealedRootReader(jsonElement);
             return;
         }
         if (this.delegatingReaderGenerator.detectReaderFactory(jsonElement) != null) {
             var readerType = this.delegatingReaderGenerator.generate(jsonElement);
             CommonUtils.safeWriteTo(this.processingEnv, JavaFile.builder(packageElement, readerType).build());
+            return;
+        }
+        if (isEnum) {
+            this.generateEnumReader(jsonElement);
             return;
         }
         this.generateDtoReader(jsonElement, jsonElementType);
