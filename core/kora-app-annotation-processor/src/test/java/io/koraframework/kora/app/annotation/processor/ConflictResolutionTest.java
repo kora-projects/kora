@@ -349,4 +349,34 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
             .findFirst().orElseThrow();
         assertThat(graph.get(defaultNode)).isEqualTo("default");
     }
+
+    @Test
+    public void testInheritedDiscoveredModuleRegistersEachFactoryOnce() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends Left, Right {
+                @Root
+                default String root(All<Integer> values) { return values.toString(); }
+            }
+            """, """
+            @Module
+            public interface Left extends Shared {}
+            """, """
+            @Module
+            public interface Right extends Shared {}
+            """, """
+            @Module
+            public interface Shared {
+                @Root
+                default Long eager() { return 1L; }
+
+                default Integer ordinary() { return 2; }
+            }
+            """);
+        var graph = draw.init();
+        assertThat(draw.getNodes().stream().filter(n -> n.type().equals(Long.class)).map(graph::get).toList())
+            .isEqualTo(java.util.List.of(1L));
+        assertThat(draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).map(graph::get).toList())
+            .isEqualTo(java.util.List.of(2));
+    }
 }

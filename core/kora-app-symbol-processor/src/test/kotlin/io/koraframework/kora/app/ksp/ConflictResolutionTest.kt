@@ -359,4 +359,37 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
         val defaultNode = draw.nodes.single { it.type() == String::class.java && it.condition() == null }
         assertThat(graph.get(defaultNode)).isEqualTo("default")
     }
+
+    @Test
+    fun testInheritedDiscoveredModuleRegistersEachFactoryOnce() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication : Left, Right {
+                @Root
+                fun root(values: All<Int>): String = values.joinToString()
+            }
+            """.trimIndent(),
+            """
+            @Module
+            interface Left : Shared
+            """.trimIndent(),
+            """
+            @Module
+            interface Right : Shared
+            """.trimIndent(),
+            """
+            @Module
+            interface Shared {
+                @Root
+                fun eager(): Long = 1L
+                fun ordinary(): Int = 2
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val root = draw.nodes.single { it.type() == String::class.java }
+        assertThat(graph.get(root)).isEqualTo("2")
+        assertThat(draw.nodes.count { graph.get(it) == 1L }).isEqualTo(1)
+    }
 }
