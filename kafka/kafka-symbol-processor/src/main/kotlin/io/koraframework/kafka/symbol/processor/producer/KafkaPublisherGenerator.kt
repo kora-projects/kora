@@ -151,7 +151,7 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
             val parameters = HashMap<TypeWithTag, String>()
             val counter = AtomicInteger(0)
             for (method in publishMethods) {
-                val types = KafkaPublisherUtils.parsePublisherType(method)
+                val types = KafkaPublisherUtils.parsePublisherType(method, resolver)
                 if (types.keyType != null) {
                     val keyType = TypeWithTag(types.keyType, types.keyTag)
                     var keyParserName = parameters[keyType]
@@ -238,7 +238,7 @@ class KafkaPublisherGenerator(val env: SymbolProcessorEnvironment, val resolver:
         val counter = AtomicInteger(0)
         for (i in publishMethods.indices) {
             val publishMethod = publishMethods[i]
-            val publishData = KafkaPublisherUtils.parsePublisherType(publishMethod)
+            val publishData = KafkaPublisherUtils.parsePublisherType(publishMethod, resolver)
             var keyParserName = null as String?
             if (publishData.keyType != null) {
                 val keyType = TypeWithTag(publishData.keyType, publishData.keyTag)
