@@ -8,6 +8,7 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
+import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FileSpec
@@ -15,6 +16,7 @@ import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.TypeSpec
+import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
@@ -26,6 +28,7 @@ import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isMap
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
 import io.koraframework.ksp.common.generatedClassName
@@ -72,7 +75,9 @@ private class MaskingRulesGenerator(
         }
 
         val rules = ArrayList<MaskingRuleMeta>()
-        visit(root, emptyList(), HashSet(), rules)
+        val visited = HashSet<VisitedType>()
+        visit(root, emptyList(), HashSet(), visited, rules)
+        rules += UnmatchedMaskCollector(resolver, root, visited, rules).collect()
         val strategies = strategies(rules)
 
         val factoryMethod = FunSpec.builder(root.simpleName.asString().replaceFirstChar { it.lowercase() } + "MaskingRules")
@@ -82,7 +87,7 @@ private class MaskingRulesGenerator(
         for (strategy in strategies.values) {
             factoryMethod.addParameter(strategy.parameterName, strategy.type.toClassName())
         }
-        factoryMethod.addStatement("return %L", rulesCode(root, rules, strategies))
+        factoryMethod.addCode(rulesCode(root, rules, strategies))
 
         val type = TypeSpec.interfaceBuilder(className)
             .addModifiers(KModifier.PUBLIC)
@@ -93,18 +98,24 @@ private class MaskingRulesGenerator(
             .build()
 
         FileSpec.builder(packageName, className)
+            .addAnnotation(AnnotationSpec.builder(Suppress::class).useSiteTarget(AnnotationSpec.UseSiteTarget.FILE).addMember("%S", "DEPRECATION").build())
             .addType(type)
             .build()
             .writeTo(codeGenerator = codeGenerator, aggregating = false)
     }
 
     private fun rulesCode(root: KSClassDeclaration, rules: List<MaskingRuleMeta>, strategies: Map<String, StrategyMeta>): CodeBlock {
-        val code = CodeBlock.builder().add("%T.builder(%T::class.java)", LoggingTypes.maskingRules, root.toClassName())
+        val code = CodeBlock.builder().addStatement("val rules = %T.builder(%T::class.java)", LoggingTypes.maskingRules, root.toClassName())
         for (rule in rules) {
             val strategy = strategies[rule.strategy.qualifiedName!!.asString()]!!
-            code.add("\n.mask(%S, %N)", rule.path.joinToString("."), strategy.parameterName)
+            if (rule.unmatched) {
+                val path = rule.path.map { CodeBlock.of("%S", it) }.joinToCode()
+                code.addStatement("rules.maskUnmatched(listOf(%L), %N)", path, strategy.parameterName)
+            } else {
+                code.addStatement("rules.mask(%S, %N)", rule.path.joinToString("."), strategy.parameterName)
+            }
         }
-        return code.add("\n.build()").build()
+        return code.addStatement("return rules.build()").build()
     }
 
     private fun strategies(rules: List<MaskingRuleMeta>): Map<String, StrategyMeta> {
@@ -118,7 +129,7 @@ private class MaskingRulesGenerator(
         return strategies
     }
 
-    private fun visit(type: KSClassDeclaration, path: List<String>, branch: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
+    private fun visit(type: KSClassDeclaration, path: List<String>, branch: MutableSet<String>, visited: MutableSet<VisitedType>, rules: MutableList<MaskingRuleMeta>) {
         if (!type.isJsonOrMasked()) {
             return
         }
@@ -126,6 +137,7 @@ private class MaskingRulesGenerator(
         if (!branch.add(key)) {
             return
         }
+        visited.add(VisitedType(key, path))
         val typeMask = type.findAnnotation(LoggingTypes.mask)
         for (field in parse(type)) {
             val fieldPath = path + field.jsonName
@@ -134,25 +146,25 @@ private class MaskingRulesGenerator(
                 rules.add(MaskingRuleMeta(fieldPath, maskStrategy(mask, typeMask), false))
                 continue
             }
-            visitFieldType(field.type, fieldPath, branch, rules)
+            visitFieldType(field.type, fieldPath, branch, visited, rules)
         }
         branch.remove(key)
     }
 
-    private fun visitFieldType(type: KSType, path: List<String>, branch: MutableSet<String>, rules: MutableList<MaskingRuleMeta>) {
+    private fun visitFieldType(type: KSType, path: List<String>, branch: MutableSet<String>, visited: MutableSet<VisitedType>, rules: MutableList<MaskingRuleMeta>) {
         if (type.isCollection()) {
             val argument = type.arguments.firstOrNull()?.type?.resolve() ?: return
-            visitFieldType(argument, path, branch, rules)
+            visitFieldType(argument, path, branch, visited, rules)
             return
         }
         if (type.isMap()) {
             val argument = type.arguments.getOrNull(1)?.type?.resolve() ?: return
-            visitFieldType(argument, path + "*", branch, rules)
+            visitFieldType(argument, path + "*", branch, visited, rules)
             return
         }
         val declaration = type.declaration
         if (declaration is KSClassDeclaration) {
-            visit(declaration, path, branch, rules)
+            visit(declaration, path, branch, visited, rules)
         }
     }
 
@@ -160,7 +172,7 @@ private class MaskingRulesGenerator(
         val strategy = mask.findValueNoDefault<KSType>("value")
             ?: typeMask?.findValue<KSType>("value")
             ?: resolver.getClassDeclarationByName(resolver.getKSNameFromString(LoggingTypes.maskingFull.canonicalName))!!.asStarProjectedType()
-        return strategy.declaration as KSClassDeclaration
+        return strategy.expandAlias(resolver).declaration as KSClassDeclaration
     }
 
     private fun parse(type: KSClassDeclaration): List<MaskingField> {
@@ -180,18 +192,19 @@ private class MaskingRulesGenerator(
         }
         return fields
     }
-
-    private fun KSClassDeclaration.isJsonOrMasked(): Boolean {
-        return this.isAnnotationPresent(LoggingTypes.json)
-            || this.isAnnotationPresent(LoggingTypes.jsonWriter)
-            || this.isAnnotationPresent(LoggingTypes.mask)
-    }
 }
 
-private object LoggingTypes {
+internal fun KSClassDeclaration.isJsonOrMasked(): Boolean {
+    return this.isAnnotationPresent(LoggingTypes.json)
+        || this.isAnnotationPresent(LoggingTypes.jsonWriter)
+        || this.isAnnotationPresent(LoggingTypes.mask)
+}
+
+internal object LoggingTypes {
     val mask = ClassName("io.koraframework.logging.common.annotation", "Mask")
     val json = ClassName("io.koraframework.json.common.annotation", "Json")
     val jsonWriter = ClassName("io.koraframework.json.common.annotation", "JsonWriter")
+    val jsonNullable = ClassName("io.koraframework.json.common", "JsonNullable")
     val jsonField = ClassName("io.koraframework.json.common.annotation", "JsonField")
     val jsonSkip = ClassName("io.koraframework.json.common.annotation", "JsonSkip")
     val maskingRules = ClassName("io.koraframework.logging.common.masking", "MaskingRules")
@@ -200,6 +213,11 @@ private object LoggingTypes {
 
 private data class MaskingField(val jsonName: String, val type: KSType, val mask: KSAnnotation?)
 
-private data class MaskingRuleMeta(val path: List<String>, val strategy: KSClassDeclaration, val fieldOnly: Boolean)
+internal data class VisitedType(val type: String, val path: List<String>)
+
+/**
+ * @property unmatched whether the rule applies only to values that no other rule matches
+ */
+internal data class MaskingRuleMeta(val path: List<String>, val strategy: KSClassDeclaration, val unmatched: Boolean)
 
 private data class StrategyMeta(val type: KSClassDeclaration, val parameterName: String)

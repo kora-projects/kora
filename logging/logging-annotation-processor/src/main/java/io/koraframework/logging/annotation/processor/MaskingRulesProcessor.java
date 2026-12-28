@@ -31,7 +31,9 @@ public final class MaskingRulesProcessor {
         }
 
         var rules = new ArrayList<MaskingRuleMeta>();
-        this.visit(root, new ArrayList<>(), new HashSet<>(), rules);
+        var visited = new HashSet<VisitedType>();
+        this.visit(root, new ArrayList<>(), new HashSet<>(), visited, rules);
+        rules.addAll(new UnmatchedMaskCollector(this.env, root, visited, rules).collect());
         var strategies = this.strategies(rules);
 
         var rootType = TypeName.get(root.asType());
@@ -50,22 +52,28 @@ public final class MaskingRulesProcessor {
         var method = MethodSpec.methodBuilder(CommonUtils.decapitalize(root.getSimpleName().toString()) + "MaskingRules")
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
             .addAnnotation(CommonClassNames.defaultComponent)
+            .addAnnotation(AnnotationSpec.builder(SuppressWarnings.class).addMember("value", "{$S, $S}", "deprecation", "removal").build())
             .returns(rulesType);
         for (var strategy : strategies.values()) {
             method.addParameter(TypeName.get(strategy.type()), strategy.fieldName());
         }
-        method.addStatement("return $L", this.rulesCode(root, rules, strategies));
+        method.addCode(this.rulesCode(root, rules, strategies));
         return method.build();
     }
 
     private CodeBlock rulesCode(TypeElement root, List<MaskingRuleMeta> rules, Map<String, StrategyMeta> strategies) {
         var code = CodeBlock.builder()
-            .add("$T.builder($T.class)", LogAspectClassNames.maskingRules, TypeName.get(root.asType()));
+            .addStatement("var rules = $T.builder($T.class)", LogAspectClassNames.maskingRules, TypeName.get(root.asType()));
         for (var rule : rules) {
             var strategy = strategies.get(rule.strategy().toString());
-            code.add("\n.mask($S, $N)", String.join(".", rule.path()), strategy.fieldName());
+            if (rule.unmatched()) {
+                var path = rule.path().stream().map(name -> CodeBlock.of("$S", name)).collect(CodeBlock.joining(", "));
+                code.addStatement("rules.maskUnmatched($T.of($L), $N)", List.class, path, strategy.fieldName());
+            } else {
+                code.addStatement("rules.mask($S, $N)", String.join(".", rule.path()), strategy.fieldName());
+            }
         }
-        return code.add("\n.build()").build();
+        return code.addStatement("return rules.build()").build();
     }
 
     private Map<String, StrategyMeta> strategies(List<MaskingRuleMeta> rules) {
@@ -76,31 +84,32 @@ public final class MaskingRulesProcessor {
         return strategies;
     }
 
-    private void visit(TypeElement type, List<String> path, Set<String> branch, List<MaskingRuleMeta> rules) {
-        if (!this.isJsonOrMasked(type)) {
+    private void visit(TypeElement type, List<String> path, Set<String> branch, Set<VisitedType> visited, List<MaskingRuleMeta> rules) {
+        if (!isJsonOrMasked(type)) {
             return;
         }
         var key = type.getQualifiedName().toString();
         if (!branch.add(key)) {
             return;
         }
+        visited.add(new VisitedType(key, path));
 
         var typeMask = findMask(type);
         for (var field : this.parse(type)) {
             var fieldPath = new ArrayList<>(path);
             fieldPath.add(field.jsonName());
             if (field.mask() != null) {
-                rules.add(new MaskingRuleMeta(fieldPath, this.maskStrategy(field.mask(), typeMask), false));
+                rules.add(new MaskingRuleMeta(fieldPath, maskStrategy(this.elements, field.mask(), typeMask), false));
                 continue;
             }
-            this.visitFieldType(field.type(), fieldPath, branch, rules);
+            this.visitFieldType(field.type(), fieldPath, branch, visited, rules);
         }
         branch.remove(key);
     }
 
-    private void visitFieldType(TypeMirror type, List<String> path, Set<String> branch, List<MaskingRuleMeta> rules) {
+    private void visitFieldType(TypeMirror type, List<String> path, Set<String> branch, Set<VisitedType> visited, List<MaskingRuleMeta> rules) {
         if (type.getKind() == TypeKind.ARRAY && type instanceof ArrayType arrayType) {
-            this.visitFieldType(arrayType.getComponentType(), path, branch, rules);
+            this.visitFieldType(arrayType.getComponentType(), path, branch, visited, rules);
             return;
         }
         if (type.getKind() != TypeKind.DECLARED || !(type instanceof DeclaredType declaredType)) {
@@ -108,7 +117,7 @@ public final class MaskingRulesProcessor {
         }
         if (CommonUtils.isCollection(type)) {
             if (!declaredType.getTypeArguments().isEmpty()) {
-                this.visitFieldType(declaredType.getTypeArguments().get(0), path, branch, rules);
+                this.visitFieldType(declaredType.getTypeArguments().get(0), path, branch, visited, rules);
             }
             return;
         }
@@ -116,26 +125,26 @@ public final class MaskingRulesProcessor {
             if (declaredType.getTypeArguments().size() >= 2) {
                 var valuePath = new ArrayList<>(path);
                 valuePath.add("*");
-                this.visitFieldType(declaredType.getTypeArguments().get(1), valuePath, branch, rules);
+                this.visitFieldType(declaredType.getTypeArguments().get(1), valuePath, branch, visited, rules);
             }
             return;
         }
 
         var element = this.types.asElement(type);
         if (element instanceof TypeElement typeElement) {
-            this.visit(typeElement, path, branch, rules);
+            this.visit(typeElement, path, branch, visited, rules);
         }
     }
 
-    private TypeMirror maskStrategy(AnnotationMirror mask, AnnotationMirror typeMask) {
+    static TypeMirror maskStrategy(Elements elements, AnnotationMirror mask, AnnotationMirror typeMask) {
         var strategyType = AnnotationUtils.<TypeMirror>parseAnnotationValueWithoutDefault(mask, "value");
         if (strategyType != null) {
             return strategyType;
         }
         if (typeMask != null) {
-            return AnnotationUtils.parseAnnotationValue(this.elements, typeMask, "value");
+            return AnnotationUtils.parseAnnotationValue(elements, typeMask, "value");
         }
-        return this.elements.getTypeElement(LogAspectClassNames.maskingFull.canonicalName()).asType();
+        return elements.getTypeElement(LogAspectClassNames.maskingFull.canonicalName()).asType();
     }
 
     private List<MaskingField> parse(TypeElement type) {
@@ -206,13 +215,13 @@ public final class MaskingRulesProcessor {
             .orElse(null);
     }
 
-    private boolean isJsonOrMasked(TypeElement typeElement) {
+    static boolean isJsonOrMasked(TypeElement typeElement) {
         return AnnotationUtils.findAnnotation(typeElement, LogAspectClassNames.json) != null
             || AnnotationUtils.findAnnotation(typeElement, LogAspectClassNames.jsonWriter) != null
             || AnnotationUtils.findAnnotation(typeElement, LogAspectClassNames.mask) != null;
     }
 
-    private static AnnotationMirror findMask(Element... elements) {
+    static AnnotationMirror findMask(Element... elements) {
         for (var element : elements) {
             var mask = AnnotationUtils.findAnnotation(element, LogAspectClassNames.mask);
             if (mask != null) {
@@ -228,7 +237,12 @@ public final class MaskingRulesProcessor {
 
     private record MaskingField(String jsonName, TypeMirror type, AnnotationMirror mask) {}
 
-    private record MaskingRuleMeta(List<String> path, TypeMirror strategy, boolean fieldOnly) {}
+    record VisitedType(String type, List<String> path) {}
+
+    /**
+     * @param unmatched whether the rule applies only to values that no other rule matches
+     */
+    record MaskingRuleMeta(List<String> path, TypeMirror strategy, boolean unmatched) {}
 
     private record StrategyMeta(TypeMirror type, String fieldName) {}
 }

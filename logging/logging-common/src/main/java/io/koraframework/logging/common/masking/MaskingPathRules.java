@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * Masking rules that are not bound to a logged type, the matching engine behind {@link MaskingRules} and the rules a
@@ -24,13 +26,25 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class MaskingPathRules {
 
+    private static final MaskingStrategy CONFLICT = new MaskingFull();
+
     private final List<Rule> fields;
     private final List<Rule> paths;
+    private final List<Rule> unmatched;
     private final Map<Charset, Encoded> encoded = new ConcurrentHashMap<>();
 
     protected MaskingPathRules(List<Rule> fields, List<Rule> paths) {
+        this(fields, paths, List.of());
+    }
+
+    /**
+     * @param unmatched rules for the values that neither {@code fields} nor {@code paths} match, see
+     *                  {@link MaskingRules.Builder#maskUnmatched(List, MaskingStrategy)}
+     */
+    MaskingPathRules(List<Rule> fields, List<Rule> paths, List<Rule> unmatched) {
         this.fields = List.copyOf(fields);
         this.paths = List.copyOf(paths);
+        this.unmatched = List.copyOf(unmatched);
     }
 
     public static Builder<?> builder() {
@@ -56,14 +70,24 @@ public class MaskingPathRules {
                 return rule.strategy();
             }
         }
-        return null;
+        MaskingStrategy result = null;
+        for (var rule : this.unmatched) {
+            if (rule.matches(rule.path().size() == 1 ? List.of(fieldName) : path)) {
+                result = merge(result, rule.strategy());
+            }
+        }
+        return result;
+    }
+
+    private static MaskingStrategy merge(@Nullable MaskingStrategy matched, MaskingStrategy strategy) {
+        return matched == null || matched == strategy ? strategy : CONFLICT;
     }
 
     /**
      * Encodes the rules once per charset, so that a masker walking raw bytes never has to decode a name to match it.
      */
     public Encoded encoded(Charset charset) {
-        return this.encoded.computeIfAbsent(charset, c -> new Encoded(this.fields, this.paths, c));
+        return this.encoded.computeIfAbsent(charset, c -> new Encoded(this.fields, this.paths, this.unmatched, c));
     }
 
     protected List<Rule> fields() {
@@ -74,45 +98,52 @@ public class MaskingPathRules {
         return this.paths;
     }
 
+    List<Rule> unmatched() {
+        return this.unmatched;
+    }
+
     /**
      * Rules encoded for a single charset, matched against ranges of a payload instead of extracted names.
      * <p>
      * Names are compared case insensitively for ASCII letters. A payload walked as bytes is untrusted and its field
      * names are whatever the sender chose, so {@code Password} must not slip past a rule spelled {@code password},
-     * while case folding beyond ASCII would depend on an encoding a damaged payload may not even honour.
+     * while case folding beyond ASCII would depend on an encoding a damaged payload may not even honour. A name with
+     * letters beyond ASCII matches in lower case and as spelled in the rule.
      */
     public static final class Encoded {
 
-        private final byte[][] fieldNames;
-        private final MaskingStrategy[] fieldStrategies;
-        private final byte[][][] pathTokens;
-        private final MaskingStrategy[] pathStrategies;
+        private final EncodedRule[] rules;
+        private final EncodedRule[] unmatched;
 
-        private Encoded(List<Rule> fields, List<Rule> paths, Charset charset) {
-            this.fieldNames = new byte[fields.size()][];
-            this.fieldStrategies = new MaskingStrategy[fields.size()];
-            for (int i = 0; i < fields.size(); i++) {
-                this.fieldNames[i] = fields.get(i).path().getFirst().toLowerCase(Locale.ROOT).getBytes(charset);
-                this.fieldStrategies[i] = fields.get(i).strategy();
-            }
+        private Encoded(List<Rule> fields, List<Rule> paths, List<Rule> unmatched, Charset charset) {
+            this.rules = encode(Stream.concat(
+                paths.stream().map(rule -> new Target(rule, false, true)),
+                fields.stream().map(rule -> new Target(new Rule(List.of(rule.path().getFirst()), rule.strategy()), true, false))
+            ).toList(), charset);
+            this.unmatched = encode(unmatched.stream().map(rule -> new Target(rule, rule.path().size() == 1, true)).toList(), charset);
+        }
 
-            this.pathTokens = new byte[paths.size()][][];
-            this.pathStrategies = new MaskingStrategy[paths.size()];
-            for (int i = 0; i < paths.size(); i++) {
-                var segments = paths.get(i).path();
-                var tokens = new byte[segments.size()][];
-                for (int s = 0; s < segments.size(); s++) {
-                    var segment = segments.get(s);
-                    // a wildcard matches without comparing, and is kept as a null to say so
-                    tokens[s] = "*".equals(segment) ? null : segment.toLowerCase(Locale.ROOT).getBytes(charset);
-                }
-                this.pathTokens[i] = tokens;
-                this.pathStrategies[i] = paths.get(i).strategy();
+        private static EncodedRule[] encode(List<Target> targets, Charset charset) {
+            var lowerCase = targets.stream()
+                .map(target -> encode(target, name -> name.toLowerCase(Locale.ROOT).getBytes(charset)));
+            var asSpelled = targets.stream()
+                .filter(target -> target.rule().path().stream().anyMatch(name -> name.chars().anyMatch(c -> c > 0x7F)))
+                .map(target -> encode(target, name -> toLowerAscii(name.getBytes(charset))));
+            return Stream.concat(lowerCase, asSpelled).toArray(EncodedRule[]::new);
+        }
+
+        private static EncodedRule encode(Target target, Function<String, byte[]> encoder) {
+            var path = target.rule().path();
+            var names = new byte[path.size()][];
+            for (int i = 0; i < names.length; i++) {
+                // a wildcard matches without comparing, and is kept as a null to say so
+                names[i] = target.hasWildcards() && "*".equals(path.get(i)) ? null : encoder.apply(path.get(i));
             }
+            return new EncodedRule(names, target.atAnyDepth(), target.rule().strategy());
         }
 
         public boolean isEmpty() {
-            return this.fieldNames.length == 0 && this.pathTokens.length == 0;
+            return this.rules.length == 0 && this.unmatched.length == 0;
         }
 
         /**
@@ -127,29 +158,18 @@ public class MaskingPathRules {
             if (depth <= 0) {
                 return null;
             }
-            for (int i = 0; i < this.pathTokens.length; i++) {
-                if (matchesPath(this.pathTokens[i], source, starts, ends, depth)) {
-                    return this.pathStrategies[i];
+            for (var rule : this.rules) {
+                if (rule.matches(source, starts, ends, depth)) {
+                    return rule.strategy();
                 }
             }
-            for (int i = 0; i < this.fieldNames.length; i++) {
-                if (regionMatches(source, starts[depth - 1], ends[depth - 1], this.fieldNames[i])) {
-                    return this.fieldStrategies[i];
+            MaskingStrategy result = null;
+            for (var rule : this.unmatched) {
+                if (rule.matches(source, starts, ends, depth)) {
+                    result = merge(result, rule.strategy());
                 }
             }
-            return null;
-        }
-
-        private static boolean matchesPath(byte[][] tokens, byte[] source, int[] starts, int[] ends, int depth) {
-            if (tokens.length != depth) {
-                return false;
-            }
-            for (int i = 0; i < tokens.length; i++) {
-                if (tokens[i] != null && !regionMatches(source, starts[i], ends[i], tokens[i])) {
-                    return false;
-                }
-            }
-            return true;
+            return result;
         }
 
         private static boolean regionMatches(byte[] source, int start, int end, byte[] token) {
@@ -164,8 +184,37 @@ public class MaskingPathRules {
             return true;
         }
 
+        private static byte[] toLowerAscii(byte[] name) {
+            for (int i = 0; i < name.length; i++) {
+                name[i] = toLowerAscii(name[i]);
+            }
+            return name;
+        }
+
         private static byte toLowerAscii(byte b) {
             return b >= 'A' && b <= 'Z' ? (byte) (b + ('a' - 'A')) : b;
+        }
+
+        /**
+         * @param atAnyDepth   whether the rule is matched against the field being written and not against the path from the root
+         * @param hasWildcards whether {@code *} in the rule matches any name
+         */
+        private record Target(Rule rule, boolean atAnyDepth, boolean hasWildcards) {}
+
+        private record EncodedRule(byte[][] names, boolean atAnyDepth, MaskingStrategy strategy) {
+
+            boolean matches(byte[] source, int[] starts, int[] ends, int depth) {
+                if (!this.atAnyDepth && this.names.length != depth) {
+                    return false;
+                }
+                var offset = depth - this.names.length;
+                for (int i = 0; i < this.names.length; i++) {
+                    if (this.names[i] != null && !regionMatches(source, starts[offset + i], ends[offset + i], this.names[i])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
         }
     }
 
