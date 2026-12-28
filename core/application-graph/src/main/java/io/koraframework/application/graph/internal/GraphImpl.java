@@ -210,7 +210,9 @@ public final class GraphImpl implements InitializedGraph {
             newPromise.graph = GraphImpl.this;
         }
         try {
-            this.releaseNodes(oldObjects, tmpGraph.initialized);
+            var retired = (BitSet) tmpGraph.initialized.clone();
+            retired.or(tmpGraph.deactivated);
+            this.releaseNodes(oldObjects, retired);
         } catch (Throwable e) {
             this.logger.warn("Error on releasing temporary objects after init error", e);
         }
@@ -287,7 +289,7 @@ public final class GraphImpl implements InitializedGraph {
     private <T> void release(AtomicReferenceArray<@Nullable Object> objects, NodeImpl<T> node) throws Throwable {
         @SuppressWarnings("unchecked")
         T object = (T) objects.get(node.index);
-        if (object == null) {
+        if (object == null || object instanceof ConditionFailedGraphValue) {
             return;
         }
         var i = node.interceptors.listIterator(node.interceptors.size());
@@ -347,6 +349,7 @@ public final class GraphImpl implements InitializedGraph {
         private final Collection<BasePromiseOf<?>> newPromises = new ConcurrentLinkedDeque<>();
         private final AtomicReferenceArray<@Nullable CompletableFuture<@Nullable Void>> inits;
         private final BitSet initialized;
+        private final BitSet deactivated;
         private final boolean debugEnabled;
         @Nullable
         public volatile GraphImpl delegate;
@@ -359,6 +362,7 @@ public final class GraphImpl implements InitializedGraph {
             }
             this.inits = new AtomicReferenceArray<>(this.tmpArray.length());
             this.initialized = new BitSet(this.tmpArray.length());
+            this.deactivated = new BitSet(this.tmpArray.length());
             this.debugEnabled = this.rootGraph.logger.isDebugEnabled();
         }
 
@@ -525,6 +529,11 @@ public final class GraphImpl implements InitializedGraph {
                     case GraphCondition.ConditionResult.Matched _ -> {}
                     case GraphCondition.ConditionResult.Failed failed -> {
                         this.rootGraph.logger.trace("Creating node {} canceled: {}", node.index, failed.reason());
+                        if (oldObject != null && !(oldObject instanceof ConditionFailedGraphValue)) {
+                            synchronized (this) {
+                                this.deactivated.set(node.index);
+                            }
+                        }
                         this.tmpArray.set(node.index, new ConditionFailedGraphValue(failed));
                         return;
                     }

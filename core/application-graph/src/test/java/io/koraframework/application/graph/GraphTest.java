@@ -683,6 +683,43 @@ class GraphTest {
     }
 
     @Test
+    void refreshReleasesAComponentWhenItsConditionStopsMatching() throws Exception {
+        var enabled = new AtomicBoolean(true);
+        var started = new AtomicInteger();
+        var stopped = new AtomicInteger();
+        var draw = new ApplicationGraphDraw(GraphTest.class);
+        var condition = draw.addNode(GraphCondition.class, null, null, List.of(), List.of(), List.of(), _ ->
+            new NodeConditionImpl(enabled.get()
+                ? GraphCondition.ConditionResult.matched("enabled")
+                : GraphCondition.ConditionResult.failed("disabled")));
+        var node = draw.addNode(Lifecycle.class, null, g -> g.condition(condition).eval(),
+            List.of(condition), List.of(condition), List.of(), _ -> new Lifecycle() {
+                @Override
+                public void init() {
+                    started.incrementAndGet();
+                }
+
+                @Override
+                public void release() {
+                    stopped.incrementAndGet();
+                }
+            });
+        var graph = draw.init();
+        assertThat(started.get()).isEqualTo(1);
+
+        enabled.set(false);
+        graph.refresh(condition);
+        assertThat(stopped.get()).isEqualTo(1);
+        assertThatThrownBy(() -> graph.get(node)).hasMessageContaining("condition failed");
+
+        enabled.set(true);
+        graph.refresh(condition);
+        assertThat(started.get()).isEqualTo(2);
+        graph.release();
+        assertThat(stopped.get()).isEqualTo(2);
+    }
+
+    @Test
     void conditionalComponentWorksWithExactlyOneMatch() throws Exception {
         var draw = new ApplicationGraphDraw(GraphTest.class);
         var matched = draw.addNode(GraphCondition.class, null, null, List.of(), List.of(), List.of(), g -> new NodeConditionImpl(GraphCondition.ConditionResult.matched("test")));
