@@ -12,6 +12,7 @@ import com.squareup.kotlinpoet.asClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import org.slf4j.event.Level
 import io.koraframework.aop.symbol.processor.KoraAspect
+import io.koraframework.aop.symbol.processor.aopProxyParameterType
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findEnumValue
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
@@ -124,14 +125,14 @@ class LogKoraAspect : KoraAspect {
                 parametersByLevel.forEach { (level, parameters) ->
                     if (level <= inLogLevel) {
                         parameters.forEach { parameter ->
-                            val parameterType = parameter.type.resolve().toTypeName()
+                            val parameterType = parameter.aopProxyParameterType()
                             val mapper = parameter.structuredArgumentMapperField(aspectContext, parameterType)
                             writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString(), parameterType)
                         }
                     } else {
                         controlFlow("if (%N.%N())", loggerName, level.isEnabledMethod()) {
                             parameters.forEach { parameter ->
-                                val parameterType = parameter.type.resolve().toTypeName()
+                                val parameterType = parameter.aopProxyParameterType()
                                 val mapper = parameter.structuredArgumentMapperField(aspectContext, parameterType)
                                 writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString(), parameterType)
                             }
@@ -238,13 +239,13 @@ class LogKoraAspect : KoraAspect {
                     parametersByLevel.forEach { (level, parameters) ->
                         if (level <= inLogLevel) {
                             parameters.forEach { parameter ->
-                                val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.type.resolve().toTypeName())
+                                val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.aopProxyParameterType())
                                 writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString())
                             }
                         } else {
                             controlFlow("if (%N.%N())", loggerName, level.isEnabledMethod()) {
                                 parameters.forEach { parameter ->
-                                    val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.type.resolve().toTypeName())
+                                    val mapper = parameter.structuredArgumentMapperField(aspectContext, parameter.aopProxyParameterType())
                                     writeWithMapper(mapper, parameter.name!!.asString(), parameter.name!!.asString())
                                 }
                             }
@@ -425,7 +426,7 @@ class LogKoraAspect : KoraAspect {
                 if (type == STRING) {
                     addStatement("gen.writeStringProperty(%S, %N)", fieldName, parameterName)
                 } else {
-                    addStatement("gen.writeStringProperty(%S, %L.toString())", fieldName, parameterName)
+                    addStatement("gen.writeStringProperty(%S, %N.toString())", fieldName, parameterName)
                 }
             }
         }
