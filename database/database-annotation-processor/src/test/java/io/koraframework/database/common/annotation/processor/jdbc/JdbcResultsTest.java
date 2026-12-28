@@ -492,6 +492,80 @@ public class JdbcResultsTest extends AbstractJdbcRepositoryTest {
     }
 
     @Test
+    public void testMethodsWithSameReturnTypeAndDifferentRowMappers() throws SQLException {
+        var repository = compileJdbc(List.of(), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Query("SELECT 1")
+                @Mapping(RowMapper1.class)
+                java.util.List<Integer> test1();
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper2.class)
+                java.util.List<Integer> test2();
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper1.class)
+                java.util.List<Integer> test3();
+            }
+            """, """
+            public final class RowMapper1 implements JdbcRowMapper<Integer> {
+                public Integer apply(ResultSet rs) { return 1; }
+            }
+            """, """
+            public final class RowMapper2 implements JdbcRowMapper<Integer> {
+                public Integer apply(ResultSet rs) { return 2; }
+            }
+            """);
+        when(executor.resultSet.next()).thenReturn(true, false, true, false, true, false);
+
+        assertThat(repository.<List<Integer>>invoke("test1")).containsExactly(1);
+        assertThat(repository.<List<Integer>>invoke("test2")).containsExactly(2);
+        assertThat(repository.<List<Integer>>invoke("test3")).containsExactly(1);
+        assertThat(repository.objectClass.getDeclaredFields()).filteredOn(f -> f.getType() == JdbcResultSetMapper.class).hasSize(2);
+    }
+
+    @Test
+    public void testMethodsWithSameReturnTypeWithAndWithoutRowMapper() throws SQLException {
+        var intMapper = Mockito.mock(JdbcResultSetMapper.class);
+        var longMapper = Mockito.mock(JdbcResultSetMapper.class);
+        when(intMapper.apply(any())).thenReturn(List.of(0));
+        when(longMapper.apply(any())).thenReturn(List.of(0L));
+        var repository = compileJdbc(List.of(intMapper, longMapper), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Query("SELECT 1")
+                java.util.List<Integer> test1();
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper1.class)
+                java.util.List<Integer> test2();
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper2.class)
+                java.util.List<Long> test3();
+
+                @Query("SELECT 4")
+                java.util.List<Long> test4();
+            }
+            """, """
+            public final class RowMapper1 implements JdbcRowMapper<Integer> {
+                public Integer apply(ResultSet rs) { return 1; }
+            }
+            """, """
+            public final class RowMapper2 implements JdbcRowMapper<Long> {
+                public Long apply(ResultSet rs) { return 2L; }
+            }
+            """);
+        when(executor.resultSet.next()).thenReturn(true, false, true, false);
+
+        assertThat(repository.<List<Integer>>invoke("test1")).containsExactly(0);
+        assertThat(repository.<List<Integer>>invoke("test2")).containsExactly(1);
+        assertThat(repository.<List<Long>>invoke("test3")).containsExactly(2L);
+        assertThat(repository.<List<Long>>invoke("test4")).containsExactly(0L);
+    }
+
+    @Test
     public void testMethodsWithSameName() {
         var mapper1 = Mockito.mock(JdbcResultSetMapper.class);
         var mapper2 = Mockito.mock(JdbcResultSetMapper.class);

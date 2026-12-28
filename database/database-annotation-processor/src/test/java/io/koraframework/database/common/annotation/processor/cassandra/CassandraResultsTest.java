@@ -1,5 +1,6 @@
 package io.koraframework.database.common.annotation.processor.cassandra;
 
+import com.datastax.oss.driver.api.core.cql.Row;
 import com.datastax.oss.driver.api.core.cql.Statement;
 import io.koraframework.common.annotation.Tag;
 import io.koraframework.database.cassandra.mapper.result.CassandraAsyncResultSetMapper;
@@ -181,6 +182,80 @@ public class CassandraResultsTest extends AbstractCassandraRepositoryTest {
                 }
             }
             """);
+    }
+
+    @Test
+    public void testMethodsWithSameReturnTypeAndDifferentRowMappers() {
+        var repository = compileCassandra(List.of(), """
+            @Repository
+            public interface TestRepository extends CassandraRepository {
+                @Query("SELECT 1")
+                @Mapping(RowMapper1.class)
+                java.util.List<Integer> test1();
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper2.class)
+                java.util.List<Integer> test2();
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper1.class)
+                java.util.List<Integer> test3();
+            }
+            """, """
+            public final class RowMapper1 implements CassandraRowMapper<Integer> {
+                public Integer apply(Row row) { return 1; }
+            }
+            """, """
+            public final class RowMapper2 implements CassandraRowMapper<Integer> {
+                public Integer apply(Row row) { return 2; }
+            }
+            """);
+        when(executor.resultSet.iterator()).thenAnswer(_ -> List.of(Mockito.mock(Row.class)).iterator());
+
+        assertThat(repository.<List<Integer>>invoke("test1")).containsExactly(1);
+        assertThat(repository.<List<Integer>>invoke("test2")).containsExactly(2);
+        assertThat(repository.<List<Integer>>invoke("test3")).containsExactly(1);
+        assertThat(repository.objectClass.getDeclaredFields()).filteredOn(f -> f.getType() == CassandraResultSetMapper.class).hasSize(2);
+    }
+
+    @Test
+    public void testMethodsWithSameReturnTypeWithAndWithoutRowMapper() {
+        var intMapper = Mockito.mock(CassandraResultSetMapper.class);
+        var longMapper = Mockito.mock(CassandraResultSetMapper.class);
+        when(intMapper.apply(any())).thenReturn(List.of(0));
+        when(longMapper.apply(any())).thenReturn(List.of(0L));
+        var repository = compileCassandra(List.of(intMapper, longMapper), """
+            @Repository
+            public interface TestRepository extends CassandraRepository {
+                @Query("SELECT 1")
+                java.util.List<Integer> test1();
+
+                @Query("SELECT 2")
+                @Mapping(RowMapper1.class)
+                java.util.List<Integer> test2();
+
+                @Query("SELECT 3")
+                @Mapping(RowMapper2.class)
+                java.util.List<Long> test3();
+
+                @Query("SELECT 4")
+                java.util.List<Long> test4();
+            }
+            """, """
+            public final class RowMapper1 implements CassandraRowMapper<Integer> {
+                public Integer apply(Row row) { return 1; }
+            }
+            """, """
+            public final class RowMapper2 implements CassandraRowMapper<Long> {
+                public Long apply(Row row) { return 2L; }
+            }
+            """);
+        when(executor.resultSet.iterator()).thenAnswer(_ -> List.of(Mockito.mock(Row.class)).iterator());
+
+        assertThat(repository.<List<Integer>>invoke("test1")).containsExactly(0);
+        assertThat(repository.<List<Integer>>invoke("test2")).containsExactly(1);
+        assertThat(repository.<List<Long>>invoke("test3")).containsExactly(2L);
+        assertThat(repository.<List<Long>>invoke("test4")).containsExactly(0L);
     }
 
     @Test
