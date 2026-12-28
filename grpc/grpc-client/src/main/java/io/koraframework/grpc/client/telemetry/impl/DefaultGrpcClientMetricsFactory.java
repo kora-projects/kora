@@ -60,15 +60,11 @@ public class DefaultGrpcClientMetricsFactory {
             }
             var statusCode = status == null ? Status.Code.UNKNOWN : status.getCode();
             var errorType = error == null ? null : error.getClass();
-            var serverPort = this.context.uri().getPort();
-            if (serverPort == -1) {
-                serverPort = 80;
-            }
             return new DurationKey(
                 Objects.requireNonNullElse(method.getBareMethodName(), ""),
                 Objects.requireNonNullElse(this.context.service().getName(), "GrpcService"),
                 this.context.uri().getHost(),
-                serverPort,
+                DefaultGrpcClientTelemetry.getPort(this.context.uri()),
                 statusCode,
                 errorType,
                 null
