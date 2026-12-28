@@ -69,6 +69,11 @@ final class KnownSizeAwsChunkedHttpBody implements HttpBodyOutput {
     }
 
     @Override
+    public boolean isOneShot() {
+        return true;
+    }
+
+    @Override
     public void close() throws IOException {
         this.contentWriter.close();
     }
