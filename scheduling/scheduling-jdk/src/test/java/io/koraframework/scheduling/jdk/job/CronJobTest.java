@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +33,7 @@ class CronJobTest {
     private final SchedulingJdkExecutor executor = mock(SchedulingJdkExecutor.class);
     private final List<Runnable> executions = new ArrayList<>();
     private final List<ScheduledFuture<?>> futures = new ArrayList<>();
+    private final MutableClock clock = new MutableClock(ZonedDateTime.parse("2026-09-16T12:00:00.500+03:00[Europe/Moscow]"));
 
     @BeforeEach
     void setup() {
@@ -38,8 +41,15 @@ class CronJobTest {
         when(this.telemetry.jobMethod()).thenReturn("job");
         when(this.telemetry.observe()).thenReturn(this.observation);
         when(this.observation.span()).thenReturn(Span.getInvalid());
-        doAnswer(invocation -> recordExecution(invocation.getArgument(0)))
-            .when(this.executor).scheduleOnce(any(), anyLong(), any(TimeUnit.class));
+        doAnswer(invocation -> {
+            Runnable command = invocation.getArgument(0);
+            TimeUnit unit = invocation.getArgument(2);
+            var delay = Duration.of(invocation.getArgument(1), unit.toChronoUnit());
+            return recordExecution(() -> {
+                this.clock.advance(delay);
+                command.run();
+            });
+        }).when(this.executor).scheduleOnce(any(), anyLong(), any(TimeUnit.class));
     }
 
     @Test
@@ -166,6 +176,21 @@ class CronJobTest {
     }
 
     @Test
+    void timerFiringBeforePlannedTimeDoesNotRunJobEarly() {
+        var runs = new ArrayList<Instant>();
+        var job = new CronJob(this.telemetry, this.executor, () -> runs.add(this.clock.instant()), CronExpression.parse("0 0 0 * * ?"), this.clock);
+        job.init();
+        this.clock.advance(Duration.ofMillis(-20));
+        this.executions.get(0).run();
+        assertThat(runs).isEmpty();
+
+        this.executions.get(1).run();
+        this.executions.get(2).run();
+        assertThat(runs).containsExactly(Instant.parse("2026-09-16T21:00:00Z"), Instant.parse("2026-09-17T21:00:00Z"));
+        job.release();
+    }
+
+    @Test
     void staleExecutionCannotRunAfterRestart() {
         var command = mock(Runnable.class);
         var job = cronJob(command);
@@ -183,7 +208,37 @@ class CronJobTest {
     }
 
     private CronJob cronJob(Runnable command) {
-        return new CronJob(this.telemetry, this.executor, command, CronExpression.parse("* * * * * *"));
+        return new CronJob(this.telemetry, this.executor, command, CronExpression.parse("* * * * * *"), this.clock);
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private final ZoneId zone;
+        private Instant now;
+
+        private MutableClock(ZonedDateTime now) {
+            this.zone = now.getZone();
+            this.now = now.toInstant();
+        }
+
+        private void advance(Duration duration) {
+            this.now = this.now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return this.zone;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(this.now, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return this.now;
+        }
     }
 
     private ScheduledFuture<?> recordExecution(Runnable command) {

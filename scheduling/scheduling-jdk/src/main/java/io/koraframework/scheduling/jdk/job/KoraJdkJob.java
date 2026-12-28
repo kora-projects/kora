@@ -58,6 +58,14 @@ public abstract class KoraJdkJob implements Lifecycle {
         return false;
     }
 
+    /**
+     * Whether the planned time of the current execution has come. When it has not,
+     * the execution is scheduled again instead of being started.
+     */
+    boolean isDue() {
+        return true;
+    }
+
     // Called under lock so release() always cancels the latest scheduled execution.
     private void scheduleNext(long generation) {
         try {
@@ -112,6 +120,10 @@ public abstract class KoraJdkJob implements Lifecycle {
             this.lock.lock();
             try {
                 if (!this.started || this.generation != generation) {
+                    return;
+                }
+                if (!this.isDue()) {
+                    this.scheduleNext(generation);
                     return;
                 }
             } finally {
