@@ -246,6 +246,18 @@ class HoconConfigFactoryTest {
     }
 
     @Test
+    void testListWithNull() {
+        var hocon = ConfigFactory.parseString("hosts = [a, null, b]").resolve();
+
+        var config = HoconConfigFactory.fromHocon(new SimpleConfigOrigin(""), hocon).resolve();
+
+        var hosts = config.get("hosts").asArray().value();
+        assertThat(hosts).hasSize(3);
+        assertThat(hosts.get(1)).isInstanceOf(ConfigValue.NullValue.class);
+        assertThat(hosts.get(1).origin().path()).hasToString("ROOT.hosts.1");
+    }
+
+    @Test
     void testFractionalNumberKeepsAllDigits() {
         var config = HoconConfigFactory.fromHocon(new SimpleConfigOrigin(""), ConfigFactory.parseString("""
             amount = 12345678901234567.89
