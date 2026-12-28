@@ -325,4 +325,26 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
         )
     }
 
+
+    @Test
+    fun testTagWithNameThatNeedsBackticks() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface Tags {
+                    class `${'$'}generated tag`
+                }
+
+                @Tag(Tags.`${'$'}generated tag`::class)
+                fun value() = "value"
+
+                @Root
+                fun root(@Tag(Tags.`${'$'}generated tag`::class) value: String) = StringBuilder(value)
+            }
+            """.trimIndent()
+        )
+
+        Assertions.assertThat(draw.nodes.mapNotNull { it.tag()?.simpleName }).containsExactly("\$generated tag")
+    }
 }

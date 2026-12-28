@@ -13,6 +13,8 @@ import java.time.ZoneId
 
 private val schedulingModuleClassName = ClassName("io.koraframework.scheduling.common", "SchedulingModule")
 
+internal fun moduleName(type: KSClassDeclaration) = "\$${type.simpleName.asString()}_SchedulingModule"
+
 /**
  * Optional time zone of CRON jobs: a [ZoneId] component tagged with `SchedulingModule`, the JVM default time zone when absent.
  */

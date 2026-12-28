@@ -1,5 +1,6 @@
 package io.koraframework.scheduling.jdk;
 
+import io.koraframework.application.graph.ValueOf;
 import io.koraframework.common.annotation.DefaultComponent;
 import io.koraframework.config.common.Config;
 import io.koraframework.config.common.mapper.ConfigValueMapper;
@@ -12,7 +13,7 @@ public interface SchedulingJdkModule extends SchedulingModule {
     }
 
     @DefaultComponent
-    default SchedulingJdkExecutor defaultSchedulingJdkExecutor(SchedulingJdkConfig config) {
+    default SchedulingJdkExecutor defaultSchedulingJdkExecutor(ValueOf<SchedulingJdkConfig> config) {
         return new VirtualThreadSchedulingJdkExecutor(config);
     }
 }

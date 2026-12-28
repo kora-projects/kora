@@ -65,9 +65,8 @@ class SchedulingSymbolProcessor(val env: SymbolProcessorEnvironment) : BaseSymbo
     }
 
     private fun generateModule(type: KSClassDeclaration, functions: List<KSFunctionDeclaration>) {
-        val typeName = type.simpleName.asString()
         val packageName = type.packageName.asString()
-        val builder = TypeSpec.interfaceBuilder("\$${typeName}_SchedulingModule")
+        val builder = TypeSpec.interfaceBuilder(moduleName(type))
             .generated(SchedulingSymbolProcessor::class)
             .addAnnotation(ClassName("io.koraframework.common.annotation", "Module"))
 

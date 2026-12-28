@@ -43,11 +43,15 @@ public final class LimitedVirtualThreadPerTaskExecutor extends AbstractExecutorS
         TERMINATED
     }
 
-    private final int parallelism;
     private final ThreadFactory threadFactory;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition termination = this.lock.newCondition();
+
+    /**
+     * Written while holding {@link #lock}.
+     */
+    private volatile int parallelism;
 
     /**
      * Accepted but not yet started tasks.
@@ -77,11 +81,7 @@ public final class LimitedVirtualThreadPerTaskExecutor extends AbstractExecutorS
     }
 
     public LimitedVirtualThreadPerTaskExecutor(int parallelism, Thread.Builder.OfVirtual virtualThreadFactoryBuilder) {
-        if (parallelism <= 0) {
-            throw new IllegalArgumentException("parallelism must be greater than 0, but was " + parallelism);
-        }
-
-        this.parallelism = parallelism;
+        this.parallelism = requirePositive(parallelism);
         this.threadFactory = Objects.requireNonNull(virtualThreadFactoryBuilder, "virtualThreadFactoryBuilder")
             .inheritInheritableThreadLocals(false)
             .factory();
@@ -92,6 +92,29 @@ public final class LimitedVirtualThreadPerTaskExecutor extends AbstractExecutorS
      */
     public int parallelism() {
         return this.parallelism;
+    }
+
+    /**
+     * Changes the maximum number of concurrently executing tasks.
+     *
+     * <p>A greater limit starts queued tasks at once. A lower limit does not affect running tasks:
+     * queued tasks wait until fewer tasks than the new limit are running.
+     */
+    public void setParallelism(int parallelism) {
+        this.lock.lock();
+        try {
+            this.parallelism = requirePositive(parallelism);
+            dispatchAvailableLocked();
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
+    private static int requirePositive(int parallelism) {
+        if (parallelism <= 0) {
+            throw new IllegalArgumentException("parallelism must be greater than 0, but was " + parallelism);
+        }
+        return parallelism;
     }
 
     /**

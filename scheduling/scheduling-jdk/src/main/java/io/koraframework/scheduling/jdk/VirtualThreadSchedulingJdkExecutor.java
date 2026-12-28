@@ -1,6 +1,8 @@
 package io.koraframework.scheduling.jdk;
 
 import io.koraframework.application.graph.Lifecycle;
+import io.koraframework.application.graph.RefreshListener;
+import io.koraframework.application.graph.ValueOf;
 import io.koraframework.common.executor.LimitedVirtualThreadPerTaskExecutor;
 import io.koraframework.common.util.TimeUtils;
 import org.slf4j.Logger;
@@ -21,13 +23,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>Periodic executions never overlap. Fixed-rate executions retain their
  * original schedule, while fixed-delay executions are scheduled after the
  * preceding execution completes.
+ *
+ * <p>A changed configuration applies to the working executor: running jobs are neither
+ * interrupted nor awaited, and planned executions keep their time.
  */
-public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, SchedulingJdkExecutor {
+public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, RefreshListener, SchedulingJdkExecutor {
 
     private static final Logger logger = LoggerFactory.getLogger(VirtualThreadSchedulingJdkExecutor.class);
 
-    private final SchedulingJdkConfig config;
-    private final int parallelism;
+    private final ValueOf<SchedulingJdkConfig> config;
     private final ReentrantLock lock = new ReentrantLock();
     // Lifecycle state, outstanding tasks and timer registrations are guarded by lock.
     private final Set<ScheduledTask> tasks = new HashSet<>();
@@ -38,8 +42,23 @@ public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, Sche
     private long sequence;
 
     public VirtualThreadSchedulingJdkExecutor(SchedulingJdkConfig config) {
+        this(() -> config);
+        Objects.requireNonNull(config);
+    }
+
+    public VirtualThreadSchedulingJdkExecutor(ValueOf<SchedulingJdkConfig> config) {
         this.config = Objects.requireNonNull(config);
-        this.parallelism = Math.max(1, config.executionParallelism());
+    }
+
+    private int parallelism() {
+        return Math.max(1, this.config.get().executionParallelism());
+    }
+
+    private void applyParallelism(LimitedVirtualThreadPerTaskExecutor workers) {
+        var parallelism = this.parallelism();
+        if (workers.parallelism() != parallelism) {
+            workers.setParallelism(parallelism);
+        }
     }
 
     @Override
@@ -50,7 +69,7 @@ public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, Sche
                 throw new IllegalStateException("SchedulingJdkExecutor has already been initialized");
             }
             var started = System.nanoTime();
-            this.workers = new LimitedVirtualThreadPerTaskExecutor(this.parallelism, "kora-jdk-scheduler-job");
+            this.workers = new LimitedVirtualThreadPerTaskExecutor(this.parallelism(), "kora-jdk-scheduler-job");
             this.timer = new ScheduledThreadPoolExecutor(1, Thread.ofPlatform()
                     .name("kora-jdk-scheduler-timer")
                     .daemon(false)
@@ -62,6 +81,21 @@ public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, Sche
         } finally {
             this.lock.unlock();
         }
+    }
+
+    @Override
+    public void graphRefreshed() {
+        final LimitedVirtualThreadPerTaskExecutor workers;
+        this.lock.lock();
+        try {
+            if (!this.accepting) {
+                return;
+            }
+            workers = this.workers;
+        } finally {
+            this.lock.unlock();
+        }
+        this.applyParallelism(workers);
     }
 
     @Override
@@ -84,7 +118,8 @@ public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, Sche
         }
 
         var started = System.nanoTime();
-        var timeout = this.config.shutdownWait().toNanos();
+        var shutdownWait = this.config.get().shutdownWait();
+        var timeout = shutdownWait.toNanos();
         try {
             // Delayed one-shot jobs may still be dispatched during graceful shutdown.
             var terminated = this.timer.awaitTermination(timeout, TimeUnit.NANOSECONDS);
@@ -93,7 +128,7 @@ public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, Sche
                 Math.max(0, timeout - (System.nanoTime() - started)), TimeUnit.NANOSECONDS);
             if (!terminated) {
                 shutdownNow();
-                logger.warn("SchedulingJdkExecutor failed completing graceful shutdown in {}", this.config.shutdownWait());
+                logger.warn("SchedulingJdkExecutor failed completing graceful shutdown in {}", shutdownWait);
             }
         } catch (InterruptedException e) {
             shutdownNow();
@@ -185,6 +220,7 @@ public final class VirtualThreadSchedulingJdkExecutor implements Lifecycle, Sche
         private void dispatch() {
             if (!isDone()) {
                 try {
+                    applyParallelism(workers);
                     workers.execute(this);
                 } catch (RuntimeException | Error e) {
                     setException(e);
