@@ -536,4 +536,28 @@ public class JdbcResultsTest extends AbstractJdbcRepositoryTest {
         assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
     }
 
+    @Test
+    public void testTagOnMappingResultMapper() {
+        var repository = compileJdbc(List.of(newGeneratedObject("TestResultMapper")), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Tag(TestRepository.class)
+                @Mapping(TestResultMapper.class)
+                @Query("SELECT count(*) FROM test")
+                Integer test();
+            }
+            """, """
+            public class TestResultMapper implements JdbcResultSetMapper<Integer> {
+                public Integer apply(ResultSet rs) {
+                  return 42;
+                }
+            }
+            """);
+
+        var mapperConstructorParameter = repository.objectClass.getConstructors()[0].getParameters()[1];
+        assertThat(mapperConstructorParameter.getType()).isEqualTo(compileResult.loadClass("TestResultMapper"));
+        var tag = mapperConstructorParameter.getAnnotation(Tag.class);
+        assertThat(tag).isNotNull();
+        assertThat(tag.value()).isEqualTo(compileResult.loadClass("TestRepository"));
+    }
 }

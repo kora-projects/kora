@@ -3,6 +3,7 @@ package io.koraframework.database.common.annotation.processor.jdbc;
 import io.koraframework.annotation.processor.common.TestContext;
 import io.koraframework.application.graph.TypeRef;
 import io.koraframework.common.annotation.Tag;
+import io.koraframework.database.annotation.processor.RepositoryAnnotationProcessor;
 import io.koraframework.database.common.annotation.processor.DbTestUtils;
 import io.koraframework.database.common.annotation.processor.entity.TestEntityJavaBean;
 import io.koraframework.database.common.annotation.processor.entity.TestEntityRecord;
@@ -11,6 +12,7 @@ import io.koraframework.database.jdbc.JdbcDatabaseConfig;
 import io.koraframework.database.jdbc.JdbcExecutor;
 import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper;
 import io.koraframework.json.common.annotation.Json;
+import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -487,5 +489,56 @@ public class JdbcParametersTest extends AbstractJdbcRepositoryTest {
 
         verify(executor.mockConnection).prepareStatement("SELECT * FROM test WHERE some_status=? AND user_status='CREATED'::status_type AND diff_status=? AND other_status=? AND status=?");
         verify(executor.preparedStatement).execute();
+    }
+
+    @Test
+    public void testMappingWithTagUsesTaggedMapper() throws SQLException {
+        compile(List.of(new KoraAppProcessor(), new RepositoryAnnotationProcessor()), """
+            @KoraApp
+            public interface Application {
+                @Root
+                default Object root(TestRepository repository) { return repository; }
+
+                default JdbcExecutor executor() { return new io.koraframework.database.common.annotation.processor.jdbc.MockJdbcExecutor(); }
+
+                default TestMapper mapper() { return new TestMapper("untagged"); }
+
+                @Tag(TestMapper.class)
+                default TestMapper taggedMapper() { return new TestMapper("tagged"); }
+            }
+            """, """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                void test(@Mapping(TestMapper.class) @Tag(TestMapper.class) String value);
+
+                @Query("INSERT INTO test(id, value) VALUES (:entity.id, :entity.value)")
+                void testEntity(SomeEntity entity);
+            }
+            """, """
+            public record SomeEntity(long id, @Mapping(TestMapper.class) @Tag(TestMapper.class) String value) {}
+            """, """
+            public class TestMapper implements JdbcParameterColumnMapper<String> {
+                private final String name;
+
+                public TestMapper(String name) { this.name = name; }
+
+                @Override
+                public void set(PreparedStatement stmt, int index, @Nullable String value) throws SQLException {
+                    stmt.setString(index, name + ":" + value);
+                }
+            }
+            """);
+        compileResult.assertSuccess();
+        var graph = loadGraph("Application");
+        var executor = graph.findByType(MockJdbcExecutor.class);
+        var repository = graph.findByType(compileResult.loadClass("TestRepository"));
+        var testObject = new TestObject(repository.getClass(), repository);
+
+        testObject.invoke("test", "a");
+        verify(executor.preparedStatement).setString(1, "tagged:a");
+
+        testObject.invoke("testEntity", newObject("SomeEntity", 42L, "b"));
+        verify(executor.preparedStatement).setString(2, "tagged:b");
     }
 }

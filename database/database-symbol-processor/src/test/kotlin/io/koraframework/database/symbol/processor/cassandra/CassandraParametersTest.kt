@@ -447,4 +447,26 @@ class CassandraParametersTest : AbstractCassandraRepositoryTest() {
         repository.invoke<Any>("test", "someStatus", "otherStatus")
         Mockito.verify(executor.mockSession).prepare("SELECT * FROM test WHERE some_status = ? AND user_status = 'CREATED'::status_type AND diff_status = ? AND other_status = ? AND status = ?")
     }
+
+    @Test
+    fun testTagOnMappingParameterMapper() {
+        val repository = compile(
+            listOf(newGenerated("TestMapper")), """
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                fun test(@Tag(TestRepository::class) @Mapping(TestMapper::class) value: String)
+            }
+            """.trimIndent(), """
+            open class TestMapper : CassandraParameterColumnMapper<String?> {
+                override fun apply(stmt: SettableByName<*>, index: Int, value: String?) {}
+            }
+            """.trimIndent()
+        )
+
+        val mapperConstructorParameter = repository.objectClass.constructors.first().parameters[1]
+        assertThat(mapperConstructorParameter.type.jvmErasure.java).isEqualTo(loadClass("TestMapper"))
+        val tag = mapperConstructorParameter.findAnnotations(Tag::class).firstOrNull()
+        assertThat(tag?.value?.java).isEqualTo(loadClass("TestRepository"))
+    }
 }
