@@ -5,11 +5,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
+import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.request.HttpRequestHandlerUtils;
+import io.koraframework.http.server.common.response.HttpServerResponseException;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 class HttpRequestHandlerUtilsTests {
 
@@ -48,5 +51,31 @@ class HttpRequestHandlerUtilsTests {
         if (expected.equals(input)) {
             Assertions.assertThat(value).isSameAs(input);
         }
+    }
+
+    static List<Arguments> singleValueParsers() {
+        return List.of(
+            Arguments.of("Query parameter", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseQueryUuid),
+            Arguments.of("Query parameter", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseQueryBoolean),
+            Arguments.of("Query parameter", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseQueryInteger),
+            Arguments.of("Query parameter", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseQueryLong),
+            Arguments.of("Query parameter", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseQueryDouble),
+            Arguments.of("Header", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseHeaderUuid),
+            Arguments.of("Header", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseHeaderInteger),
+            Arguments.of("Header", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseHeaderLong),
+            Arguments.of("Header", (BiFunction<HttpServerRequest, String, Object>) HttpRequestHandlerUtils::parseHeaderDouble)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("singleValueParsers")
+    void testInvalidSingleValueIsReportedWithoutList(String source, BiFunction<HttpServerRequest, String, Object> parser) {
+        var request = Mockito.mock(HttpServerRequest.class);
+        Mockito.when(request.queryParams()).thenReturn(Map.of("bar", List.of("abc")));
+        Mockito.when(request.headers()).thenReturn(HttpHeaders.of("bar", "abc"));
+
+        Assertions.assertThatThrownBy(() -> parser.apply(request, "bar"))
+            .isInstanceOfSatisfying(HttpServerResponseException.class, e -> Assertions.assertThat(e.code()).isEqualTo(400))
+            .hasMessage("%s 'bar' has invalid value: abc", source);
     }
 }

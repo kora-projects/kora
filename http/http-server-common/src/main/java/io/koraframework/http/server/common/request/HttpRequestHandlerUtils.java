@@ -787,7 +787,7 @@ public final class HttpRequestHandlerUtils {
         try {
             return UUID.fromString(first);
         } catch (IllegalArgumentException e) {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
+            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, first));
         }
     }
 
@@ -889,7 +889,7 @@ public final class HttpRequestHandlerUtils {
         } else if ("false".equalsIgnoreCase(first)) {
             return false;
         } else {
-            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, param));
+            throw HttpServerResponseException.of(400, "Query parameter '%s' has invalid value: %s".formatted(name, first));
         }
     }
 
