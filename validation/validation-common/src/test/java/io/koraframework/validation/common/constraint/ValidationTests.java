@@ -142,6 +142,43 @@ class ValidationTests extends Assertions implements ValidatorModule {
         assertThrows(IllegalArgumentException.class, () -> new RangeBigDecimalValidator(2.0, 1.0, Range.Boundary.INCLUSIVE_INCLUSIVE));
     }
 
+    private static Stream<Arguments> rangeMessages() {
+        return Stream.of(
+            Arguments.of(new RangeLongNumberValidator<>(1, 10, Range.Boundary.EXCLUSIVE_INCLUSIVE), 1, "Should be in range from '1' (exclusive) to '10', but was smaller: 1"),
+            Arguments.of(new RangeLongNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_EXCLUSIVE), 10, "Should be in range from '1' to '10' (exclusive), but was greater: 10"),
+            Arguments.of(new RangeLongNumberValidator<>(1, 10, Range.Boundary.EXCLUSIVE_EXCLUSIVE), null, "Should be in range from '1' (exclusive) to '10' (exclusive), but was null"),
+            Arguments.of(new RangeLongNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), 0, "Should be in range from '1' to '10', but was smaller: 0"),
+            Arguments.of(new RangeLongNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), 11, "Should be in range from '1' to '10', but was greater: 11"),
+            Arguments.of(new RangeLongNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), null, "Should be in range from '1' to '10', but was null"),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 10, Range.Boundary.EXCLUSIVE_INCLUSIVE), 1.0, "Should be in range from '1.0' (exclusive) to '10.0', but was smaller: 1.0"),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_EXCLUSIVE), 10.0, "Should be in range from '1.0' to '10.0' (exclusive), but was greater: 10.0"),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 10, Range.Boundary.EXCLUSIVE_EXCLUSIVE), null, "Should be in range from '1.0' (exclusive) to '10.0' (exclusive), but was null"),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), 0.5, "Should be in range from '1.0' to '10.0', but was smaller: 0.5"),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), 10.5, "Should be in range from '1.0' to '10.0', but was greater: 10.5"),
+            Arguments.of(new RangeDoubleNumberValidator<>(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), null, "Should be in range from '1.0' to '10.0', but was null"),
+            Arguments.of(new RangeBigDecimalValidator(1, 10, Range.Boundary.EXCLUSIVE_INCLUSIVE), BigDecimal.valueOf(1), "Should be in range from '1.0' (exclusive) to '10.0', but was smaller: 1"),
+            Arguments.of(new RangeBigDecimalValidator(1, 10, Range.Boundary.INCLUSIVE_EXCLUSIVE), BigDecimal.valueOf(10), "Should be in range from '1.0' to '10.0' (exclusive), but was greater: 10"),
+            Arguments.of(new RangeBigDecimalValidator(1, 10, Range.Boundary.EXCLUSIVE_EXCLUSIVE), null, "Should be in range from '1.0' (exclusive) to '10.0' (exclusive), but was null"),
+            Arguments.of(new RangeBigDecimalValidator(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(0), "Should be in range from '1.0' to '10.0', but was smaller: 0"),
+            Arguments.of(new RangeBigDecimalValidator(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), BigDecimal.valueOf(11), "Should be in range from '1.0' to '10.0', but was greater: 11"),
+            Arguments.of(new RangeBigDecimalValidator(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), null, "Should be in range from '1.0' to '10.0', but was null"),
+            Arguments.of(new RangeBigIntegerValidator(1, 10, Range.Boundary.EXCLUSIVE_INCLUSIVE), BigInteger.valueOf(1), "Should be in range from '1' (exclusive) to '10', but was smaller: 1"),
+            Arguments.of(new RangeBigIntegerValidator(1, 10, Range.Boundary.INCLUSIVE_EXCLUSIVE), BigInteger.valueOf(10), "Should be in range from '1' to '10' (exclusive), but was greater: 10"),
+            Arguments.of(new RangeBigIntegerValidator(1, 10, Range.Boundary.EXCLUSIVE_EXCLUSIVE), null, "Should be in range from '1' (exclusive) to '10' (exclusive), but was null"),
+            Arguments.of(new RangeBigIntegerValidator(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(0), "Should be in range from '1' to '10', but was smaller: 0"),
+            Arguments.of(new RangeBigIntegerValidator(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), BigInteger.valueOf(11), "Should be in range from '1' to '10', but was greater: 11"),
+            Arguments.of(new RangeBigIntegerValidator(1, 10, Range.Boundary.INCLUSIVE_INCLUSIVE), null, "Should be in range from '1' to '10', but was null")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("rangeMessages")
+    void rangeMessageMarksExclusiveBounds(Validator<Object> validator, Object value, String expectedMessage) {
+        var violations = validator.validate(value);
+        assertEquals(1, violations.size());
+        assertEquals(expectedMessage, violations.get(0).message());
+    }
+
     @Test
     void boundaryFailureForBigInteger() {
         assertThrows(IllegalArgumentException.class, () -> new RangeBigIntegerValidator(2.0, 1.0, Range.Boundary.INCLUSIVE_INCLUSIVE));
