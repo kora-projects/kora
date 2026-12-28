@@ -2,7 +2,6 @@ package io.koraframework.kora.app.ksp
 
 import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -203,21 +202,35 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    @Disabled
-    fun testBugged() {
+    fun testAllWithDefaultRequestedAfterAll() {
         val draw = compile(
             """
             @KoraApp
             interface ExampleApplication {
-                interface TestInterface {}
+                interface TestInterface
                 class TestClass1 : TestInterface
                 class TestClass2 : TestInterface
 
                 @Root
-                fun root1(all: All<TestInterface>) = Any()
+                fun root1(all: All<TestInterface>): Any {
+                    check(all.count() == 2)
+                    return Any()
+                }
 
                 @Root
-                fun root2(cl: TestClass1) = Any()
+                fun root2(all: All<ValueOf<TestInterface>>): Any {
+                    check(all.count() == 2)
+                    return Any()
+                }
+
+                @Root
+                fun root3(all: All<PromiseOf<TestInterface>>): Any {
+                    check(all.count() == 2)
+                    return Any()
+                }
+
+                @Root
+                fun root4(cl: TestClass1) = Any()
 
                 @DefaultComponent
                 fun defaultDependency() = TestClass1()
@@ -226,7 +239,187 @@ open class DependencyTest : AbstractKoraAppProcessorTest() {
             }
             """.trimIndent()
         )
-        Assertions.assertThat(draw.nodes).hasSize(4)
+        Assertions.assertThat(draw.nodes).hasSize(6)
+        draw.init()
+    }
+
+    @Test
+    fun testAllWithDefaultThatHasDependenciesRequestedAfterAll() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface
+                class TestClass1 : TestInterface {
+                    var intercepted = false
+                }
+                class TestClass2 : TestInterface
+                class TestInterceptor : GraphInterceptor<TestClass1> {
+                    override fun afterInit(value: TestClass1): TestClass1 {
+                        value.intercepted = true
+                        return value
+                    }
+                    override fun beforeRelease(value: TestClass1) = value
+                }
+                class Generic<T> : TestInterface
+
+                @Root
+                fun root1(all: All<TestInterface>): Any {
+                    check(all.count() == 3)
+                    check(all.filterIsInstance<TestClass1>().all { it.intercepted })
+                    return Any()
+                }
+
+                @Root
+                fun root2(cl: TestClass1) = Any()
+
+                @DefaultComponent
+                fun defaultDependency(generic: Generic<String>, value: ValueOf<Int>) = TestClass1()
+
+                fun <T> template() = Generic<T>()
+
+                fun value() = 42
+
+                fun interceptor(value: Int) = TestInterceptor()
+
+                fun nonDefaultDependency() = TestClass2()
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(7)
+        draw.init()
+    }
+
+    @Test
+    fun testAllWithDefaultRequestedAfterAllByConditionalComponents() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface
+                class TestClass1 : TestInterface
+                class TestClass2 : TestInterface
+                open class Matched : GraphCondition {
+                    override fun eval(): GraphCondition.ConditionResult = GraphCondition.ConditionResult.Matched("test")
+                }
+                class MatchedWithDependency : Matched()
+                class Failed : GraphCondition {
+                    override fun eval(): GraphCondition.ConditionResult = GraphCondition.ConditionResult.Failed("test")
+                }
+
+                @Root
+                @Conditional(tag = Matched::class)
+                fun root1(all: All<TestInterface>): Any {
+                    check(all.count() == 2)
+                    return Any()
+                }
+
+                @Root
+                @Conditional(tag = MatchedWithDependency::class)
+                fun root2(cl: TestClass1) = Any()
+
+                @Root
+                @Conditional(tag = Failed::class)
+                fun root3(cl: TestClass1): Any = throw IllegalStateException()
+
+                @DefaultComponent
+                fun defaultDependency() = TestClass1()
+
+                fun nonDefaultDependency() = TestClass2()
+
+                fun value() = 42
+
+                @Tag(Matched::class)
+                fun matched(): GraphCondition = Matched()
+
+                @Tag(MatchedWithDependency::class)
+                fun matchedWithDependency(value: Int): GraphCondition = MatchedWithDependency()
+
+                @Tag(Failed::class)
+                fun failed(): GraphCondition = Failed()
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(9)
+        draw.init()
+    }
+
+    @Test
+    fun testAllWithDefaultThatDependsOnTheComponentWithAll() {
+        Assertions.assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    interface TestInterface
+                    class TestClass1 : TestInterface
+                    class TestClass2 : TestInterface
+                    class Collector
+
+                    @Root
+                    fun collector(all: All<TestInterface>) = Collector()
+
+                    @Root
+                    fun root(cl: TestClass1) = Any()
+
+                    @DefaultComponent
+                    fun defaultDependency(collector: Collector) = TestClass1()
+
+                    fun nonDefaultDependency() = TestClass2()
+                }
+                """.trimIndent()
+            )
+        }
+            .hasMessageContaining("Circular dependency found:")
+            .hasMessageContaining("Add a @Tag to this component")
+            .hasMessageNotContaining("Break the cycle with ValueOf<T>")
+    }
+
+    @Test
+    fun testAllWithDefaultThatRequestsTheCollectionItBelongsTo() {
+        Assertions.assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    interface TestInterface
+                    class TestClass1 : TestInterface
+                    class TestClass2 : TestInterface
+
+                    @Root
+                    fun root(cl: TestClass1) = Any()
+
+                    @DefaultComponent
+                    fun defaultDependency(@Tag(Tag.Any::class) all: All<ValueOf<TestInterface>>) = TestClass1()
+
+                    fun nonDefaultDependency() = TestClass2()
+                }
+                """.trimIndent()
+            )
+        }
+            .hasMessageContaining("Circular dependency found:")
+            .hasMessageContaining("Request All<PromiseOf<T>> instead")
+            .hasMessageNotContaining("Add a @Tag to this component")
+
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                interface TestInterface
+                class TestClass1 : TestInterface
+                class TestClass2 : TestInterface
+
+                @Root
+                fun root(cl: TestClass1) = Any()
+
+                @DefaultComponent
+                fun defaultDependency(all: All<PromiseOf<TestInterface>>) = TestClass1()
+
+                fun nonDefaultDependency() = TestClass2()
+            }
+            """.trimIndent()
+        )
+        Assertions.assertThat(draw.nodes).hasSize(3)
         draw.init()
     }
 

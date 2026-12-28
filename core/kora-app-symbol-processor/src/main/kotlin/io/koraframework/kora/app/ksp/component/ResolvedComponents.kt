@@ -39,6 +39,16 @@ class ResolvedComponents() {
 
     }
 
+    /**
+     * @param order all resolved components in the new order
+     */
+    fun reorder(order: Collection<ResolvedComponent>) {
+        for ((i, component) in order.withIndex()) {
+            resolvedComponents[i] = component
+            component.setIndex(i)
+        }
+    }
+
     fun processConditions(conditions: Map<ClassName, ResolvedComponent>) {
         fun maxDependencyIndex(dependency: ComponentDependency): Int {
             return when (dependency) {

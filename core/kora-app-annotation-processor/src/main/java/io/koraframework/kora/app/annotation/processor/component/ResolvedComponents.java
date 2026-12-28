@@ -45,6 +45,18 @@ public class ResolvedComponents {
         currentIdx++;
     }
 
+    /**
+     * @param order all resolved components in the new order
+     */
+    public void reorder(Collection<ResolvedComponent> order) {
+        var i = 0;
+        for (var component : order) {
+            this.resolvedComponents[i] = component;
+            component.setIndex(i);
+            i++;
+        }
+    }
+
     public void processConditions(Map<ClassName, ResolvedComponent> conditions) {
         class Helper {
             static int maxDependencyIndex(ComponentDependency dependency) {

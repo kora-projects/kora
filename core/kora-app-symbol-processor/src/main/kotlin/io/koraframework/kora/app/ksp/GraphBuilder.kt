@@ -324,28 +324,14 @@ class GraphBuilder {
             }
             resolvedComponents.add(frame.declIdx, declaration, resolvedDependencies)
         }
+        var hasLateItems = false
         for (component in resolvedComponents.components()) {
             for (dependency in component.dependencies) {
                 if (dependency is ComponentDependency.AllOfDependency) {
                     val dependencyDeclarations = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, dependency.claim)
                     val dependencies = GraphResolutionHelper.findDependenciesForAllOf(ctx, dependency.claim, dependencyDeclarations, resolvedComponents);
-                    for (resolvedDependency in dependencies) {
-                        if (resolvedDependency.component!!.index > component.index) {
-                            throw ProcessingErrorException(
-                                """
-                                All<T> dependency appeared in graph after the component that requests it.
-
-                                This is an internal graph ordering limitation.
-
-                                Fix:
-                                  - Move the component that provides the All<T> item so it is reachable before the requesting component.
-                                  - If this graph should be valid, please report this as a Kora bug with the dependency path.
-                                """.trimIndent(),
-                                resolvedDependency.component!!.declaration.source
-                            )
-                        }
-                    }
                     dependency.addResolved(dependencies);
+                    hasLateItems = hasLateItems || DependencyOrder.itemsBefore(component, dependency).any { it.index >= component.index }
                 }
                 if (dependency is ComponentDependency.PromisedProxyParameterDependency) {
                     val componentDeclarations = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, dependency.claim)
@@ -359,8 +345,12 @@ class GraphBuilder {
             }
         }
 
-        // we should move conditions as early in graph as possible
-        resolvedComponents.processConditions(conditionByTag)
+        if (hasLateItems) {
+            resolvedComponents.reorder(DependencyOrder.order(ctx, resolvedComponents.components().toList(), conditionByTag))
+        } else {
+            // we should move conditions as early in graph as possible
+            resolvedComponents.processConditions(conditionByTag)
+        }
         for (component in resolvedComponents.componentsReversed()) {
             component.processCondition()
         }
@@ -387,7 +377,7 @@ class GraphBuilder {
         for (dependency in dependencies) {
             if (dependency.declaration.isDefault() && dependencies.size > 1) {
                 // we should not force default component resolving if there are other candidates
-                // it may appear later as direct dependency though, but let us just not think about it right now
+                // it may still appear later as a direct dependency, then the graph is reordered once everything is resolved
                 continue;
             }
 
