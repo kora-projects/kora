@@ -1,5 +1,7 @@
 package io.koraframework.database.cassandra;
 
+import com.datastax.oss.driver.api.core.CqlSessionBuilder;
+import io.koraframework.common.Configurer;
 import io.koraframework.database.common.telemetry.$DatabaseTelemetryConfig_ConfigValueMapper;
 import io.koraframework.database.common.telemetry.$DatabaseTelemetryConfig_DatabaseLoggingConfig_ConfigValueMapper;
 import io.koraframework.database.common.telemetry.$DatabaseTelemetryConfig_DatabaseMetricsConfig_ConfigValueMapper;
@@ -10,6 +12,7 @@ import io.koraframework.database.common.telemetry.impl.NoopDatabaseMetricsFactor
 import io.koraframework.test.cassandra.CassandraParams;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
 import io.opentelemetry.api.trace.TracerProvider;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -21,6 +24,10 @@ final class CassandraTestUtils {
     private CassandraTestUtils() {}
 
     static CassandraSession createCassandraDataSource(CassandraParams params) {
+        return createCassandraDataSource(params, null, null, null);
+    }
+
+    static CassandraSession createCassandraDataSource(CassandraParams params, CassandraConfig.Advanced.MetricsConfig.@Nullable NodeConfig nodeMetrics, CassandraConfig.Advanced.MetricsConfig.@Nullable SessionConfig sessionMetrics, @Nullable Configurer<CqlSessionBuilder> sessionBuilderConfigurer) {
         var profiles = new HashMap<String, CassandraConfig.Profile>();
         profiles.put(
             "profile",
@@ -49,7 +56,7 @@ final class CassandraTestUtils {
                 null, null, null, null, null, null, null, null, null,
                 new $CassandraConfig_Advanced_MetricsConfig_ConfigValueMapper.MetricsConfig_Impl(
                     new $CassandraConfig_Advanced_MetricsConfig_IdGenerator_ConfigValueMapper.IdGenerator_Defaults(),
-                    null, null, false
+                    nodeMetrics, sessionMetrics, false
                 ),
                 null, null, null, null, null, null, null, null, null
             ),
@@ -63,11 +70,14 @@ final class CassandraTestUtils {
                 new $DatabaseTelemetryConfig_DatabaseTracingConfig_ConfigValueMapper.DatabaseTracingConfig_Impl(true, Map.of())
             )
         );
-        return new CassandraSession(config, new DefaultDatabaseTelemetryFactory(TracerProvider.noop().get(""), NoopMeterRegistry.INSTANCE, NoopDatabaseLoggerFactory.INSTANCE, NoopDatabaseMetricsFactory.INSTANCE), null, null);
+        return new CassandraSession(config, new DefaultDatabaseTelemetryFactory(TracerProvider.noop().get(""), NoopMeterRegistry.INSTANCE, NoopDatabaseLoggerFactory.INSTANCE, NoopDatabaseMetricsFactory.INSTANCE), null, sessionBuilderConfigurer);
     }
 
     static void withDb(CassandraParams params, Consumer<CassandraSession> consumer) {
-        var db = createCassandraDataSource(params);
+        withDb(createCassandraDataSource(params), consumer);
+    }
+
+    static void withDb(CassandraSession db, Consumer<CassandraSession> consumer) {
         try {
             db.init();
             consumer.accept(db);

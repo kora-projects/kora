@@ -8,6 +8,8 @@ import io.koraframework.database.cassandra.mapper.result.CassandraRowMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class CassandraMapperTests : AbstractCassandraRepositoryTest() {
 
@@ -38,6 +40,30 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
         assertThat(o1).isEqualTo(expected)
         verify(row).getString(1)
         verify(row).getString(2)
+    }
+
+    @Test
+    fun testRowMapperZonedDateTime() {
+        compile0(
+            listOf(CassandraEntitySymbolProcessorProvider()),
+            """
+            @EntityCassandra
+            data class TestRow(val f1: java.time.ZonedDateTime, val f2: java.time.ZonedDateTime?)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$TestRow_CassandraRowMapper").invoke() as CassandraRowMapper<*>
+        val value = ZonedDateTime.of(2024, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC)
+        val row = mock<Row>()
+        val cd = mock<ColumnDefinitions>()
+        whenever(row.columnDefinitions).thenReturn(cd)
+        whenever(cd.firstIndexOf("f1")).thenReturn(1)
+        whenever(cd.firstIndexOf("f2")).thenReturn(2)
+        whenever(row.get(1, ZonedDateTime::class.java)).thenReturn(value)
+        whenever(row.get(2, ZonedDateTime::class.java)).thenReturn(value)
+
+        assertThat(mapper.apply(row)).isEqualTo(newObject("TestRow", value, value).objectInstance)
     }
 
     @Test

@@ -18,6 +18,8 @@ import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlin.reflect.full.findAnnotations
 import kotlin.reflect.jvm.jvmErasure
 
@@ -56,6 +58,25 @@ class CassandraParametersTest : AbstractCassandraRepositoryTest() {
 
         verify(executor.boundStatementBuilder).setInt(0, 42)
         verify(executor.mockSession).execute(any<Statement<*>>())
+    }
+
+    @Test
+    fun testZonedDateTimeParameter() {
+        val repository = compile(
+            listOf<Any>(), """
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("INSERT INTO test(value1, value2) VALUES (:value1, :value2)")
+                fun test(value1: java.time.ZonedDateTime, value2: java.time.ZonedDateTime?)
+            }
+            """.trimIndent()
+        )
+        val value = ZonedDateTime.of(2024, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC)
+
+        repository.invoke<Any>("test", value, value)
+
+        verify(executor.boundStatementBuilder).set(0, value, ZonedDateTime::class.java)
+        verify(executor.boundStatementBuilder).set(1, value, ZonedDateTime::class.java)
     }
 
     @Test
