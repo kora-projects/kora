@@ -36,7 +36,7 @@ public final class KoraTransactionContext implements TransactionContext {
             try {
                 listener.execute(commandContext);
             } catch (Exception e) {
-                logger.warn(e.getMessage());
+                logger.warn("Camunda transaction listener failed in transaction state {}", lastTransactionState, e);
             }
         }
 
@@ -48,7 +48,7 @@ public final class KoraTransactionContext implements TransactionContext {
             try {
                 listener.execute(commandContext);
             } catch (Exception e) {
-                logger.warn(e.getMessage());
+                logger.warn("Camunda transaction listener failed in transaction state {}", lastTransactionState, e);
             }
         }
     }
@@ -60,7 +60,7 @@ public final class KoraTransactionContext implements TransactionContext {
             try {
                 listener.execute(commandContext);
             } catch (Exception e) {
-                logger.warn(e.getMessage());
+                logger.warn("Camunda transaction listener failed in transaction state {}", lastTransactionState, e);
             }
         }
 
@@ -72,7 +72,7 @@ public final class KoraTransactionContext implements TransactionContext {
             try {
                 listener.execute(commandContext);
             } catch (Exception e) {
-                logger.warn(e.getMessage());
+                logger.warn("Camunda transaction listener failed in transaction state {}", lastTransactionState, e);
             }
         }
     }
