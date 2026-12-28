@@ -8,6 +8,7 @@ import io.koraframework.common.annotation.Tag;
 import io.koraframework.kafka.common.consumer.ConsumerAwareRebalanceListener;
 import io.koraframework.kafka.common.consumer.KafkaListenerConfig;
 import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetryFactory;
+import io.koraframework.kafka.common.exceptions.SkippableRecordException;
 
 import java.util.Arrays;
 
@@ -286,5 +287,22 @@ public class KafkaListenerRecordTest extends AbstractKafkaListenerAnnotationProc
             .filter(m -> m.getName().equals("kafkaListenerClassProcessHandler"))
             .findFirst().get()
             .getParameters()[0].getDeclaredAnnotation(Tag.class)).isNotNull();
+    }
+
+    @Test
+    public void testProcessRecordThrowsCheckedSkippableException() {
+        var handler = compile("""
+            public class KafkaListenerClass {
+                public static class RejectedException extends Exception implements io.koraframework.kafka.common.exceptions.SkippableRecordException {}
+
+                @KafkaListener("test.config.path")
+                public void process(ConsumerRecord<String, String> event) throws RejectedException {
+                    throw new RejectedException();
+                }
+            }
+            """)
+            .handler(String.class, String.class);
+
+        handler.handle(record("test", "test-value"), SkippableRecordException.class);
     }
 }

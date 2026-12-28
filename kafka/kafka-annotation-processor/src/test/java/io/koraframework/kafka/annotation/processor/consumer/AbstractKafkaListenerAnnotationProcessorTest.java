@@ -317,7 +317,7 @@ public abstract class AbstractKafkaListenerAnnotationProcessorTest extends Abstr
                     assertThat(invocation).isNotNull().satisfies(i -> verifier.accept(new InvocationAssertions<K, V>(i)));
                 }
 
-                public void handle(ConsumerRecord<K, V> record, Class<? extends Throwable> expectedError) {
+                public void handle(ConsumerRecord<K, V> record, Class<?> expectedError) {
                     assertThatThrownBy(() -> moduleHandler.handle(consumer, NoopKafkaConsumerRecordObservation.INSTANCE, record)).isInstanceOf(expectedError);
                 }
             }

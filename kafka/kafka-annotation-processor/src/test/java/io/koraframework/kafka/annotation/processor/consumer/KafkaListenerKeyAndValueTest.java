@@ -12,6 +12,7 @@ import io.koraframework.kafka.common.exceptions.RecordKeyDeserializationExceptio
 import io.koraframework.kafka.common.exceptions.RecordValueDeserializationException;
 import org.mockito.Mockito;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 
@@ -351,6 +352,45 @@ public class KafkaListenerKeyAndValueTest extends AbstractKafkaListenerAnnotatio
             i.assertHeadersIsEmpty(3);
             i.assertValueException(4);
         });
+    }
+
+    @Test
+    public void testProcessValueAndKeyException() {
+        var handler = compile("""
+            public class KafkaListenerClass {
+                @KafkaListener("test.config.path")
+                public void process(String value, @Nullable RecordKeyDeserializationException keyException, @Nullable RecordValueDeserializationException valueException) {
+                }
+            }
+            """)
+            .handler(byte[].class, String.class);
+
+        handler.handle(record("test".getBytes(), "test-value"), i -> {
+            i.assertValue(0, "test-value");
+            i.assertNoException(1);
+            i.assertNoException(2);
+        });
+
+        handler.handle(errorValue(), i -> {
+            i.assertNoValue(0);
+            i.assertNoException(1);
+            i.assertValueException(2);
+        });
+    }
+
+    @Test
+    public void testProcessKeyAndValueThrowsCheckedException() {
+        var handler = compile("""
+            public class KafkaListenerClass {
+                @KafkaListener("test.config.path")
+                public void process(String key, String value) throws java.io.IOException {
+                    throw new java.io.IOException("test");
+                }
+            }
+            """)
+            .handler(String.class, String.class);
+
+        handler.handle(record("test", "test-value"), IOException.class);
     }
 
     @Test
