@@ -283,7 +283,7 @@ class LogAspectTest : AbstractLogAspectTest() {
 
     @Test
     fun testLogVarargArgs() {
-        val aopProxy = compile(
+        compile0(listOf(AopSymbolProcessorProvider()),
             """
             open class Target {
               @Log.`in`
@@ -291,11 +291,20 @@ class LogAspectTest : AbstractLogAspectTest() {
             }
             """.trimIndent()
         )
+        compileResult.assertSuccess()
+
+        val mapper = io.koraframework.logging.common.arg.StructuredArgumentMapper<Array<out String>> { gen, values ->
+            gen.writeStartArray()
+            values.forEach { gen.writeString(it) }
+            gen.writeEndArray()
+        }
+        val proxyClass = loadClass("\$Target__AopProxy")
+        val aopProxy = TestObject(proxyClass.kotlin, new("\$Target__AopProxy", factory, mapper))
         val log = Objects.requireNonNull(loggers[testPackage() + ".Target.test"])!!
         reset(log, Level.INFO)
         aopProxy.invoke<Any>("test", arrayOf("a", "b"))
         Mockito.verify(log).info(inData.capture(), ArgumentMatchers.eq(">"))
-        assertThat((inData.value as StructuredArgumentWriter).writeToString()).startsWith("{\"args\":")
+        assertThat((inData.value as StructuredArgumentWriter).writeToString()).isEqualTo("{\"args\":[\"a\",\"b\"]}")
     }
 
     @Test

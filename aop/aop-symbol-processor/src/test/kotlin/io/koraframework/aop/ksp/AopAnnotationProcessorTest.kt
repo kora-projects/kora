@@ -300,6 +300,23 @@ class AopAnnotationProcessorTest : AbstractSymbolProcessorTest() {
     }
 
     @Test
+    fun testParametersAfterVarargProxied() {
+        compile0(listOf(AopSymbolProcessorProvider()), """
+            open class AopTarget {
+                @io.koraframework.aop.ksp.TestAnnotation1("test")
+                open fun test(prefix: String, vararg values: String, limit: Int, suffix: String): String =
+                    prefix + values.take(limit).joinToString() + suffix
+            }
+            """.trimIndent())
+        compileResult.assertSuccess()
+
+        val listener = mock<TestMethodCallListener>()
+        val target = TestObject(loadClass("AopTarget").kotlin, new("\$AopTarget__AopProxy", listener))
+        assertThat(target.invoke<String>("test", ">", arrayOf("a", "b", "c"), 2, "!")).isEqualTo(">a, b!")
+        verify(listener).after("test", ">a, b!")
+    }
+
+    @Test
     fun testInternalFunctionProxied() {
         compile0(listOf(AopSymbolProcessorProvider()), """
             open class AopTarget {

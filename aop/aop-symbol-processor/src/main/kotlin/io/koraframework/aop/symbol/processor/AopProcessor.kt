@@ -213,12 +213,21 @@ class AopProcessor(private val aspects: List<KoraAspect>, private val resolver: 
             }
             // aspects pass a vararg parameter on as an array, so the super call goes through a bridge that spreads it
             val superBridge = if (function.parameters.none { it.isVararg }) null else {
+                val varargIndex = function.parameters.indexOfFirst { it.isVararg }
+                val arguments = function.parameters.mapIndexed { index, parameter ->
+                    val name = parameter.name!!.asString()
+                    when {
+                        index < varargIndex -> CodeBlock.of("%N", name)
+                        index == varargIndex -> CodeBlock.of("*%N", name)
+                        else -> CodeBlock.of("%N = %N", name, name)
+                    }
+                }.joinToCode()
                 FunSpec.builder("_" + function.simpleName.asString() + "_AopProxy_super")
                     .addModifiers(KModifier.PRIVATE)
                     .addTypeVariables(overridenMethod.typeVariables)
                     .addParameters(function.parameters.map { ParameterSpec(it.name!!.asString(), it.aopProxyParameterType()) })
                     .returns(function.returnType!!.resolve().toTypeName())
-                    .addStatement("return super.%N(%L)", function.simpleName.asString(), function.parameters.joinToString { (if (it.isVararg) "*" else "") + it.name!!.asString() })
+                    .addStatement("return super.%N(%L)", function.simpleName.asString(), arguments)
                     .apply { if (function.modifiers.contains(Modifier.SUSPEND)) addModifiers(KModifier.SUSPEND) }
                     .build()
                     .also { superCall = it.name }
