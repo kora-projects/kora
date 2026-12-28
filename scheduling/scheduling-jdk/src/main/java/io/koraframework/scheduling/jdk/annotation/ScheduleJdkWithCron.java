@@ -72,6 +72,9 @@ import java.lang.annotation.Target;
  * <p>A job declared with {@code config} can be disabled by the {@code enabled} key of its configuration,
  * for example {@code jobs.my-job.enabled = false}, see
  * {@link io.koraframework.scheduling.common.SchedulingJobConfig#enabled()}.
+ *
+ * <p>When the configuration is changed by a graph refresh, the running execution goes on and the next one is planned
+ * with the changed settings.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.CLASS)

@@ -62,6 +62,10 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
         return conditional == null ? List.of() : List.of(AnnotationSpec.get(conditional));
     }
 
+    static String moduleName(TypeElement type) {
+        return "$" + type.getSimpleName() + "_SchedulingModule";
+    }
+
     static ParameterSpec zoneIdParameter() {
         return ParameterSpec.builder(ClassName.get(ZoneId.class), "zoneId")
             .addAnnotation(TagUtils.makeAnnotationSpec(schedulingModuleClassName))
@@ -116,7 +120,7 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
     }
 
     private void generateModule(TypeElement type, List<? extends Element> methods) {
-        var module = TypeSpec.interfaceBuilder("$" + type.getSimpleName() + "_SchedulingModule")
+        var module = TypeSpec.interfaceBuilder(moduleName(type))
             .addOriginatingElement(type)
             .addAnnotation(AnnotationUtils.generated(SchedulingAnnotationProcessor.class))
             .addAnnotation(CommonClassNames.module)

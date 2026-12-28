@@ -168,7 +168,8 @@ class GraphFileGenerator(
         if (component.tag == null) {
             statement.add("null,\n")
         } else {
-            statement.add("%L::class.java,\n", component.tag)
+            val tag = component.tag.split('.').map { CodeBlock.of("%N", it) }.joinToCode(".")
+            statement.add("%L::class.java,\n", tag)
         }
 
         if (component.getParentConditions().isEmpty() && component.declaration.condition == null) {

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -279,6 +280,35 @@ class VirtualThreadSchedulingJdkExecutorTest {
     }
 
     @Test
+    void changedConfigurationAppliesToWorkingExecutor() throws Exception {
+        var config = new AtomicReference<>(config(1, Duration.ofSeconds(30)));
+        var executor = new VirtualThreadSchedulingJdkExecutor(config::get);
+        executor.init();
+        this.executors.add(executor);
+        var started = new Semaphore(0);
+        var interrupted = new CountDownLatch(2);
+        for (int i = 0; i < 2; i++) {
+            executor.scheduleOnce(() -> {
+                started.release();
+                try {
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    interrupted.countDown();
+                }
+            }, 0, TimeUnit.MILLISECONDS);
+        }
+        assertThat(started.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.tryAcquire(100, TimeUnit.MILLISECONDS)).isFalse();
+
+        config.set(config(2, Duration.ofMillis(100)));
+        executor.graphRefreshed();
+
+        assertThat(started.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+        executor.release();
+        assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
     void rejectsNonPositivePeriods() {
         var executor = executor(1);
         assertThatThrownBy(() -> executor.scheduleAtFixedRate(() -> {}, 0, 0, TimeUnit.SECONDS))
@@ -292,7 +322,14 @@ class VirtualThreadSchedulingJdkExecutorTest {
     }
 
     private VirtualThreadSchedulingJdkExecutor executor(int maxConcurrentExecutions, Duration shutdownWait) {
-        var executor = new VirtualThreadSchedulingJdkExecutor(new SchedulingJdkConfig() {
+        var executor = new VirtualThreadSchedulingJdkExecutor(config(maxConcurrentExecutions, shutdownWait));
+        executor.init();
+        this.executors.add(executor);
+        return executor;
+    }
+
+    private static SchedulingJdkConfig config(int maxConcurrentExecutions, Duration shutdownWait) {
+        return new SchedulingJdkConfig() {
             @Override
             public Duration shutdownWait() {
                 return shutdownWait;
@@ -302,10 +339,7 @@ class VirtualThreadSchedulingJdkExecutorTest {
             public int executionParallelism() {
                 return maxConcurrentExecutions;
             }
-        });
-        executor.init();
-        this.executors.add(executor);
-        return executor;
+        };
     }
 
     private static void await(CountDownLatch latch) {

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -204,6 +205,39 @@ class LimitedVirtualThreadPerTaskExecutorTest {
 
         executor.shutdown();
         assertThat(executor.awaitTermination(1, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void changedParallelismAppliesToQueuedTasks() throws Exception {
+        var executor = new LimitedVirtualThreadPerTaskExecutor(1);
+        var started = new Semaphore(0);
+        var release = new Semaphore(0);
+        try {
+            for (int i = 0; i < 4; i++) {
+                executor.execute(() -> {
+                    started.release();
+                    release.acquireUninterruptibly();
+                });
+            }
+            assertThat(started.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.queuedTaskCount()).isEqualTo(3);
+
+            executor.setParallelism(2);
+            assertThat(started.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.queuedTaskCount()).isEqualTo(2);
+
+            executor.setParallelism(1);
+            assertThat(executor.runningTaskCount()).isEqualTo(2);
+            release.release();
+            waitUntil(() -> executor.runningTaskCount() == 1);
+            assertThat(executor.queuedTaskCount()).isEqualTo(2);
+            release.release();
+            assertThat(started.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.queuedTaskCount()).isEqualTo(1);
+        } finally {
+            release.release(4);
+            executor.close();
+        }
     }
 
     private static void assertThreadName(Supplier<ExecutorService> executorSupplier, String expectedPrefix) throws Exception {
