@@ -100,6 +100,35 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
     }
 
     @Test
+    public void testSeveralConditionalDefaultComponents() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                default String root(Long value) { return "value=" + value; }
+
+                @DefaultComponent
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition.class)
+                default Long first() { return 1L; }
+
+                @DefaultComponent
+                @Conditional(tag = io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FailedCondition.class)
+                default Long second() { return 2L; }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition.class)
+                default GraphCondition matches() { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition(); }
+
+                @Tag(io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FailedCondition.class)
+                default GraphCondition failed() { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.FailedCondition(); }
+            }
+            """);
+
+        var graph = draw.init();
+        var rootNode = draw.getNodes().getLast();
+        assertThat(graph.get(rootNode)).isEqualTo("value=1");
+    }
+
+    @Test
     public void testConditionFailedOnRoot() {
         var draw = compile("""
             @KoraApp
