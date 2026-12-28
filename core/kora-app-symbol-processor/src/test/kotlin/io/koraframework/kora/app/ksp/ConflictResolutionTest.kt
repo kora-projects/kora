@@ -294,16 +294,16 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
     }
 
     @Test
-    fun testDefaultRootComponentOverriddenByNonRootComponentIsNotCreated() {
-        testDefaultRootComponentOverriddenIsNotCreated("")
+    fun testNonRootOverrideDoesNotReplaceDefaultRoot() {
+        testDefaultRootComponentOverride("", "default")
     }
 
     @Test
     fun testDefaultRootComponentOverriddenByRootComponentIsNotCreated() {
-        testDefaultRootComponentOverriddenIsNotCreated("@Root")
+        testDefaultRootComponentOverride("@Root", "user")
     }
 
-    private fun testDefaultRootComponentOverriddenIsNotCreated(userAnnotation: String) {
+    private fun testDefaultRootComponentOverride(userAnnotation: String, expectedService: String) {
         EVENTS.clear()
         val draw = compile(
             """
@@ -328,7 +328,7 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
             """.trimIndent()
         )
         draw.init()
-        assertThat(EVENTS).containsExactly("create user", "init user")
+        assertThat(EVENTS).containsExactly("create " + expectedService, "init " + expectedService)
     }
 
     companion object {

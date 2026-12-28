@@ -66,22 +66,21 @@ public class GraphBuilder {
         var rootIndexes = new LinkedHashSet<Integer>();
         for (int i = 0; i < sourceDeclarations.size(); i++) {
             var maybeRoot = sourceDeclarations.get(i);
-            var isRoot = AnnotationUtils.isAnnotationPresent(maybeRoot.source(), CommonClassNames.root)
-                || maybeRoot instanceof ComponentDeclaration.AnnotatedComponent ac && AnnotationUtils.isAnnotationPresent(ac.typeElement(), CommonClassNames.root);
-            if (!isRoot) {
+            if (!isRoot(maybeRoot)) {
                 continue;
             }
             if (maybeRoot.isDefault()) {
-                // Replace the default root only when its override can always start.
+                // Replace the default root only with an explicitly declared, unconditional root.
                 var overrides = GraphResolutionHelper.findDependencyDeclarations(ctx, this.declarations, new DependencyClaim(maybeRoot.type(), maybeRoot.tag(), ONE_REQUIRED, maybeRoot.source()))
                     .stream()
                     .filter(d -> !d.declaration().isDefault())
                     .toList();
-                if (overrides.size() == 1 && overrides.getFirst().declaration().condition() == null) {
-                    for (var override : overrides) {
+                if (overrides.size() == 1) {
+                    var override = overrides.getFirst();
+                    if (override.declaration().condition() == null && isRoot(override.declaration())) {
                         rootIndexes.add(override.index());
+                        continue;
                     }
-                    continue;
                 }
             }
             rootIndexes.add(i);
@@ -107,6 +106,12 @@ public class GraphBuilder {
         this.declarations = new ComponentDeclarations(from.declarations);
         this.conditionByTag = new HashMap<>(from.conditionByTag);
         this.deferredDependencies = new ArrayList<>(from.deferredDependencies);
+    }
+
+    private static boolean isRoot(ComponentDeclaration declaration) {
+        return AnnotationUtils.isAnnotationPresent(declaration.source(), CommonClassNames.root)
+            || declaration instanceof ComponentDeclaration.AnnotatedComponent component
+            && AnnotationUtils.isAnnotationPresent(component.typeElement(), CommonClassNames.root);
     }
 
     public sealed interface ResolutionFrame {

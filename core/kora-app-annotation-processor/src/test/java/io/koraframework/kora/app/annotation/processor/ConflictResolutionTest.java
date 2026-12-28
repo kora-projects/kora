@@ -277,7 +277,7 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
     }
 
     @Test
-    public void testDefaultRootComponentOverriddenByNonRootComponentIsNotCreated() {
+    public void testNonRootOverrideDoesNotReplaceDefaultRoot() {
         EVENTS.clear();
         var draw = compile("""
             @KoraApp
@@ -297,7 +297,36 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
             }
             """);
         draw.init();
-        assertThat(EVENTS).containsExactly("create user", "init user");
+        assertThat(EVENTS).containsExactly("create default", "init default");
+    }
+
+    @Test
+    public void testNonRootOverrideIsInjectedAlongsideDefaultRoot() {
+        EVENTS.clear();
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends TestModule {
+                @Root
+                default String root(TestModule.Service service) { return service == null ? "missing" : "injected"; }
+
+                default TestModule.Service userService() { return new TestModule.Service("user"); }
+            }
+            """, """
+            @Module
+            public interface TestModule {
+                final class Service extends io.koraframework.kora.app.annotation.processor.ConflictResolutionTest.LifecycleService {
+                    public Service(String name) { super(name); }
+                }
+
+                @Root
+                @DefaultComponent
+                default Service defaultService() { return new Service("default"); }
+            }
+            """);
+        var graph = draw.init();
+        var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().orElseThrow();
+        assertThat(graph.get(rootNode)).isEqualTo("injected");
+        assertThat(EVENTS).containsExactlyInAnyOrder("create default", "init default", "create user", "init user");
     }
 
     @Test

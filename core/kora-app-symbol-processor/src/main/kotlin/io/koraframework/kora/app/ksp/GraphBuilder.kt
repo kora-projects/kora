@@ -78,16 +78,16 @@ class GraphBuilder {
         this.root = root
         val rootIndexes = LinkedHashSet<Int>()
         for ((i, maybeRoot) in sourceDeclarations.withIndex()) {
-            val isRoot = maybeRoot.source.isAnnotationPresent(CommonClassNames.root) || maybeRoot is ComponentDeclaration.AnnotatedComponent && maybeRoot.classDeclaration.isAnnotationPresent(CommonClassNames.root)
-            if (!isRoot) {
+            if (!isRoot(maybeRoot)) {
                 continue
             }
             if (maybeRoot.isDefault()) {
-                // Replace the default root only when its override can always start.
+                // Replace the default root only with an explicitly declared, unconditional root.
                 val overrides = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, DependencyClaim(maybeRoot.type, maybeRoot.tag, ONE_REQUIRED, maybeRoot.source))
                     .filter { !it.declaration.isDefault() }
-                if (overrides.size == 1 && overrides.single().declaration.condition == null) {
-                    overrides.forEach { rootIndexes.add(it.index) }
+                val override = overrides.singleOrNull()
+                if (override != null && override.declaration.condition == null && isRoot(override.declaration)) {
+                    rootIndexes.add(override.index)
                     continue
                 }
             }
@@ -102,6 +102,11 @@ class GraphBuilder {
         this.conditionByTag = HashMap()
         this.deferredDependencies = ArrayList()
     }
+
+    private fun isRoot(declaration: ComponentDeclaration): Boolean =
+        declaration.source.isAnnotationPresent(CommonClassNames.root) ||
+            declaration is ComponentDeclaration.AnnotatedComponent &&
+            declaration.classDeclaration.isAnnotationPresent(CommonClassNames.root)
 
     sealed interface ResolutionFrame {
         data class Root(val declaration: ComponentDeclaration, val declIdx: Int) : ResolutionFrame
