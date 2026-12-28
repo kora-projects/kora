@@ -1,6 +1,8 @@
 package io.koraframework.kora.app.ksp
 
+import io.koraframework.application.graph.ApplicationGraphDraw
 import io.koraframework.application.graph.GraphCondition
+import io.koraframework.application.graph.ValueOf
 import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -16,6 +18,17 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
     class FailedCondition : GraphCondition {
         override fun eval(): GraphCondition.ConditionResult {
             return GraphCondition.ConditionResult.Failed("test")
+        }
+    }
+
+    class SwitchableCondition(private val matchesFirst: Boolean) : GraphCondition {
+        override fun eval(): GraphCondition.ConditionResult {
+            return if (first == matchesFirst) GraphCondition.ConditionResult.Matched("test") else GraphCondition.ConditionResult.Failed("test")
+        }
+
+        companion object {
+            @Volatile
+            var first = true
         }
     }
 
@@ -352,5 +365,71 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
         }.isInstanceOfSatisfying(CompilationErrorException::class.java) { e ->
             assertThat(e.messages).anyMatch { it.contains("Circular dependency found:") && it.contains("Dependency cycle:") }
         }
+    }
+
+    @Test
+    fun testOneOfValueOfConsumerIsNotRecreatedWhenCandidateIsRefreshed() {
+        SwitchableCondition.first = true
+        val draw = compileOneOfValueOf()
+        val graph = draw.init()
+        val class1Node = draw.nodes.first { it.type().toString().contains("TestClass1") }
+        val rootNode = draw.nodes.last()
+        val root = graph.get(rootNode) as ValueOf<*>
+        val oldClass1 = graph.get(class1Node)
+        assertThat(root.get()).isSameAs(oldClass1)
+
+        graph.refresh(class1Node)
+
+        assertThat(graph.get(class1Node)).isNotSameAs(oldClass1)
+        assertThat(graph.get(rootNode)).isSameAs(root)
+        assertThat(root.get()).isSameAs(graph.get(class1Node))
+    }
+
+    @Test
+    fun testOneOfValueOfConsumerIsNotRecreatedWhenConditionsSwitch() {
+        SwitchableCondition.first = true
+        val draw = compileOneOfValueOf()
+        val graph = draw.init()
+        val rootNode = draw.nodes.last()
+        val root = graph.get(rootNode) as ValueOf<*>
+        assertThat(root.get()!!.javaClass.simpleName).isEqualTo("TestClass1")
+
+        SwitchableCondition.first = false
+        graph.refresh(draw.nodes.first { it.type().toString().contains("Flag") })
+
+        assertThat(graph.get(rootNode)).isSameAs(root)
+        assertThat(root.get()!!.javaClass.simpleName).isEqualTo("TestClass2")
+    }
+
+    private fun compileOneOfValueOf(): ApplicationGraphDraw {
+        return compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                fun root(o: ValueOf<TestInterface>): Any = o
+
+                fun flag(): Flag = Flag()
+
+                @Tag(TestClass1::class)
+                fun first(flag: Flag): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.SwitchableCondition(true)
+
+                @Tag(TestClass2::class)
+                fun second(flag: Flag): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.SwitchableCondition(false)
+            }
+            """, """
+            class Flag
+            """, """
+            @Component
+            @Conditional(tag = TestClass1::class)
+            class TestClass1 : TestInterface
+            """, """
+            @Component
+            @Conditional(tag = TestClass2::class)
+            class TestClass2 : TestInterface
+            """, """
+            interface TestInterface
+            """
+        )
     }
 }

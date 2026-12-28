@@ -367,9 +367,8 @@ public class GraphFileGenerator {
                 case ComponentDependency.OneOfDependency oneOfDependency -> {
                     for (var singleDependency : oneOfDependency.dependencies()) {
                         switch (singleDependency) {
-                            case ComponentDependency.PromiseOfDependency _ -> {}
+                            case ComponentDependency.PromiseOfDependency _, ComponentDependency.ValueOfDependency _ -> {}
                             case ComponentDependency.TargetDependency targetDependency -> result.add(targetDependency.component());
-                            case ComponentDependency.ValueOfDependency valueOfDependency -> result.add(valueOfDependency.component());
                             case ComponentDependency.WrappedTargetDependency wrappedTargetDependency -> result.add(wrappedTargetDependency.component());
                         }
                     }
