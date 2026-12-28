@@ -70,7 +70,7 @@ public class DefaultGrpcClientObservation implements GrpcClientObservation {
         this.span.setAttribute(RpcIncubatingAttributes.RPC_RESPONSE_STATUS_CODE, status.getCode().name());
         if (!status.isOk()) {
             this.span.setStatus(StatusCode.ERROR);
-            if (status.getCause() != null) {
+            if (status.getCause() != null && status.getCause() != this.error) {
                 this.observeError(status.getCause());
             }
         }
