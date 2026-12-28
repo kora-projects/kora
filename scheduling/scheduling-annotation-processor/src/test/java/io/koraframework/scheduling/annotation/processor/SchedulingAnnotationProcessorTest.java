@@ -22,16 +22,21 @@ import io.koraframework.scheduling.db.scheduler.job.DbSchedulerJob;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.quartz.DisallowConcurrentExecution;
+import org.quartz.Job;
+import org.quartz.JobExecutionException;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SchedulingAnnotationProcessorTest extends AbstractAnnotationProcessorTest {
     @Test
@@ -256,6 +261,106 @@ class SchedulingAnnotationProcessorTest extends AbstractAnnotationProcessorTest 
             """.formatted(annotation, cron));
 
         cr.assertSuccess();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "@io.koraframework.scheduling.jdk.annotation.ScheduleJdkAtFixedRate(period = 1000) public void job() throws java.io.IOException {}",
+        "@io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithFixedDelay(delay = 1000) public void job() throws java.io.IOException {}",
+        "@io.koraframework.scheduling.jdk.annotation.ScheduleJdkOnce(delay = 1000) public void job() throws java.io.IOException {}",
+        "@io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithCron(\"0 * * * * ?\") public void job() throws Throwable {}",
+        "@io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithCron(\"0 * * * * ?\") public void job() throws Exception {}",
+        "@io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger(TestClass.class) public void job(org.quartz.JobExecutionContext ctx) throws Exception {}",
+        "@io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbWithCron(\"0 * * * * *\") public void job() throws Exception {}",
+        "@io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbWithFixedDelay(delay = 1000) public void job() throws java.sql.SQLException {}",
+        "@io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbOnce(delay = 1000, config = \"jobs.job\") public void job() throws Exception {}",
+    })
+    public void testJobThrowingCheckedExceptionCompiles(String job) {
+        var cr = compile(List.of(new SchedulingAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
+            public class TestClass {
+                %s
+            }
+            """.formatted(job));
+
+        cr.assertSuccess();
+    }
+
+    @Test
+    public void testJobCheckedExceptionIsRethrownUnchanged() throws Exception {
+        var cr = compile(List.of(new SchedulingAnnotationProcessor()), """
+            public class TestClass {
+                @io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger(TestClass.class)
+                public void job() throws org.quartz.JobExecutionException {
+                    throw new org.quartz.JobExecutionException("test");
+                }
+            }
+            """);
+        cr.assertSuccess();
+
+        var testClass = cr.loadClass("TestClass").getConstructor().newInstance();
+        var job = (Job) cr.loadClass("$TestClass_job_Job").getConstructors()[0].newInstance(NoopSchedulingTelemetry.INSTANCE, testClass, List.of());
+
+        assertThatThrownBy(() -> job.execute(null))
+            .isExactlyInstanceOf(JobExecutionException.class)
+            .hasMessage("test");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdk.annotation.ScheduleJdkAtFixedRate(period",
+        "jdk.annotation.ScheduleJdkWithFixedDelay(delay",
+        "jdk.annotation.ScheduleJdkOnce(delay",
+        "db.scheduler.annotation.ScheduleDbWithFixedDelay(delay",
+        "db.scheduler.annotation.ScheduleDbOnce(delay",
+    })
+    public void testWeeksUnitIsSevenDays(String annotation) throws Exception {
+        var cr = compile(List.of(new SchedulingAnnotationProcessor(), new ConfigParserAnnotationProcessor()), """
+            public class TestClass {
+                @io.koraframework.scheduling.%1$s = 2, unit = java.time.temporal.ChronoUnit.WEEKS)
+                public void job() {}
+
+                @io.koraframework.scheduling.%1$s = 2, unit = java.time.temporal.ChronoUnit.WEEKS, config = "jobs.configured")
+                public void configured() {}
+            }
+            """.formatted(annotation));
+        cr.assertSuccess();
+
+        var module = cr.loadClass("$TestClass_SchedulingModule");
+        var job = Arrays.stream(module.getMethods()).filter(m -> m.getName().endsWith("_job_Job")).findFirst().orElseThrow();
+        SchedulingTelemetryFactory telemetryFactory = (schedulerType, configPath, telemetryConfig, jobClass, jobMethod) -> NoopSchedulingTelemetry.INSTANCE;
+        var arguments = new Object[job.getParameterCount()];
+        arguments[0] = telemetryFactory;
+        assertThat(job.invoke(defaultsOf(module), arguments)).isNotNull();
+
+        var config = cr.loadClass("$TestClass_configured_Config");
+        var duration = config.getMethod(annotation.substring(annotation.indexOf('(') + 1));
+        assertThat(duration.invoke(defaultsOf(config))).isEqualTo(Duration.ofDays(14));
+    }
+
+    private static Object defaultsOf(Class<?> type) {
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, InvocationHandler::invokeDefault);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdk.annotation.ScheduleJdkAtFixedRate(period",
+        "jdk.annotation.ScheduleJdkWithFixedDelay(delay",
+        "jdk.annotation.ScheduleJdkOnce(delay",
+        "db.scheduler.annotation.ScheduleDbWithFixedDelay(delay",
+        "db.scheduler.annotation.ScheduleDbOnce(delay",
+    })
+    public void testUnitWithoutFixedLengthIsRejected(String annotation) {
+        var cr = compile(List.of(new SchedulingAnnotationProcessor()), """
+            public class TestClass {
+                @io.koraframework.scheduling.%s = 1, unit = java.time.temporal.ChronoUnit.MONTHS)
+                public void job() {}
+            }
+            """.formatted(annotation));
+
+        assertThat(cr.isFailed()).isTrue();
+        assertThat(cr.errors()).singleElement().satisfies(d -> assertThat(d.getMessage(null))
+            .contains("ChronoUnit.MONTHS")
+            .contains("TestClass#job()"));
     }
 
     @ParameterizedTest

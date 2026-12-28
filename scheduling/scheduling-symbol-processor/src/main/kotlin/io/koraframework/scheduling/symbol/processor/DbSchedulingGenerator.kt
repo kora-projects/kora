@@ -7,7 +7,6 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
-import io.koraframework.ksp.common.AnnotationUtils.findEnumValue
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
@@ -77,7 +76,7 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
         val configName = trigger.annotation.findValue<String>("config")
         val delay = trigger.annotation.findValue<Long>("delay")
         val initialDelay = trigger.annotation.findValue<Long>("initialDelay") ?: 0
-        val unit = trigger.annotation.findEnumValue("unit")!!
+        val unit = durationUnit(trigger.annotation, function)
         val name = name(type, function, trigger.annotation.findValue<String>("name"))
         val component = component(type, function)
 
@@ -87,14 +86,14 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
             }
             component
                 .addCode("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S);\n", schedulerType, type.toClassName(), function.simpleName.getShortName())
-                .addCode("val initialDelay = %T.of(%L, %L);\n", Duration::class, initialDelay, unit)
-                .addCode("val delay = %T.of(%L, %L);\n", Duration::class, delay, unit)
+                .addCode("val initialDelay = %L;\n", duration(initialDelay, unit))
+                .addCode("val delay = %L;\n", duration(delay, unit))
                 .addCode("return %T(telemetry, { target.get().%N() }, %S, initialDelay, delay, true);\n", fixedDelayJobClassName, function.simpleName.getShortName(), name)
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
-                ConfigParameter("initialDelay", Duration::class.asClassName(), CodeBlock.of("%T.of(%L, %L)", Duration::class, initialDelay, unit)),
+                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { duration(it, unit) }),
+                ConfigParameter("initialDelay", Duration::class.asClassName(), duration(initialDelay, unit)),
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
             builder.addFunction(configComponent(packageName, configType.name!!, configName))
@@ -110,7 +109,7 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
         val packageName = type.packageName.asString()
         val configName = trigger.annotation.findValue<String>("config")
         val delay = trigger.annotation.findValue<Long>("delay")
-        val unit = trigger.annotation.findEnumValue("unit")!!
+        val unit = durationUnit(trigger.annotation, function)
         val name = name(type, function, trigger.annotation.findValue<String>("name"))
         val component = component(type, function)
 
@@ -120,12 +119,12 @@ class DbSchedulingGenerator(private val environment: SymbolProcessorEnvironment)
             }
             component
                 .addCode("val telemetry = telemetryFactory.get(%S, null, null, %T::class.java, %S);\n", schedulerType, type.toClassName(), function.simpleName.getShortName())
-                .addCode("val delay = %T.of(%L, %L);\n", Duration::class, delay, unit)
+                .addCode("val delay = %L;\n", duration(delay, unit))
                 .addCode("return %T(telemetry, { target.get().%N() }, %S, delay, true);\n", runOnceJobClassName, function.simpleName.getShortName(), name)
         } else {
             val configType = configType(
                 type, function,
-                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { CodeBlock.of("%T.of(%L, %L)", Duration::class, it, unit) }),
+                ConfigParameter("delay", Duration::class.asClassName(), delay?.let { duration(it, unit) }),
             )
             FileSpec.get(packageName, configType).writeTo(environment.codeGenerator, false, listOf(type.containingFile!!))
             builder.addFunction(configComponent(packageName, configType.name!!, configName))
