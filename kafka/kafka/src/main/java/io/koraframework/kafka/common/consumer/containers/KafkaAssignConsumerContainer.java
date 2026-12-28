@@ -369,7 +369,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                 .log("KafkaListener stopping...");
             var started = System.nanoTime();
 
-            for (var consumer : consumers) {
+            for (var consumer : List.copyOf(consumers)) {
                 consumer.wakeup();
             }
             consumers.clear();

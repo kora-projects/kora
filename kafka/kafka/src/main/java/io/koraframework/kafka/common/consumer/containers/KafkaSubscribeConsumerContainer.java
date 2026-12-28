@@ -191,7 +191,7 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
                 .log("KafkaListener stopping...");
             final long started = TimeUtils.started();
 
-            for (var consumer : consumers) {
+            for (var consumer : List.copyOf(consumers)) {
                 consumer.wakeup();
             }
             consumers.clear();
