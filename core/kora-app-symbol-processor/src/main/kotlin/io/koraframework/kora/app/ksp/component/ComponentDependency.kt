@@ -3,6 +3,8 @@ package io.koraframework.kora.app.ksp.component
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeAlias
+import com.google.devtools.ksp.symbol.KSTypeArgument
+import com.squareup.kotlinpoet.ARRAY
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -10,7 +12,10 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
 import io.koraframework.kora.app.ksp.ProcessingContext
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
+import io.koraframework.kora.app.ksp.exception.DependencySourceFormatter
 import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.exception.ProcessingError
+import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 
 sealed interface ComponentDependency {
@@ -100,8 +105,24 @@ sealed interface ComponentDependency {
             when (claim.claimType) {
                 DependencyClaim.DependencyClaimType.ONE_REQUIRED -> b.add("it.getOneOf(")
                 DependencyClaim.DependencyClaimType.VALUE_OF -> b.add("it.getOneValueOf(")
-                DependencyClaim.DependencyClaimType.PROMISE_OF -> b.add("it.getOnePromiseOf(")
-                else -> throw IllegalStateException("Kora internal error: unsupported one-of dependency claim type for code generation: $claim")
+                DependencyClaim.DependencyClaimType.PROMISE_OF, DependencyClaim.DependencyClaimType.NULLABLE_PROMISE_OF -> b.add("it.getOnePromiseOf(")
+                DependencyClaim.DependencyClaimType.NULLABLE_ONE -> b.add("it.getOneOfNullable(")
+                DependencyClaim.DependencyClaimType.NULLABLE_VALUE_OF -> b.add("it.getOneValueOfNullable(")
+                else -> throw ProcessingErrorException(
+                    ProcessingError(
+                        """
+                        Dependency cannot be injected when several @Conditional components match it:
+                          type: ${DependencySourceFormatter.type(claim.type)}
+                        """.trimIndent() + DependencySourceFormatter.locationSection(claim.source) + "\n\n" + """
+                        Exactly one of the candidates is chosen at runtime, so the graph node is not known at compile time.
+
+                        Fix:
+                          - Request T, ValueOf<T> or PromiseOf<T>, which can be nullable or Optional.
+                          - Add different @Tag(...) annotations to candidates and request the needed tag.
+                        """.trimIndent(),
+                        claim.source
+                    )
+                )
             }
             for ((i, dependency) in dependencies.withIndex()) {
                 if (i > 0) b.add(", ")
@@ -162,16 +183,19 @@ sealed interface ComponentDependency {
             if (declaration is KSTypeAlias) {
                 declaration = declaration.type.resolve().declaration
             }
+            if (typeRef.isArray() && !typeRef.isGenericArray()) {
+                return CodeBlock.of("%T.of(%T::class.java)", CommonClassNames.typeRef, typeRef.makeNotNullable().toTypeName())
+            }
             if (declaration is KSClassDeclaration) {
                 val b = CodeBlock.builder()
                 val typeArguments = typeRef.arguments
 
                 if (typeArguments.isEmpty()) {
-                    b.add("%T.of(%T::class.java)", CommonClassNames.typeRef, declaration.toClassName())
+                    b.add("%T.of(%T::class.javaObjectType)", CommonClassNames.typeRef, declaration.toClassName())
                 } else {
-                    b.add("%T.of(%T::class.java", CommonClassNames.typeRef, declaration.toClassName())
+                    b.add("%T.of(%T::class.javaObjectType", CommonClassNames.typeRef, declaration.toClassName())
                     for (typeArgument in typeArguments) {
-                        b.add(",\n%L", buildTypeRef(typeArgument.type!!.resolve()))
+                        b.add(",\n%L", buildTypeArgument(typeArgument))
                     }
                     b.add("\n)")
                 }
@@ -179,6 +203,22 @@ sealed interface ComponentDependency {
             } else {
                 return CodeBlock.of("%T.of(%T::class.java)", CommonClassNames.typeRef, typeRef.toTypeName(typeParameterResolver))
             }
+        }
+
+        private fun buildTypeArgument(typeArgument: KSTypeArgument): CodeBlock {
+            val type = typeArgument.type?.resolve()
+                ?: return CodeBlock.of("%T.wildcard(arrayOf(), arrayOf())", CommonClassNames.typeRef)
+            if (type.isGenericArray()) {
+                return CodeBlock.of("%T.arrayOf(%L)", CommonClassNames.typeRef, buildTypeArgument(type.arguments.single()))
+            }
+            return buildTypeRef(type)
+        }
+
+        private fun KSType.isArray() = this.declaration.qualifiedName?.asString() == ARRAY.canonicalName
+
+        private fun KSType.isGenericArray(): Boolean {
+            val componentType = if (this.isArray()) this.arguments.single().type?.resolve() else null
+            return componentType != null && if (componentType.isArray()) componentType.isGenericArray() else componentType.arguments.isNotEmpty()
         }
     }
 

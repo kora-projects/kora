@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -97,7 +98,11 @@ public class ComponentDependencyHelper {
         }
         if (typeName instanceof ParameterizedTypeName ptn && parameterType instanceof DeclaredType dt) {
             if (ptn.rawType().canonicalName().equals(CommonClassNames.typeRef.canonicalName())) {
-                return new DependencyClaim(sourceElement, dt.getTypeArguments().getFirst(), tag, DependencyClaimType.TYPE_REF);
+                var type = dt.getTypeArguments().getFirst();
+                if (type instanceof ArrayType array && !isGenericArray(array)) {
+                    return new DependencyClaim(type, tag, DependencyClaimType.TYPE_REF, sourceElement);
+                }
+                return new DependencyClaim(sourceElement, type, tag, DependencyClaimType.TYPE_REF);
             }
             if (ptn.rawType().canonicalName().equals(CommonClassNames.node.canonicalName())) {
                 var type = dt.getTypeArguments().getFirst();
@@ -150,6 +155,14 @@ public class ComponentDependencyHelper {
         } else {
             return new DependencyClaim(sourceElement, parameterType, tag, DependencyClaimType.ONE_REQUIRED);
         }
+    }
+
+    private static boolean isGenericArray(ArrayType array) {
+        return switch (array.getComponentType()) {
+            case ArrayType component -> isGenericArray(component);
+            case DeclaredType component -> !component.getTypeArguments().isEmpty();
+            default -> false;
+        };
     }
 
 }
