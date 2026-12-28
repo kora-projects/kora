@@ -173,7 +173,7 @@ public final class KafkaSubscribeConsumerContainer<K, V> implements GeneratedLis
             if (config.initializationFailTimeout() != null) {
                 try {
                     if (!initLatch.await(config.initializationFailTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
-                        throw new RuntimeException("KafkaListener '{}' failed to start, due to timeout in {}ms".formatted(
+                        throw new RuntimeException("KafkaListener '%s' failed to start, due to timeout in %s".formatted(
                             listenerConfig, TimeUtils.durationForLogging(config.initializationFailTimeout())));
                     }
                 } catch (InterruptedException e) {
