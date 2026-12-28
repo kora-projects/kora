@@ -408,4 +408,30 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
         assertThat(draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).map(graph::get).toList())
             .isEqualTo(java.util.List.of(2));
     }
+
+    @Test
+    public void testAllOmitsDefaultRootWithUnconditionalOverride() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                @DefaultComponent
+                default String defaultService() { return "default"; }
+
+                default String overrideService() { return "override"; }
+
+                @Root
+                default Long root(All<String> values) {
+                    var iterator = values.iterator();
+                    if (!iterator.hasNext() || !iterator.next().equals("override") || iterator.hasNext()) {
+                        throw new AssertionError("Expected exactly one override");
+                    }
+                    return 1L;
+                }
+            }
+            """);
+        var graph = draw.init();
+        assertThat(draw.getNodes().stream().filter(n -> n.type().equals(String.class)).map(graph::get).toList())
+            .hasSize(2);
+    }
 }

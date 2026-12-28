@@ -15,6 +15,7 @@ import javax.lang.model.element.*;
 import javax.lang.model.type.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Predicate;
 
 import static io.koraframework.kora.app.annotation.processor.component.DependencyClaim.DependencyClaimType.*;
@@ -95,10 +96,13 @@ public final class GraphResolutionHelper {
 
     public static List<ComponentDependency.SingleDependency> findDependenciesForAllOf(ProcessingContext ctx, DependencyClaim dependencyClaim, List<DeclarationWithIndex> declarations, ResolvedComponents resolvedComponents) {
         var claimType = dependencyClaim.claimType();
+        var overrides = declarations.stream().filter(d -> !d.declaration().isDefault()).toList();
+        var hasUnconditionalOverride = overrides.size() == 1 && overrides.getFirst().declaration().condition() == null;
         var result = new ArrayList<ComponentDependency.SingleDependency>();
         for (var declarationWithIndex : declarations) {
             var declaration = declarationWithIndex.declaration();
-            if (!dependencyClaim.tagsMatches(declaration.tag())) {
+            if (!dependencyClaim.tagsMatches(declaration.tag())
+                || hasUnconditionalOverride && declaration.isDefault() && Objects.equals(declaration.tag(), overrides.getFirst().declaration().tag())) {
                 continue;
             }
             var component = resolvedComponents.getByDeclaration(declarationWithIndex);

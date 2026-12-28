@@ -392,4 +392,27 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
         assertThat(graph.get(root)).isEqualTo("2")
         assertThat(draw.nodes.count { graph.get(it) == 1L }).isEqualTo(1)
     }
+
+    @Test
+    fun testAllOmitsDefaultRootWithUnconditionalOverride() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                @DefaultComponent
+                fun defaultService(): String = "default"
+
+                fun overrideService(): String = "override"
+
+                @Root
+                fun root(values: All<String>): StringBuilder = StringBuilder(values.joinToString())
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val root = draw.nodes.single { it.type() == StringBuilder::class.java }
+        assertThat(graph.get(root).toString()).isEqualTo("override")
+        assertThat(draw.nodes.count { it.type() == String::class.java }).isEqualTo(2)
+    }
 }

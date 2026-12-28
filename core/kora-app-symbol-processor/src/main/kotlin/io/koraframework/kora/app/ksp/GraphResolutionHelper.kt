@@ -276,10 +276,14 @@ object GraphResolutionHelper {
         resolvedComponents: ResolvedComponents
     ): List<SingleDependency> {
         val claimType = dependencyClaim.claimType
+        val override = declarations.filterNot { it.declaration.isDefault() }.singleOrNull()
+        val hasUnconditionalOverride = override != null && override.declaration.condition == null
         val result = mutableListOf<SingleDependency>()
         for (declarationWithIndex in declarations) {
             val declaration = declarationWithIndex.declaration
-            if (!dependencyClaim.tagMatches(declaration.tag)) {
+            if (!dependencyClaim.tagMatches(declaration.tag) ||
+                hasUnconditionalOverride && declaration.isDefault() && declaration.tag == override.declaration.tag
+            ) {
                 continue
             }
             val component = resolvedComponents.getByDeclaration(declarationWithIndex)
