@@ -50,7 +50,8 @@ public class GrpcServer implements Lifecycle, ReadinessProbe {
             var data = StructuredArgument.marker("port", port);
             logger.info(data, "gRPC Server started on port {} in {}", port, TimeUtils.tookForLogging(started));
         } catch (IOException e) {
-            if (e.getCause() instanceof BindException be) {
+            var cause = e instanceof BindException && String.valueOf(e.getMessage()).contains("already in use") ? e : e.getCause();
+            if (cause instanceof BindException be) {
                 throw new IllegalStateException("gRPC server failed to start on port '%s': port is already in use; stop the other process or configure a different port".formatted(config.get().port()), be);
             } else {
                 throw new IllegalStateException("gRPC server failed to start on port '%s': %s; check server config, service initialization, and network binding".formatted(config.get().port(), e.getMessage()), e);
