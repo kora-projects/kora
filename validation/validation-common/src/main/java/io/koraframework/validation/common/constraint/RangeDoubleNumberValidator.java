@@ -26,13 +26,13 @@ final class RangeDoubleNumberValidator<T extends Number> implements Validator<T>
         this.to = to;
         this.boundary = boundary;
         this.fromPredicate = switch (boundary) {
-            case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> (v -> v.doubleValue() >= from);
-            case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.doubleValue() > from);
+            case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> (v -> toDouble(v) >= from);
+            case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> toDouble(v) > from);
         };
 
         this.toPredicate = switch (boundary) {
-            case INCLUSIVE_EXCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.doubleValue() < to);
-            case EXCLUSIVE_INCLUSIVE, INCLUSIVE_INCLUSIVE -> (v -> v.doubleValue() <= to);
+            case INCLUSIVE_EXCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> toDouble(v) < to);
+            case EXCLUSIVE_INCLUSIVE, INCLUSIVE_INCLUSIVE -> (v -> toDouble(v) <= to);
         };
     }
 
@@ -49,5 +49,12 @@ final class RangeDoubleNumberValidator<T extends Number> implements Validator<T>
         }
 
         return Collections.emptyList();
+    }
+
+    /**
+     * @return decimal value of the number, so {@code 0.1f} is {@code 0.1} and not {@code 0.10000000149011612}
+     */
+    private static double toDouble(Number value) {
+        return value instanceof Float ? Double.parseDouble(value.toString()) : value.doubleValue();
     }
 }
