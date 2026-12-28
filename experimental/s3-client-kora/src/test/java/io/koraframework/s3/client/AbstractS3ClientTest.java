@@ -18,8 +18,10 @@ import io.koraframework.s3.client.kora.exception.S3ClientErrorException;
 import io.koraframework.s3.client.kora.exception.S3ClientNoSuchKeyException;
 import io.koraframework.s3.client.kora.impl.KoraS3Client;
 import io.koraframework.s3.client.kora.model.Range;
+import io.koraframework.s3.client.kora.model.request.ListMultipartUploadsArgs;
 import io.koraframework.s3.client.kora.model.request.ListObjectsArgs;
 import io.koraframework.s3.client.kora.model.response.ListBucketResult;
+import io.koraframework.s3.client.kora.model.response.ListMultipartUploadsResult;
 import io.koraframework.s3.client.kora.telemetry.impl.NoopS3ClientTelemetry;
 
 import java.io.ByteArrayInputStream;
@@ -473,6 +475,40 @@ abstract class AbstractS3ClientTest {
             } finally {
                 s3Client().abortMultipartUpload(credentials, "test", prefix + "/" + key, uploadId);
             }
+        }
+
+        @Test
+        void testListMultipartUploadsWithArgs() {
+            var prefix = UUID.randomUUID() + "/a b+c&";
+            var keys = List.of(prefix + "1", prefix + "2", UUID.randomUUID().toString());
+            var uploadIds = keys.stream().map(key -> s3Client().createMultipartUpload(credentials, "test", key)).toList();
+            try {
+                var byPrefix = new ListMultipartUploadsArgs().setPrefix(prefix);
+                assertThat(s3Client().listMultipartUploads(credentials, "test", byPrefix).uploads())
+                    .extracting(ListMultipartUploadsResult.Upload::key)
+                    .containsExactlyInAnyOrder(keys.get(0), keys.get(1));
+
+                var firstPage = s3Client().listMultipartUploads(credentials, "test", byPrefix.setMaxUploads(1));
+                assertThat(firstPage.uploads()).hasSize(1);
+
+                var secondPage = s3Client().listMultipartUploads(credentials, "test", byPrefix
+                    .setKeyMarker(firstPage.nextKeyMarker())
+                    .setUploadIdMarker(firstPage.nextUploadIdMarker()));
+                assertThat(secondPage.uploads()).hasSize(1);
+                assertThat(List.of(firstPage.uploads().getFirst().key(), secondPage.uploads().getFirst().key()))
+                    .containsExactlyInAnyOrder(keys.get(0), keys.get(1));
+            } finally {
+                for (int i = 0; i < keys.size(); i++) {
+                    s3Client().abortMultipartUpload(credentials, "test", keys.get(i), uploadIds.get(i));
+                }
+            }
+        }
+
+        @Test
+        void testListMultipartUploadsWithHeaders() {
+            var args = new ListMultipartUploadsArgs().setRequestPayer("requester");
+
+            assertThat(s3Client().listMultipartUploads(credentials, "test", args).uploads()).isEmpty();
         }
 
         @Test
