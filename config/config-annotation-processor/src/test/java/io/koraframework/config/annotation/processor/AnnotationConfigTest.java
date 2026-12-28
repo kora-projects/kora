@@ -203,6 +203,62 @@ public class AnnotationConfigTest extends AbstractConfigTest {
     }
 
     @Test
+    public void testDefaultReadsOtherValues() {
+        var mapper = this.compileConfig(List.of(), """
+            @ConfigMapper
+            public interface TestConfig {
+              default String url() { return "http://" + host() + ":" + port(); }
+
+              String host();
+
+              default int port() { return 80; }
+            }
+            """);
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("host", "h", "port", 81)).root()))
+            .isEqualTo(newObject("$TestConfig_ConfigValueMapper$TestConfig_Impl", "http://h:81", "h", 81));
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("host", "h")).root()))
+            .isEqualTo(newObject("$TestConfig_ConfigValueMapper$TestConfig_Impl", "http://h:80", "h", 80));
+        assertThat(compileResult.warnings()).isEmpty();
+    }
+
+    @Test
+    public void testDefaultValuesOfInterfaceWithDollarSignName() {
+        var mapper = this.compileConfig(List.of(), """
+            @ConfigMapper
+            public interface $TestConfig {
+              default int port() { return 80; }
+
+              default String url() { return "http://h:" + port(); }
+            }
+            """);
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("port", 81)).root()))
+            .isEqualTo(newObject("$TestConfig_ConfigValueMapper$$TestConfig_Impl", 81, "http://h:81"));
+    }
+
+    @Test
+    public void testDefaultValuesOfInterfaceWithNestedTypesNamedAsImportedOnes() {
+        var mapper = this.compileConfig(List.of(), """
+            @ConfigMapper
+            public interface TestConfig extends Parent {
+              default int port() { return 80; }
+
+              default String url() { return "http://h:" + port(); }
+
+              interface ConfigValue {}
+            }
+            """, """
+            public interface Parent {
+              enum TestConfig { ON }
+            }
+            """);
+
+        assertThat(mapper.map(ConfigMappingUtils.fromMap(Map.of("port", 81)).root()))
+            .isEqualTo(newObject("$TestConfig_ConfigValueMapper$TestConfig_Impl", 81, "http://h:81"));
+    }
+
+    @Test
     public void testInterfaceWithUnknownType() {
         var mockMapper = Mockito.mock(ConfigValueMapper.class);
         when(mockMapper.map(any())).thenAnswer(invocation -> {

@@ -50,6 +50,7 @@ public class ConfigParserGenerator {
             var field = FieldSpec.builder(defaultImplClassName, "DEFAULTS", Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                 .initializer("new $T()", defaultImplClassName);
             typeBuilder.addField(field.build());
+            typeBuilder.addType(buildValuesType(targetType, element, fields));
         }
         var constructor = buildConstructor(typeBuilder, targetType, fields);
         typeBuilder.addMethod(constructor);
@@ -94,8 +95,15 @@ public class ConfigParserGenerator {
         }
         rootParse.endControlFlow();
         rootParse.addStatement("var _config = _sourceValue.asObject()");
-        for (var field : fields) {
-            rootParse.addStatement("var $N = this.parse_$L(_config)", field.name(), field.name());
+        if (readsDefaultsFromValues(element, fields)) {
+            rootParse.addStatement("var _values = new $T(_config)", valuesTypeName(element));
+            for (var field : fields) {
+                rootParse.addStatement("var $N = _values.$N()", field.name(), field.name());
+            }
+        } else {
+            for (var field : fields) {
+                rootParse.addStatement("var $N = this.parse_$L(_config)", field.name(), field.name());
+            }
         }
         if (element.getKind() == ElementKind.CLASS) {
             if (element.getTypeParameters().isEmpty()) {
@@ -226,6 +234,9 @@ public class ConfigParserGenerator {
         if (field.isNullable()) {
             parse.returns(field.typeName().withoutAnnotations().annotated(CommonClassNames.nullableAnnotation));
         }
+        if (field.hasDefault() && element.getKind().isInterface()) {
+            parse.addParameter(valuesTypeName(element), "values");
+        }
         parse.addParameter(ConfigClassNames.objectValue, "config");
         var supportedType = field.mapping() == null && ConfigUtils.isSupportedType(field.typeName());
         var optionalType = field.typeName() instanceof ParameterizedTypeName ptn && ptn.rawType().equals(ConfigClassNames.optional)
@@ -237,7 +248,7 @@ public class ConfigParserGenerator {
             parse.beginControlFlow("if (value instanceof $T.NullValue nullValue)", ConfigClassNames.configValue);
             if (field.hasDefault()) {
                 if (element.getKind().isInterface()) {
-                    parse.addStatement("var defaultValue = DEFAULTS.$L()", field.name());
+                    parse.addStatement("var defaultValue = values._$L_default()", field.name());
                 } else {
                     parse.addStatement("var defaultValue = DEFAULTS.get$L()", CommonUtils.capitalize(field.name()));
                 }
@@ -275,7 +286,7 @@ public class ConfigParserGenerator {
             if (field.hasDefault()) {
                 parse.beginControlFlow("if (value instanceof $T.NullValue nullValue)", ConfigClassNames.configValue);
                 if (element.getKind().isInterface()) {
-                    parse.addStatement("var defaultValue = DEFAULTS.$L()", field.name());
+                    parse.addStatement("var defaultValue = values._$L_default()", field.name());
                 } else {
                     parse.addStatement("var defaultValue = DEFAULTS.get$L()", CommonUtils.capitalize(field.name()));
                 }
@@ -374,6 +385,65 @@ public class ConfigParserGenerator {
             return defaults.build();
         }
         return null;
+    }
+
+    private static boolean readsDefaultsFromValues(TypeElement element, List<ConfigUtils.ConfigField> fields) {
+        return element.getKind().isInterface() && fields.stream().anyMatch(ConfigUtils.ConfigField::hasDefault);
+    }
+
+    private static ClassName valuesTypeName(TypeElement element) {
+        return ClassName.get("", element.getSimpleName() + "_Values");
+    }
+
+    /**
+     * Values of the config that is being mapped: every value is parsed or taken from its default once, on the first read,
+     * so a default method sees the same values as the user of the config.
+     */
+    private TypeSpec buildValuesType(DeclaredType type, TypeElement element, List<ConfigUtils.ConfigField> fields) {
+        var mapperName = NameUtils.generatedType(element, ConfigClassNames.configValueMapper);
+        var configType = fullyQualified(ConfigClassNames.objectValue);
+        var values = TypeSpec.classBuilder(valuesTypeName(element))
+            .addOriginatingElement(element)
+            .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
+            .addModifiers(Modifier.PRIVATE, Modifier.FINAL)
+            .addSuperinterface(type)
+            .addField(configType, "_config", Modifier.PRIVATE, Modifier.FINAL)
+            .addMethod(MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PRIVATE)
+                .addParameter(configType, "_config")
+                .addStatement("this._config = _config")
+                .build());
+        for (var field : fields) {
+            var fieldType = fullyQualified(field.typeName());
+            values.addField(fieldType, "_" + field.name() + "_value", Modifier.PRIVATE);
+            values.addField(TypeName.BOOLEAN, "_" + field.name() + "_ready", Modifier.PRIVATE);
+            values.addMethod(MethodSpec.methodBuilder(field.name())
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(fieldType)
+                .beginControlFlow("if (!this._$L_ready)", field.name())
+                .addStatement("this._$L_value = $L.this.parse_$L($L)", field.name(), mapperName, field.name(), field.hasDefault() ? "this, this._config" : "this._config")
+                .addStatement("this._$L_ready = true", field.name())
+                .endControlFlow()
+                .addStatement("return this._$L_value", field.name())
+                .build());
+            if (field.hasDefault()) {
+                values.addMethod(MethodSpec.methodBuilder("_" + field.name() + "_default")
+                    .addModifiers(Modifier.PRIVATE)
+                    .returns(fieldType)
+                    .addStatement("return $T.super.$L()", fullyQualified(ClassName.get(element)), field.name())
+                    .build());
+            }
+        }
+        return values.build();
+    }
+
+    /**
+     * The body of a class that implements the config interface sees the nested types of that interface and of its parents,
+     * and they hide imports and classes of the package with the same simple name. A type variable name is written as it is.
+     */
+    private static TypeName fullyQualified(TypeName type) {
+        return TypeVariableName.get(type.toString());
     }
 
     private TypeSpec buildConfigInterfaceRecord(TypeElement typeElement, List<ConfigUtils.ConfigField> fields) {

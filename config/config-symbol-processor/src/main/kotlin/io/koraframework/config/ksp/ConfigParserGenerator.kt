@@ -41,12 +41,11 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             .addOriginatingKSFile(element)
 
         val fields = f.value
-        val defaultsType = buildDefaultsType(targetType, element, fields)
         val packageName = element.packageName.asString()
         val hasRequiredFields = fields.any { !it.hasDefault && !it.isNullable }
         val implClassName = ClassName(packageName, typeName, element.simpleName.asString() + "_Impl")
-        if (defaultsType != null) {
-            typeBuilder.addType(defaultsType)
+        if (readsDefaultsFromValues(element, fields)) {
+            typeBuilder.addType(buildInterfaceValuesType(element, fields))
         } else {
             if (fields.isEmpty()) {
                 typeBuilder.addProperty(
@@ -112,6 +111,9 @@ class ConfigParserGenerator(private val resolver: Resolver) {
             .addOriginatingKSFile(element)
         val fields = f.value
         val implClassName = element.toClassName()
+        if (readsDefaultsFromValues(element, fields)) {
+            typeBuilder.addType(buildDataClassValuesType(element, fields))
+        }
         val constructor = buildConstructor(typeBuilder, targetType, fields)
         typeBuilder.primaryConstructor(constructor)
         typeBuilder.addFunction(buildExtractMethod(element, targetType.toTypeName(), implClassName, fields))
@@ -239,29 +241,143 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         return Either.left(Unit)
     }
 
-    private fun buildDefaultsType(type: KSType, typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec? {
-        var hasDefaults = false
-        val defaults = TypeSpec.objectBuilder(typeDecl.simpleName.asString() + "_Defaults")
-            .addModifiers(KModifier.PRIVATE)
-            .addSuperinterface(type.toTypeName())
-        for (tp in typeDecl.typeParameters) {
-            defaults.addTypeVariable(tp.toTypeVariableName(typeDecl.typeParameters.toTypeParameterResolver()))
-        }
+    private fun readsDefaultsFromValues(typeDecl: KSClassDeclaration, fields: List<ConfigField>): Boolean {
+        val isDataClass = typeDecl.classKind == ClassKind.CLASS && typeDecl.modifiers.contains(Modifier.DATA)
+        return (isDataClass || typeDecl.classKind == ClassKind.INTERFACE) && fields.any { it.hasDefault }
+    }
+
+    private fun valuesTypeName(typeDecl: KSClassDeclaration) = ClassName("", typeDecl.simpleName.asString() + "_Values")
+
+    /**
+     * Values of the config that is being mapped: every value is parsed or taken from its default once, on the first read,
+     * so a default sees the same values as the user of the config.
+     */
+    private fun buildValuesType(typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec.Builder {
+        val values = TypeSpec.classBuilder(valuesTypeName(typeDecl))
+            .addModifiers(KModifier.PRIVATE, KModifier.INNER)
+            .primaryConstructor(FunSpec.constructorBuilder().addParameter("_config", ConfigClassNames.objectValue).build())
+            .addProperty(PropertySpec.builder("_config", ConfigClassNames.objectValue, KModifier.PRIVATE).initializer("_config").build())
         for (field in fields) {
-            if (field.hasDefault) {
-                hasDefaults = true
-                continue
+            val valueType = if (field.acceptsNull) field.typeName else field.typeName.copy(true)
+            values.addProperty(PropertySpec.builder("_${field.name}_value", valueType, KModifier.PRIVATE).mutable().initializer("null").build())
+            values.addProperty(PropertySpec.builder("_${field.name}_ready", BOOLEAN, KModifier.PRIVATE).mutable().initializer("false").build())
+        }
+        return values
+    }
+
+    private fun readValue(field: ConfigField): CodeBlock {
+        val value = "_${field.name}_value"
+        val ready = "_${field.name}_ready"
+        val read = CodeBlock.builder().controlFlow("if (!this.%N)", ready) {
+            addStatement("this.%N = %N(%L)", value, "parse_${field.name}", if (field.hasDefault) "this, this._config" else "this._config")
+            addStatement("this.%N = true", ready)
+        }
+        if (field.acceptsNull) {
+            read.addStatement("return this.%N", value)
+        } else {
+            read.addStatement("return this.%N as %T", value, field.typeName)
+        }
+        return read.build()
+    }
+
+    private fun buildInterfaceValuesType(typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec {
+        val values = buildValuesType(typeDecl, fields).addSuperinterface(typeDecl.toClassName())
+        for (field in fields) {
+            if (field.isVal) {
+                val getter = FunSpec.getterBuilder().addCode(readValue(field)).build()
+                values.addProperty(PropertySpec.builder(field.name, field.typeName, KModifier.OVERRIDE).getter(getter).build())
+            } else {
+                values.addFunction(FunSpec.builder(field.name).addModifiers(KModifier.OVERRIDE).returns(field.typeName).addCode(readValue(field)).build())
             }
-            val m = FunSpec.builder(field.name)
-                .addModifiers(KModifier.OVERRIDE)
-                .returns(field.typeName)
-            m.addStatement("TODO()")
-            defaults.addFunction(m.build())
+            if (field.hasDefault) {
+                values.addFunction(
+                    FunSpec.builder("_${field.name}_default")
+                        .returns(field.typeName)
+                        .addStatement("return super.%N()", field.name)
+                        .build()
+                )
+            }
         }
-        if (hasDefaults) {
-            return defaults.build()
+        return values.build()
+    }
+
+    /**
+     * A constructor default can be read only from an instance created without that parameter, and creating it runs `init`.
+     *
+     * - when no later parameter is configured, all the remaining ones are omitted, and one instance has the defaults for all of them;
+     * - when a later parameter is configured, only the one in question is omitted, so `init` sees all configured values.
+     *
+     * The second case needs a value for every other missing parameter. It comes from the instance with the required parameters only,
+     * and that instance also has the right default for a parameter with no configured one before it.
+     */
+    private fun buildDataClassValuesType(typeDecl: KSClassDeclaration, fields: List<ConfigField>): TypeSpec {
+        val className = typeDecl.toClassName()
+        val (optional, required) = fields.partition { it.hasDefault }
+        val values = buildValuesType(typeDecl, fields)
+
+        fun value(field: ConfigField) = CodeBlock.of("%N = this.%N()", field.name, "_${field.name}_get")
+        fun newInstance(arguments: List<CodeBlock>) = CodeBlock.of("%T(%L)", className, arguments.joinToCode(",\n"))
+
+        for (field in fields) {
+            values.addFunction(FunSpec.builder("_${field.name}_get").returns(field.typeName).addCode(readValue(field)).build())
         }
-        return null
+        values.addProperty(PropertySpec.builder("_remaining", className.copy(true), KModifier.PRIVATE).mutable().initializer("null").build())
+        if (optional.size > 1) {
+            val configured = optional.map { CodeBlock.of("_config.get(%N) !is %T.NullValue", "_${it.name}_path", ConfigClassNames.configValue) }
+            values.addProperty(
+                PropertySpec.builder("_configured", BOOLEAN_ARRAY, KModifier.PRIVATE)
+                    .initializer("booleanArrayOf(%L)", configured.joinToCode(",\n"))
+                    .build()
+            )
+            values.addFunction(
+                FunSpec.builder("_configured_count")
+                    .addModifiers(KModifier.PRIVATE)
+                    .addParameter("from", INT)
+                    .addParameter("to", INT)
+                    .returns(INT)
+                    .addStatement("var count = 0")
+                    .controlFlow("for (i in from..<to)") {
+                        addStatement("if (this._configured[i]) count++")
+                    }
+                    .addStatement("return count")
+                    .build()
+            )
+            values.addProperty(PropertySpec.builder("_requiredOnly", className.copy(true), KModifier.PRIVATE).mutable().initializer("null").build())
+            values.addFunction(
+                FunSpec.builder("_requiredOnly_get")
+                    .addModifiers(KModifier.PRIVATE)
+                    .returns(className)
+                    .addStatement("return this._requiredOnly ?: %L.also { this._requiredOnly = it }", newInstance(required.map(::value)))
+                    .build()
+            )
+        }
+        for (field in optional.drop(1)) {
+            val getter = FunSpec.getterBuilder()
+                .addStatement(
+                    "return if (_config.get(%N) is %T.NullValue) this._requiredOnly_get().%N else this.%N()",
+                    "_${field.name}_path", ConfigClassNames.configValue, field.name, "_${field.name}_get"
+                )
+                .build()
+            values.addProperty(PropertySpec.builder("_${field.name}_later", field.typeName, KModifier.PRIVATE).getter(getter).build())
+        }
+        optional.forEachIndexed { i, field ->
+            val known = required.plus(optional.take(i)).map(::value)
+            val default = FunSpec.builder("_${field.name}_default").returns(field.typeName)
+            if (i < optional.lastIndex) {
+                val later = optional.drop(i + 1).map { CodeBlock.of("%N = this.%N", it.name, "_${it.name}_later") }
+                default.addStatement("val configuredLater = this._configured_count(%L, %L)", i + 1, optional.size)
+                default.controlFlow("if (configuredLater > 0)") {
+                    controlFlow("if (configuredLater < %L && this._configured_count(0, %L) == 0)", later.size, i) {
+                        addStatement("return this._requiredOnly_get().%N", field.name)
+                    }
+                    addStatement("return %L.%N", newInstance(known + later), field.name)
+                }
+            }
+            default.addStatement("val remaining = this._remaining ?: %L.also { this._remaining = it }", newInstance(known))
+            default.addStatement("return remaining.%N", field.name)
+            values.addFunction(default.build())
+        }
+        return values.build()
     }
 
     private fun buildConstructor(parser: TypeSpec.Builder, targetType: KSType, fields: List<ConfigField>): FunSpec {
@@ -312,35 +428,36 @@ class ConfigParserGenerator(private val resolver: Resolver) {
                 rootParse.returns(typeName.copy(true))
             }
         }
-        val isDataClassWithDefaults = typeDecl.classKind == ClassKind.CLASS
-            && typeDecl.modifiers.contains(Modifier.DATA)
-            && fields.any { it.hasDefault }
         val isPojo = typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()
+        val readsDefaultsFromValues = readsDefaultsFromValues(typeDecl, fields)
+        if (readsDefaultsFromValues) {
+            rootParse.addStatement("val _values = %T(_config)", valuesTypeName(typeDecl))
+        }
+        fun fieldValue(field: ConfigField, parseArguments: String) = if (readsDefaultsFromValues) {
+            when {
+                typeDecl.classKind != ClassKind.INTERFACE -> CodeBlock.of("_values.%N()", "_${field.name}_get")
+                field.isVal -> CodeBlock.of("_values.%N", field.name)
+                else -> CodeBlock.of("_values.%N()", field.name)
+            }
+        } else {
+            CodeBlock.of("this.%N(%L)", "parse_${field.name}", parseArguments)
+        }
 
         // Parse required fields first
         for (field in fields) {
             if (!field.hasDefault) {
-                rootParse.addStatement("val %N = this.%N(_config)", field.name, "parse_${field.name}")
+                rootParse.addStatement("val %N = %L", field.name, fieldValue(field, "_config"))
             }
         }
 
-        if (isDataClassWithDefaults) {
-            // Create local _defaults using parsed required fields (Kotlin fills in default values)
-            val requiredNamedArgs = fields.filter { !it.hasDefault }.joinToCode(",\n") { CodeBlock.of("%N = %N", it.name, it.name) }
-            rootParse.addStatement("val _defaults = %T(%L)", implClassName, requiredNamedArgs)
-        }
         if (isPojo) {
             // todo generics?
             rootParse.addStatement("val _defaults = %T()", typeDecl.toTypeName())
         }
-        val defaults = when {
-            isDataClassWithDefaults || isPojo -> CodeBlock.of("%N", "_defaults")
-            else -> CodeBlock.of("%T", implClassName.peerClass(typeDecl.simpleName.asString() + "_Defaults"))
-        }
 
         for (field in fields) {
             if (field.hasDefault) {
-                rootParse.addStatement("val %N = this.%N(%L, _config)", field.name, "parse_${field.name}", defaults)
+                rootParse.addStatement("val %N = %L", field.name, fieldValue(field, "_defaults, _config"))
             }
         }
         if (typeDecl.classKind == ClassKind.CLASS && !typeDecl.modifiers.contains(Modifier.DATA) && !typeDecl.isRecord()) {
@@ -382,19 +499,20 @@ class ConfigParserGenerator(private val resolver: Resolver) {
         val parse = FunSpec.builder("parse_" + field.name)
             .addModifiers(KModifier.PRIVATE)
             .returns(field.typeName)
-        if (field.hasDefault) {
+        val defaultIsReadFromValues = readsDefaultsFromValues(typeDecl, listOf(field))
+        if (defaultIsReadFromValues) {
+            parse.addParameter("values", valuesTypeName(typeDecl))
+        } else if (field.hasDefault) {
             parse.addParameter("defaults", typeDecl.toTypeName())
         }
         parse.addParameter("config", ConfigClassNames.objectValue)
         parse.addStatement("val value = config.get(%N)", "_${field.name}_path")
 
         val returnDefaultOrThrow = CodeBlock.builder().apply {
-            if (field.hasDefault) {
-                if (typeDecl.classKind == ClassKind.INTERFACE) {
-                    addStatement("return defaults.%N()", field.name)
-                } else {
-                    addStatement("return defaults.%N", field.name)
-                }
+            if (defaultIsReadFromValues) {
+                addStatement("return values.%N()", "_${field.name}_default")
+            } else if (field.hasDefault) {
+                addStatement("return defaults.%N", field.name)
             } else if (field.isNullable) {
                 addStatement("return null")
             } else {
