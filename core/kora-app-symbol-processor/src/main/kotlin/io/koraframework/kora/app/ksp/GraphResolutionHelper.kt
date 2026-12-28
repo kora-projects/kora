@@ -106,14 +106,14 @@ object GraphResolutionHelper {
         }
     }
 
-    fun toOneOfDependency(ctx: ProcessingContext, resolvedComponents: List<ResolvedComponent>, dependencyClaim: DependencyClaim): ComponentDependency {
+    fun toOneOfDependency(ctx: ProcessingContext, resolvedComponents: List<ResolvedComponent>, dependencyClaim: DependencyClaim, hasFallback: Boolean): ComponentDependency {
         val dependencies = mutableListOf<SingleDependency>()
 
         for (resolvedComponent in resolvedComponents) {
             dependencies.add(toDependency(ctx, resolvedComponent, dependencyClaim))
         }
 
-        return OneOfDependency(dependencyClaim, dependencies)
+        return OneOfDependency(dependencyClaim, dependencies, hasFallback)
     }
 
     fun findDependencyDeclarationsFromTemplate(

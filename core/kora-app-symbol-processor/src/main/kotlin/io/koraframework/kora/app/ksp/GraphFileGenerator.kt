@@ -121,6 +121,12 @@ class GraphFileGenerator(
             initBlock.add(")\n")
         }
 
+        for (component in components) {
+            component.conditionalRootOverride?.let {
+                initBlock.addStatement("graphDraw.addExclusiveRootPair(%L, %L)", component.nodeRef("_"), it.nodeRef("_"))
+            }
+        }
+
         val supplierMethodBuilder = FunSpec.builder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addCode("\nreturn graphDraw\n", declaration.simpleName.asString() + "Graph")
@@ -171,18 +177,33 @@ class GraphFileGenerator(
             statement.add("%L::class.java,\n", component.tag)
         }
 
-        if (component.getParentConditions().isEmpty() && component.declaration.condition == null) {
-            statement.add("null,\n");
-        } else if (component.getParentConditions().isEmpty()) {
-            val conditionComponent = conditions[component.declaration.condition]!!
-            statement.add("{ it.condition(%L).eval() },\n", conditionComponent.nodeRef("_"));
-        } else if (component.declaration.condition == null) {
-            statement.add("{ %L.eval() },\n", parentCondition(component));
-        } else {
-            val conditionComponent = conditions[component.declaration.condition]!!
-            statement.add("{ %T.and(%L, it.condition(%L)).eval() },\n", CommonClassNames.graphCondition, parentCondition(component), conditionComponent.nodeRef("_"));
+        val ownCondition = component.declaration.condition
+        val condition = CodeBlock.builder()
+        val override = component.conditionalRootOverride
+        if (override != null) {
+            val overrideCondition = conditions.getValue(override.declaration.condition!!)
+            condition.add("if (it.condition(%L).eval() is %T.ConditionResult.Matched) %T.ConditionResult.failed(%S) else ",
+                overrideCondition.nodeRef("_"), CommonClassNames.graphCondition, CommonClassNames.graphCondition,
+                "The conditional root override is active")
         }
-
+        if (component.getParentConditions().isEmpty() && ownCondition == null) {
+            if (override == null) {
+                statement.add("null,\n")
+            } else {
+                condition.add("%T.ConditionResult.matched(%S)", CommonClassNames.graphCondition, "The conditional root override is inactive")
+                statement.add("{ %L },\n", condition.build())
+            }
+        } else {
+            if (component.getParentConditions().isEmpty()) {
+                condition.add("it.condition(%L).eval()", conditions.getValue(ownCondition!!).nodeRef("_"))
+            } else if (ownCondition == null) {
+                condition.add("%L.eval()", parentCondition(component))
+            } else {
+                condition.add("%T.and(%L, it.condition(%L)).eval()", CommonClassNames.graphCondition,
+                    parentCondition(component), conditions.getValue(ownCondition).nodeRef("_"))
+            }
+            statement.add("{ %L },\n", condition.build())
+        }
 
         val createDependencies = getCreateDependencies(componentHolder, component)
         statement.add("%L,\n", createDependencies)
@@ -274,6 +295,7 @@ class GraphFileGenerator(
 
     private fun getCreateDependencies(componentHolder: String, component: ResolvedComponent): CodeBlock {
         val result = mutableListOf<ResolvedComponent>()
+        component.conditionalRootOverride?.let { result.add(conditions.getValue(it.declaration.condition!!)) }
         if (component.declaration.condition != null) {
             val condition = this.conditions[component.declaration.condition]!!
             result.add(condition);
@@ -339,6 +361,7 @@ class GraphFileGenerator(
         component: ResolvedComponent
     ): CodeBlock {
         val result = mutableListOf<ResolvedComponent>()
+        component.conditionalRootOverride?.let { result.add(conditions.getValue(it.declaration.condition!!)) }
         if (component.declaration.condition != null) {
             val condition = this.conditions[component.declaration.condition]!!
             result.add(condition);

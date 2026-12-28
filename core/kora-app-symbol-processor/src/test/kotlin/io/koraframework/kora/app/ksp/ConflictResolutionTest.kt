@@ -283,14 +283,10 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
             }
             """
         )
-        assertThat(draw.nodes).hasSize(3)
-
-        val defaultImpl = loadClass("DefaultTestImpl")
         val overrideImpl = loadClass("OverrideTestImpl")
         val graph = draw.init()
-        val values = draw.nodes.map { graph.get(it) }
-        assertThat(values).anyMatch { overrideImpl.isInstance(it) }
-        assertThat(values).noneMatch { defaultImpl.isInstance(it) }
+        val rootNode = draw.nodes.single { it.type() == Any::class.java }
+        assertThat(graph.get(rootNode)).isInstanceOf(overrideImpl)
     }
 
     @Test
@@ -356,7 +352,7 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
             """.trimIndent()
         )
         val graph = draw.init()
-        val defaultNode = draw.nodes.single { it.type() == String::class.java && it.condition() == null }
+        val defaultNode = draw.nodes.single { it.type() == String::class.java && it.condition()?.apply(graph) is io.koraframework.application.graph.GraphCondition.ConditionResult.Matched }
         assertThat(graph.get(defaultNode)).isEqualTo("default")
     }
 

@@ -24,6 +24,8 @@ public final class ResolvedComponent {
     private final List<ComponentDependency> dependencies;
     private String fieldName;
     private String holderName;
+    @Nullable
+    public ResolvedComponent conditionalRootOverride;
     private final Set<ClassName> parentConditions = new HashSet<>();
 
     public ResolvedComponent(int index, ComponentDeclaration declaration, TypeMirror type, @Nullable String tag, List<TypeMirror> templateParams, List<ComponentDependency> dependencies) {

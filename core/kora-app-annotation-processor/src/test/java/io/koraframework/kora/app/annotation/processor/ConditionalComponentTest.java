@@ -1,6 +1,7 @@
 package io.koraframework.kora.app.annotation.processor;
 
 import io.koraframework.application.graph.GraphCondition;
+import io.koraframework.application.graph.Lifecycle;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -452,5 +453,156 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
         Assertions.assertThat(graph.get(rootNode)).isEqualTo("true,true,true,true");
         graph.refresh(conditionNode);
         Assertions.assertThat(graph.get(rootNode)).isEqualTo("false,false,false,false");
+    }
+
+    @Test
+    public void testRequiredAndAllDependenciesUseConditionalOverrideOrDefault() throws Exception {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                java.util.concurrent.atomic.AtomicInteger CALLS = new java.util.concurrent.atomic.AtomicInteger();
+
+                @Tag(%1$s.class)
+                default GraphCondition enabled() {
+                    return CALLS.getAndIncrement() %% 2 == 0 ? new %1$s() : new %2$s();
+                }
+
+                @Root
+                @DefaultComponent
+                default Integer defaultNumber() { return 1; }
+
+                @Conditional(tag = %1$s.class)
+                default Integer overrideNumber() { return 2; }
+
+                @Root
+                default String root(Integer number, All<Integer> numbers) {
+                    var all = new java.util.ArrayList<Integer>();
+                    numbers.forEach(all::add);
+                    return number + ":" + all;
+                }
+
+                @Root
+                default Long zAllOnly(All<Integer> numbers) {
+                    var all = new java.util.ArrayList<Integer>();
+                    numbers.forEach(all::add);
+                    if (all.size() != 1) {
+                        throw new AssertionError("Expected one candidate: " + all);
+                    }
+                    return all.getFirst().longValue();
+                }
+            }
+            """.formatted(FAILED, MatchesCondition.class.getCanonicalName()));
+        var graph = draw.init();
+        var condition = draw.getNodes().stream().filter(n -> n.type().equals(GraphCondition.class)).findFirst().orElseThrow();
+        var allOnly = draw.getNodes().stream().filter(n -> n.type().equals(Long.class)).findFirst().orElseThrow();
+        var root = draw.getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().orElseThrow();
+        Assertions.assertThat(graph.get(root)).isEqualTo("1:[1]");
+        Assertions.assertThat(graph.get(allOnly)).isEqualTo(1L);
+        graph.refresh(condition);
+        Assertions.assertThat(graph.get(root)).isEqualTo("2:[2]");
+        Assertions.assertThat(graph.get(allOnly)).isEqualTo(2L);
+        graph.refresh(condition);
+        Assertions.assertThat(graph.get(root)).isEqualTo("1:[1]");
+        Assertions.assertThat(graph.get(allOnly)).isEqualTo(1L);
+    }
+
+    @Test
+    public void testCycleThroughConditionIsRejectedBeforeProxyGeneration() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                interface Scheduler {}
+
+                @Tag(%1$s.class)
+                default GraphCondition enabled(Scheduler scheduler) { return new %1$s(); }
+
+                @Root
+                @Conditional(tag = %1$s.class)
+                default Scheduler scheduler() { return new Scheduler() {}; }
+            }
+            """.formatted(FAILED)))
+            .hasMessageContaining("Circular dependency through @Conditional");
+    }
+
+    @Test
+    public void testExclusiveConditionalRootSwitchesAndLeavesBothStoppedOnInitFailure() throws Exception {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                java.util.concurrent.atomic.AtomicInteger CALLS = new java.util.concurrent.atomic.AtomicInteger();
+                java.util.concurrent.atomic.AtomicReference<String> ACTIVE = new java.util.concurrent.atomic.AtomicReference<>();
+
+                default Boolean config() { return CALLS.getAndIncrement() %% 2 == 0; }
+
+                @Tag(%1$s.class)
+                default GraphCondition enabled(Boolean config) {
+                    return config ? new %2$s() : new %1$s();
+                }
+
+                @Root
+                @DefaultComponent
+                default Lifecycle defaultRoot() {
+                    if (CALLS.get() == 1) {
+                        throw new AssertionError("Default factory ran while the override was selected");
+                    }
+                    return service("default");
+                }
+
+                @Root
+                @Conditional(tag = %1$s.class)
+                default Lifecycle overrideRoot() { return service("override"); }
+
+                private Lifecycle service(String name) {
+                    return new Lifecycle() {
+                        public void init() {
+                            if (!ACTIVE.compareAndSet(null, name)) {
+                                throw new AssertionError("Overlapping roots");
+                            }
+                            if (CALLS.get() == 4 || CALLS.get() == 7) {
+                                throw new IllegalStateException("Start failed");
+                            }
+                        }
+
+                        public void release() {
+                            if (!ACTIVE.compareAndSet(name, null)) {
+                                throw new AssertionError("Released root twice: " + name);
+                            }
+                        }
+
+                        public String toString() { return name; }
+                    };
+                }
+            }
+            """.formatted(FAILED, MatchesCondition.class.getCanonicalName()));
+        var graph = draw.copy().init();
+        var nodes = graph.draw().getNodes();
+        var config = nodes.stream().filter(n -> n.type().equals(Boolean.class)).findFirst().orElseThrow();
+        var roots = nodes.stream().filter(n -> n.type().equals(Lifecycle.class)).toList();
+        var override = roots.stream().filter(n -> {
+            try { return graph.get(n).toString().equals("override"); }
+            catch (IllegalStateException _) { return false; }
+        }).findFirst().orElseThrow();
+        var fallback = roots.stream().filter(n -> n != override).findFirst().orElseThrow();
+        Assertions.assertThatThrownBy(() -> graph.get(fallback)).hasMessageContaining("condition failed");
+
+        graph.refresh(config);
+        Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
+        Assertions.assertThatThrownBy(() -> graph.get(override)).hasMessageContaining("condition failed");
+        graph.refresh(config);
+        Assertions.assertThat(graph.get(override).toString()).isEqualTo("override");
+
+        Assertions.assertThatThrownBy(() -> graph.refresh(config)).hasMessageContaining("Start failed");
+        Assertions.assertThatThrownBy(() -> graph.get(fallback)).hasMessageContaining("condition failed");
+        Assertions.assertThatThrownBy(() -> graph.get(override)).hasMessageContaining("condition failed");
+        graph.refresh(config);
+        Assertions.assertThat(graph.get(override).toString()).isEqualTo("override");
+        graph.refresh(config);
+        Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
+        Assertions.assertThatThrownBy(() -> graph.refresh(config)).hasMessageContaining("Start failed");
+        Assertions.assertThatThrownBy(() -> graph.get(fallback)).hasMessageContaining("condition failed");
+        Assertions.assertThatThrownBy(() -> graph.get(override)).hasMessageContaining("condition failed");
+        graph.refresh(config);
+        Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
+        graph.release();
     }
 }

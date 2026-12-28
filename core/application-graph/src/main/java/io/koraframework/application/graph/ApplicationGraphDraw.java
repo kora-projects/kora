@@ -13,6 +13,7 @@ public class ApplicationGraphDraw {
 
     private final List<NodeImpl<?>> graphNodes = new ArrayList<>();
     private final Class<?> root;
+    private final Map<Integer, Integer> exclusiveRoots = new HashMap<>();
 
     public ApplicationGraphDraw(Class<?> root) {
         this.root = root;
@@ -55,8 +56,19 @@ public class ApplicationGraphDraw {
         return node;
     }
 
+    /** Registers two roots whose generated conditions are mutually exclusive. */
+    public void addExclusiveRootPair(Node<?> first, Node<?> second) {
+        if (!(first instanceof NodeImpl<?> a) || !(second instanceof NodeImpl<?> b)
+            || a.graphDraw != this || b.graphDraw != this || a.index == b.index
+            || exclusiveRoots.containsKey(a.index) || exclusiveRoots.containsKey(b.index)) {
+            throw new IllegalArgumentException("Invalid exclusive root pair");
+        }
+        exclusiveRoots.put(a.index, b.index);
+        exclusiveRoots.put(b.index, a.index);
+    }
+
     public InitializedGraph init() {
-        var graph = new GraphImpl(this);
+        var graph = new GraphImpl(this, this.exclusiveRoots);
         graph.init();
         return graph;
     }
@@ -151,6 +163,7 @@ public class ApplicationGraphDraw {
             var node = it.next();
             helper.addNode(draw, node);
         }
+        draw.exclusiveRoots.putAll(this.exclusiveRoots);
         return draw;
     }
 
@@ -315,6 +328,13 @@ public class ApplicationGraphDraw {
             var casted = (NodeImpl<?>) rootNode;
             visitor.accept(this.graphNodes.get(casted.index));
         }
+        this.exclusiveRoots.forEach((first, second) -> {
+            var a = seen.get(first);
+            var b = seen.get(second);
+            if (a != null && b != null) {
+                subgraph.exclusiveRoots.put(a, b);
+            }
+        });
         return subgraph;
     }
 }

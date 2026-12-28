@@ -26,10 +26,21 @@ sealed interface ComponentDependency {
                 DependencyClaim.DependencyClaimType.ALL_OF_PROMISE -> codeBlock.add("%T.allPromises<%T>(it", CommonClassNames.all, claim.type.toTypeName())
                 else -> throw IllegalStateException("Kora internal error: unsupported All<T> claim type for code generation: $claim")
             }
-            for (dependency in resolvedDependencies) {
-                codeBlock.add(", %L", nodeWithMapper(dependency))
+            val override = resolvedDependencies.singleOrNull { !it.component!!.declaration.isDefault() }
+            val fallback = resolvedDependencies.singleOrNull { it.component!!.declaration.isDefault() }
+            if (claim.claimType == DependencyClaim.DependencyClaimType.ALL && resolvedDependencies.size == 2 &&
+                override?.component?.declaration?.condition != null &&
+                fallback != null && override.component?.tag == fallback.component?.tag
+            ) {
+                val prefix = codeBlock.build()
+                CodeBlock.of("(if (%L) %L, %L) else %L, %L, %L))", conditionMatches(override),
+                    prefix, nodeWithMapper(override), prefix, nodeWithMapper(override), nodeWithMapper(fallback))
+            } else {
+                for (dependency in resolvedDependencies) {
+                    codeBlock.add(", %L", nodeWithMapper(dependency))
+                }
+                codeBlock.add(")").build()
             }
-            codeBlock.add(")").build()
         }
 
         is NullDependency -> {
@@ -92,6 +103,7 @@ sealed interface ComponentDependency {
         }
 
         is OneOfDependency -> {
+            val candidates = if (hasFallback) dependencies.dropLast(1) else dependencies
             val b = CodeBlock.builder()
             when (claim.claimType) {
                 DependencyClaim.DependencyClaimType.ONE_REQUIRED -> b.add("it.getOneOf(")
@@ -99,15 +111,25 @@ sealed interface ComponentDependency {
                 DependencyClaim.DependencyClaimType.PROMISE_OF -> b.add("it.getOnePromiseOf(")
                 else -> throw IllegalStateException("Kora internal error: unsupported one-of dependency claim type for code generation: $claim")
             }
-            for ((i, dependency) in dependencies.withIndex()) {
+            for ((i, dependency) in candidates.withIndex()) {
                 if (i > 0) b.add(", ")
                 b.add(nodeWithMapper(dependency))
             }
-            b.add(")").build()
+            val selection = b.add(")").build()
+            if (hasFallback) {
+                val matches = candidates.map(::conditionMatches).joinToString(" || ")
+                CodeBlock.of("(if (%L) %L else %L)", matches, selection, dependencies.last().write(ctx))
+            } else {
+                selection
+            }
         }
 
         is GraphDependency -> CodeBlock.of("it")
     }
+
+    private fun conditionMatches(dependency: SingleDependency): CodeBlock =
+        CodeBlock.of("%L.condition()!!.apply(it) is %T.ConditionResult.Matched",
+            dependency.component!!.nodeRef("_"), CommonClassNames.graphCondition)
 
     private fun nodeWithMapper(dependency: SingleDependency): CodeBlock {
         val component = dependency.component!!
@@ -142,7 +164,7 @@ sealed interface ComponentDependency {
 
     data class TargetDependency(override val claim: DependencyClaim, override val component: ResolvedComponent) : SingleDependency
 
-    data class OneOfDependency(override val claim: DependencyClaim, val dependencies: List<SingleDependency>) : ComponentDependency
+    data class OneOfDependency(override val claim: DependencyClaim, val dependencies: List<SingleDependency>, val hasFallback: Boolean) : ComponentDependency
 
     data class WrappedTargetDependency(override val claim: DependencyClaim, override val component: ResolvedComponent) : SingleDependency
 

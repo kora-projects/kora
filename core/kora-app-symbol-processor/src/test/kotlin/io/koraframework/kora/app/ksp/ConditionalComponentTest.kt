@@ -1,6 +1,7 @@
 package io.koraframework.kora.app.ksp
 
 import io.koraframework.application.graph.GraphCondition
+import io.koraframework.application.graph.Lifecycle
 import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -444,5 +445,146 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
         assertThat(graph.get(rootNode)).isEqualTo("true,true,true,true")
         graph.refresh(conditionNode)
         assertThat(graph.get(rootNode)).isEqualTo("false,false,false,false")
+    }
+
+    @Test
+    fun testRequiredAndAllDependenciesUseConditionalOverrideOrDefault() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                companion object {
+                    private val calls = java.util.concurrent.atomic.AtomicInteger()
+                }
+
+                @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun enabled(): GraphCondition = if (calls.getAndIncrement() % 2 == 0)
+                    io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+                else
+                    io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition()
+
+                @Root
+                @DefaultComponent
+                fun defaultNumber(): Int = 1
+
+                @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun overrideNumber(): Int = 2
+
+                @Root
+                fun root(number: Int, numbers: All<Int>): String = number.toString() + ":" + numbers.toList()
+
+                @Root
+                fun zAllOnly(numbers: All<Int>): Long = numbers.single().toLong()
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val condition = draw.nodes.first { it.type() == GraphCondition::class.java }
+        val allOnly = draw.nodes.first { it.type() == Long::class.java || it.type() == Long::class.javaObjectType }
+        val root = draw.nodes.first { it.type() == String::class.java }
+        assertThat(graph.get(root)).isEqualTo("1:[1]")
+        assertThat(graph.get(allOnly)).isEqualTo(1L)
+        graph.refresh(condition)
+        assertThat(graph.get(root)).isEqualTo("2:[2]")
+        assertThat(graph.get(allOnly)).isEqualTo(2L)
+        graph.refresh(condition)
+        assertThat(graph.get(root)).isEqualTo("1:[1]")
+        assertThat(graph.get(allOnly)).isEqualTo(1L)
+    }
+
+    @Test
+    fun testCycleThroughConditionIsRejectedBeforeProxyGeneration() {
+        org.assertj.core.api.Assertions.assertThatThrownBy {
+            compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    interface Scheduler
+
+                    @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                    fun enabled(scheduler: Scheduler): GraphCondition =
+                        io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+
+                    @Root
+                    @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                    fun scheduler(): Scheduler = object : Scheduler {}
+                }
+                """.trimIndent()
+            )
+        }.hasMessageContaining("Circular dependency through @Conditional")
+    }
+
+    @Test
+    fun testExclusiveConditionalRootSwitchesAndLeavesBothStoppedOnInitFailure() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                companion object {
+                    private val calls = java.util.concurrent.atomic.AtomicInteger()
+                    private val active = java.util.concurrent.atomic.AtomicReference<String>()
+                }
+
+                fun config(): Boolean = calls.getAndIncrement() % 2 == 0
+
+                @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun enabled(config: Boolean): GraphCondition = if (config)
+                    io.koraframework.kora.app.ksp.ConditionalComponentTest.MatchesCondition()
+                else
+                    io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+
+                @Root
+                @DefaultComponent
+                fun defaultRoot(): Lifecycle {
+                    check(calls.get() != 1) { "Default factory ran while the override was selected" }
+                    return service("default")
+                }
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun overrideRoot(): Lifecycle = service("override")
+
+                private fun service(name: String): Lifecycle = object : Lifecycle {
+                    override fun init() {
+                        check(active.compareAndSet(null, name)) { "Overlapping roots" }
+                        check(calls.get() != 4 && calls.get() != 7) { "Start failed" }
+                    }
+
+                    override fun release() {
+                        check(active.compareAndSet(name, null)) { "Released root twice: " + name }
+                    }
+
+                    override fun toString(): String = name
+                }
+            }
+            """.trimIndent()
+        )
+        val graph = draw.copy().init()
+        val nodes = graph.draw().nodes
+        val config = nodes.single { it.type() == Boolean::class.java || it.type() == Boolean::class.javaObjectType }
+        val roots = nodes.filter { it.type() == Lifecycle::class.java }
+        val override = roots.single { runCatching { graph.get(it).toString() }.getOrNull() == "override" }
+        val fallback = roots.single { it != override }
+        org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(fallback) }.hasMessageContaining("condition failed")
+
+        graph.refresh(config)
+        assertThat(graph.get(fallback).toString()).isEqualTo("default")
+        org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(override) }.hasMessageContaining("condition failed")
+        graph.refresh(config)
+        assertThat(graph.get(override).toString()).isEqualTo("override")
+
+        org.assertj.core.api.Assertions.assertThatThrownBy { graph.refresh(config) }.hasMessageContaining("Start failed")
+        org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(fallback) }.hasMessageContaining("condition failed")
+        org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(override) }.hasMessageContaining("condition failed")
+        graph.refresh(config)
+        assertThat(graph.get(override).toString()).isEqualTo("override")
+        graph.refresh(config)
+        assertThat(graph.get(fallback).toString()).isEqualTo("default")
+        assertThatThrownBy { graph.refresh(config) }.hasMessageContaining("Start failed")
+        assertThatThrownBy { graph.get(fallback) }.hasMessageContaining("condition failed")
+        assertThatThrownBy { graph.get(override) }.hasMessageContaining("condition failed")
+        graph.refresh(config)
+        assertThat(graph.get(fallback).toString()).isEqualTo("default")
+        graph.release()
     }
 }

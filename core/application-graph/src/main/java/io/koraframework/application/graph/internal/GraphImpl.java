@@ -22,6 +22,7 @@ public final class GraphImpl implements InitializedGraph {
 
     private final ApplicationGraphDraw draw;
     private final Logger logger;
+    private final Map<Integer, Integer> exclusiveRoots;
     private final Set<Integer> refreshListenerNodes = new HashSet<>();
 
     private volatile AtomicReferenceArray<@Nullable Object> objects;
@@ -29,7 +30,12 @@ public final class GraphImpl implements InitializedGraph {
     private volatile boolean released = false;
 
     public GraphImpl(ApplicationGraphDraw draw) {
+        this(draw, Map.of());
+    }
+
+    public GraphImpl(ApplicationGraphDraw draw, Map<Integer, Integer> exclusiveRoots) {
         this.draw = draw;
+        this.exclusiveRoots = Map.copyOf(exclusiveRoots);
         this.logger = LoggerFactory.getLogger(this.draw.getRoot());
         this.objects = new AtomicReferenceArray<>(this.draw.size());
     }
@@ -47,7 +53,11 @@ public final class GraphImpl implements InitializedGraph {
         public boolean equals(Object obj) {return obj instanceof GraphConditionKey(var draw, var node) && node == this.node && draw == this.draw;}
     }
 
-    private record ConditionFailedGraphValue(GraphCondition.ConditionResult.Failed reason) {}
+    private record ConditionFailedGraphValue(GraphCondition.ConditionResult.Failed reason, boolean stoppedForReplacement) {
+        private ConditionFailedGraphValue(GraphCondition.ConditionResult.Failed reason) {
+            this(reason, false);
+        }
+    }
 
     private final ConcurrentMap<GraphConditionKey, GraphCondition.ConditionResult> conditionResultsCache = new ConcurrentHashMap<>();
 
@@ -81,7 +91,7 @@ public final class GraphImpl implements InitializedGraph {
         if (value == null) {
             throw new IllegalStateException("Graph node value was not initialized: " + node);
         }
-        if (value instanceof ConditionFailedGraphValue(GraphCondition.ConditionResult.Failed(var reason))) {
+        if (value instanceof ConditionFailedGraphValue(GraphCondition.ConditionResult.Failed(var reason), _)) {
             throw new IllegalStateException("Graph node value was not initialized because condition failed: " + reason);
         }
         return (T) value;
@@ -509,7 +519,9 @@ public final class GraphImpl implements InitializedGraph {
             if (oldObject != null && node.index != startFrom) {
                 var dependencyChanged = false;
                 for (var dependency : node.refreshDependencies) {
-                    if (rootGraph.get(dependency) != get(dependency)) { // ref equals is intended
+                    var dependencyIndex = toImpl(rootGraph.draw, dependency).index;
+                    this.awaitInit(dependencyIndex, dependency);
+                    if (rootGraph.objects.get(dependencyIndex) != this.tmpArray.get(dependencyIndex)) {
                         dependencyChanged = true;
                         break;
                     }
@@ -520,7 +532,7 @@ public final class GraphImpl implements InitializedGraph {
                         break;
                     }
                 }
-                if (!dependencyChanged) {
+                if (!dependencyChanged && !this.retryStoppedRoot(node)) {
                     return;
                 }
             }
@@ -546,6 +558,7 @@ public final class GraphImpl implements InitializedGraph {
                 this.rootGraph.logger.trace("Creating node {}, dependencies {}", node.index, dependenciesStr);
             }
 
+            this.stopExclusiveRoot(node);
             var newObject = Objects.requireNonNull(node.factory.get(this));
             if (this.isUnchanged(newObject, oldObject)) {
                 if (newObject instanceof Lifecycle lifecycle) {
@@ -586,6 +599,39 @@ public final class GraphImpl implements InitializedGraph {
                 }
             }
             this.tmpArray.set(node.index, newObject);
+        }
+
+        private boolean retryStoppedRoot(NodeImpl<?> node) {
+            var peer = this.rootGraph.exclusiveRoots.get(node.index);
+            return peer != null
+                && this.rootGraph.objects.get(node.index) instanceof ConditionFailedGraphValue inactive
+                && this.rootGraph.objects.get(peer) instanceof ConditionFailedGraphValue peerInactive
+                && (inactive.stoppedForReplacement() || peerInactive.stoppedForReplacement());
+        }
+
+        private void stopExclusiveRoot(NodeImpl<?> node) throws Exception {
+            var previousIndex = this.rootGraph.exclusiveRoots.get(node.index);
+            if (previousIndex == null) {
+                return;
+            }
+            var objects = this.rootGraph.objects;
+            var previous = objects.get(previousIndex);
+            if (previous == null || previous instanceof ConditionFailedGraphValue) {
+                return;
+            }
+            var previousNode = (NodeImpl<?>) this.rootGraph.draw.getNodes().get(previousIndex);
+            var inactive = new ConditionFailedGraphValue(new GraphCondition.ConditionResult.Failed("Exclusive root selected its replacement"), true);
+            try {
+                this.rootGraph.release(objects, previousNode);
+            } catch (Exception | Error e) {
+                throw e;
+            } catch (Throwable e) {
+                throw new IllegalStateException("Failed to release exclusive root " + previousNode, e);
+            } finally {
+                // A failed refresh must never publish a reference to the stopped root again.
+                objects.set(previousIndex, inactive);
+                this.tmpArray.set(previousIndex, inactive);
+            }
         }
 
         @Override

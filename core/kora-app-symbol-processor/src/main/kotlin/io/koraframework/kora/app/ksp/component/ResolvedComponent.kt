@@ -27,6 +27,8 @@ class ResolvedComponent(
         holderName = "holder${idx / KoraAppProcessor.COMPONENTS_PER_HOLDER_CLASS}"
     }
 
+    internal var conditionalRootOverride: ResolvedComponent? = null
+
     fun getParentConditions(): Set<ClassName> {
         if (this.parentConditions.contains(unconditionally)) {
             return emptySet()

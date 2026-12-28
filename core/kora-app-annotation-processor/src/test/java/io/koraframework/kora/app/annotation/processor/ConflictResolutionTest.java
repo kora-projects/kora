@@ -265,15 +265,10 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
                 default GraphCondition matches() { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition(); }
             }
             """);
-        assertThat(draw.getNodes()).hasSize(3);
-
-        var defaultImpl = this.compileResult.loadClass("DefaultTestImpl");
         var overrideImpl = this.compileResult.loadClass("OverrideTestImpl");
-        var g = draw.init();
-        assertThat(draw.getNodes())
-            .extracting(g::get)
-            .anySatisfy(value -> assertThat(value).isInstanceOf(overrideImpl))
-            .noneSatisfy(value -> assertThat(value).isInstanceOf(defaultImpl));
+        var graph = draw.init();
+        var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(Object.class)).findFirst().orElseThrow();
+        assertThat(graph.get(rootNode)).isInstanceOf(overrideImpl);
     }
 
     @Test
@@ -374,7 +369,7 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
             """.formatted(failed));
         var graph = draw.init();
         var defaultNode = draw.getNodes().stream()
-            .filter(node -> node.type().equals(String.class) && node.condition() == null)
+            .filter(node -> node.type().equals(String.class) && node.condition().apply(graph) instanceof io.koraframework.application.graph.GraphCondition.ConditionResult.Matched)
             .findFirst().orElseThrow();
         assertThat(graph.get(defaultNode)).isEqualTo("default");
     }

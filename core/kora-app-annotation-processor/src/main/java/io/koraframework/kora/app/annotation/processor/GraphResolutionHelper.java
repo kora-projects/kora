@@ -84,14 +84,14 @@ public final class GraphResolutionHelper {
         };
     }
 
-    public static ComponentDependency toOneOfDependency(ProcessingContext ctx, List<ResolvedComponent> resolvedComponents, DependencyClaim dependencyClaim) {
+    public static ComponentDependency toOneOfDependency(ProcessingContext ctx, List<ResolvedComponent> resolvedComponents, DependencyClaim dependencyClaim, boolean hasFallback) {
         var dependencies = new ArrayList<ComponentDependency.SingleDependency>(resolvedComponents.size());
 
         for (var resolvedComponent : resolvedComponents) {
             dependencies.add(toDependency(ctx, resolvedComponent, dependencyClaim));
         }
 
-        return new ComponentDependency.OneOfDependency(dependencyClaim, dependencies);
+        return new ComponentDependency.OneOfDependency(dependencyClaim, dependencies, hasFallback);
     }
 
     public static List<ComponentDependency.SingleDependency> findDependenciesForAllOf(ProcessingContext ctx, DependencyClaim dependencyClaim, List<DeclarationWithIndex> declarations, ResolvedComponents resolvedComponents) {

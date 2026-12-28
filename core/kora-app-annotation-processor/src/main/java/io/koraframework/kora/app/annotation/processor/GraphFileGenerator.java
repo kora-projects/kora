@@ -129,6 +129,13 @@ public class GraphFileGenerator {
             staticBlock.add(");\n");
         }
 
+        for (var component : components) {
+            if (component.conditionalRootOverride != null) {
+                staticBlock.addStatement("graphDraw.addExclusiveRootPair($L, $L)",
+                    component.nodeRef("_"), component.conditionalRootOverride.nodeRef("_"));
+            }
+        }
+
         var supplierMethodBuilder = MethodSpec.methodBuilder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -175,16 +182,31 @@ public class GraphFileGenerator {
             statement.add("$L.class, \n", component.tag());
         }
 
-        if (component.parentConditions().isEmpty() && component.declaration().condition() == null) {
-            statement.add("null,\n");
-        } else if (component.parentConditions().isEmpty()) {
-            var conditionComponent = Objects.requireNonNull(conditions.get(component.declaration().condition()));
-            statement.add("g -> g.condition($L).eval(),\n", conditionComponent.nodeRef("_"));
-        } else if (component.declaration().condition() == null) {
-            statement.add("g -> $L.eval(),\n", parentCondition(component));
+        var ownCondition = component.declaration().condition();
+        var condition = CodeBlock.builder();
+        if (component.conditionalRootOverride != null) {
+            var overrideCondition = Objects.requireNonNull(conditions.get(component.conditionalRootOverride.declaration().condition()));
+            condition.add("g.condition($L).eval() instanceof $T.ConditionResult.Matched"
+                + " ? $T.ConditionResult.failed($S) : ", overrideCondition.nodeRef("_"), CommonClassNames.graphCondition,
+                CommonClassNames.graphCondition, "The conditional root override is active");
+        }
+        if (component.parentConditions().isEmpty() && ownCondition == null) {
+            if (condition.isEmpty()) {
+                statement.add("null,\n");
+            } else {
+                condition.add("$T.ConditionResult.matched($S)", CommonClassNames.graphCondition, "The conditional root override is inactive");
+                statement.add("g -> $L,\n", condition.build());
+            }
         } else {
-            var conditionComponent = Objects.requireNonNull(conditions.get(component.declaration().condition()));
-            statement.add("g -> $T.and($L, g.condition($L)).eval(),\n", CommonClassNames.graphCondition, parentCondition(component), conditionComponent.nodeRef("_"));
+            if (component.parentConditions().isEmpty()) {
+                condition.add("g.condition($L).eval()", Objects.requireNonNull(conditions.get(ownCondition)).nodeRef("_"));
+            } else if (ownCondition == null) {
+                condition.add("$L.eval()", parentCondition(component));
+            } else {
+                condition.add("$T.and($L, g.condition($L)).eval()", CommonClassNames.graphCondition,
+                    parentCondition(component), Objects.requireNonNull(conditions.get(ownCondition)).nodeRef("_"));
+            }
+            statement.add("g -> $L,\n", condition.build());
         }
 
         var createDependencies = this.getCreateDependencies(componentHolder, component);
@@ -282,6 +304,9 @@ public class GraphFileGenerator {
 
     private CodeBlock getCreateDependencies(String componentHolder, ResolvedComponent component) {
         var result = new ArrayList<ResolvedComponent>();
+        if (component.conditionalRootOverride != null) {
+            result.add(Objects.requireNonNull(conditions.get(component.conditionalRootOverride.declaration().condition())));
+        }
         if (component.declaration().condition() != null) {
             var condition = Objects.requireNonNull(this.conditions.get(component.declaration().condition()));
             result.add(condition);
@@ -339,6 +364,9 @@ public class GraphFileGenerator {
 
     private CodeBlock getRefreshDependencies(String componentHolder, ResolvedComponent component) {
         var result = new ArrayList<ResolvedComponent>();
+        if (component.conditionalRootOverride != null) {
+            result.add(Objects.requireNonNull(conditions.get(component.conditionalRootOverride.declaration().condition())));
+        }
         if (component.declaration().condition() != null) {
             var condition = Objects.requireNonNull(this.conditions.get(component.declaration().condition()));
             result.add(condition);

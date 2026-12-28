@@ -29,6 +29,18 @@ public sealed interface ComponentDependency {
                     case ALL_OF_PROMISE -> codeBlock.add("$T.<$T>allPromises(g", CommonClassNames.all, allOf.claim().type());
                     default -> throw new IllegalStateException("Kora internal error: unsupported All<T> claim type for code generation: " + allOf.claim());
                 }
+                var candidates = allOf.resolvedDependencies.stream().filter(d -> !d.component().declaration().isDefault()).toList();
+                var override = candidates.size() == 1 ? candidates.getFirst() : null;
+                var fallback = override == null || override.component().declaration().condition() == null ? null
+                    : allOf.resolvedDependencies.stream()
+                        .filter(d -> d.component().declaration().isDefault() && Objects.equals(d.component().tag(), override.component().tag()))
+                        .findFirst().orElse(null);
+                if (fallback != null && allOf.claim().claimType() == DependencyClaim.DependencyClaimType.ALL_OF_ONE
+                    && allOf.resolvedDependencies.size() == 2) {
+                    var prefix = codeBlock.build();
+                    yield CodeBlock.of("($L ? $L, $L) : $L, $L, $L))", conditionMatches(override),
+                        prefix, nodeWithMapper(override), prefix, nodeWithMapper(override), nodeWithMapper(fallback));
+                }
                 for (var dependency : allOf.resolvedDependencies) {
                     codeBlock.add(", $L", nodeWithMapper(dependency));
                 }
@@ -61,6 +73,8 @@ public sealed interface ComponentDependency {
                 nullIfConditionFailed(claim, delegate.component(), graphTypeName, CodeBlock.of("g.valueOf($T.$N.$N)", graphTypeName, delegate.component().holderName(), delegate.component().fieldName()));
             case WrappedTargetDependency(var _, var component) -> CodeBlock.of("g.get($T.$N.$N).value()", graphTypeName, component.holderName(), component.fieldName());
             case OneOfDependency oneOfDependency -> {
+                var dependencies = oneOfDependency.dependencies();
+                var candidates = oneOfDependency.hasFallback() ? dependencies.subList(0, dependencies.size() - 1) : dependencies;
                 var b = CodeBlock.builder();
                 switch (oneOfDependency.claim().claimType()) {
                     case ONE_REQUIRED -> {
@@ -74,14 +88,24 @@ public sealed interface ComponentDependency {
                     }
                     default -> throw new IllegalStateException("Kora internal error: unsupported one-of dependency claim type for code generation: " + oneOfDependency.claim());
                 }
-                for (int i = 0; i < oneOfDependency.dependencies().size(); i++) {
+                for (int i = 0; i < candidates.size(); i++) {
                     if (i > 0) b.add(", ");
-                    b.add(nodeWithMapper(oneOfDependency.dependencies().get(i)));
+                    b.add(nodeWithMapper(candidates.get(i)));
                 }
-                yield b.add(")").build();
+                var selection = b.add(")").build();
+                if (oneOfDependency.hasFallback()) {
+                    var matches = candidates.stream().map(ComponentDependency::conditionMatches).collect(CodeBlock.joining(" || "));
+                    yield CodeBlock.of("($L ? $L : $L)", matches, selection, dependencies.getLast().write(ctx, graphTypeName));
+                }
+                yield selection;
             }
             case GraphDependency _ -> CodeBlock.of("g");
         };
+    }
+
+    private static CodeBlock conditionMatches(SingleDependency dependency) {
+        return CodeBlock.of("$L.condition().apply(g) instanceof $T.ConditionResult.Matched",
+            dependency.component().nodeRef("_"), CommonClassNames.graphCondition);
     }
 
     private static CodeBlock nodeWithMapper(SingleDependency dependency) {
@@ -129,7 +153,7 @@ public sealed interface ComponentDependency {
         }
     }
 
-    record OneOfDependency(DependencyClaim claim, List<SingleDependency> dependencies) implements ComponentDependency {}
+    record OneOfDependency(DependencyClaim claim, List<SingleDependency> dependencies, boolean hasFallback) implements ComponentDependency {}
 
     record WrappedTargetDependency(DependencyClaim claim, ResolvedComponent component) implements SingleDependency {
 
