@@ -79,10 +79,10 @@ class CacheOperationUtils {
             val invalidateAlls = getCacheInvalidateAllAnnotations(method)
 
             val annotations = mutableSetOf<String>()
-            cacheables.asSequence().forEach { a -> annotations.add(a.javaClass.canonicalName) }
-            puts.asSequence().forEach { a -> annotations.add(a.javaClass.canonicalName) }
-            invalidates.asSequence().forEach { a -> annotations.add(a.javaClass.canonicalName) }
-            invalidateAlls.asSequence().forEach { a -> annotations.add(a.javaClass.canonicalName) }
+            cacheables.asSequence().forEach { a -> annotations.add(a.shortName.asString()) }
+            puts.asSequence().forEach { a -> annotations.add(a.shortName.asString()) }
+            invalidates.asSequence().forEach { a -> annotations.add(a.shortName.asString()) }
+            invalidateAlls.asSequence().forEach { a -> annotations.add(a.shortName.asString()) }
 
             if (annotations.size > 1) {
                 throw ProcessingErrorException(
