@@ -33,6 +33,9 @@ final class MapValidator<K, V, M extends Map<? extends K, ? extends V>> implemen
             var entryContext = context.addPath(String.valueOf(entry.getKey()));
             if (keyValidator != null) {
                 violations.addAll(keyValidator.validate(entry.getKey(), entryContext));
+                if (context.isFailFast() && !violations.isEmpty()) {
+                    return violations;
+                }
             }
             if (valueValidator != null) {
                 violations.addAll(valueValidator.validate(entry.getValue(), entryContext));
