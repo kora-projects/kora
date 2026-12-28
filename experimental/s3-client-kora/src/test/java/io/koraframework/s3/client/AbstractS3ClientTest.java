@@ -286,6 +286,34 @@ abstract class AbstractS3ClientTest {
             }
         }
 
+        @Test
+        void testGetAndHeadObjectVersion() throws Exception {
+            var key = UUID.randomUUID().toString();
+            var content = randomBytes(1024);
+            s3Client().putObject(credentials, "test", key, null, content, 0, content.length);
+
+            var getArgs = new io.koraframework.s3.client.kora.model.request.GetObjectArgs().setVersionId("null");
+            try (var object = s3Client().getObject(credentials, "test", key, getArgs, true);
+                 var is = object.body().asInputStream()) {
+                assertThat(is.readAllBytes()).isEqualTo(content);
+            }
+            var headArgs = new io.koraframework.s3.client.kora.model.request.HeadObjectArgs().setVersionId("null");
+            assertThat(s3Client().headObject(credentials, "test", key, headArgs, true).size()).isEqualTo(content.length);
+        }
+
+        @Test
+        void testGetObjectResponseOverrides() throws Exception {
+            var key = UUID.randomUUID().toString();
+            putObject(key);
+
+            var args = new io.koraframework.s3.client.kora.model.request.GetObjectArgs()
+                .setResponseContentDisposition("attachment; filename=\"a.pdf\"")
+                .setResponseContentType("text/plain; charset=utf-8");
+            try (var object = s3Client().getObject(credentials, "test", key, args, true)) {
+                assertThat(object.headers().getFirst("content-disposition")).isEqualTo("attachment; filename=\"a.pdf\"");
+                assertThat(object.headers().getFirst("content-type")).isEqualTo("text/plain; charset=utf-8");
+            }
+        }
     }
 
     @Nested

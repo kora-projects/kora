@@ -1,6 +1,7 @@
 package io.koraframework.s3.client.kora.model.request;
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import io.koraframework.s3.client.kora.model.Range;
 import org.jspecify.annotations.Nullable;
 
@@ -232,43 +233,43 @@ public class HeadObjectArgs {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("response-cache-control=").append(this.responseCacheControl);
+            sb.append("response-cache-control=").append(S3RequestSigner.uriEncode(this.responseCacheControl));
         }
         if (this.responseContentDisposition != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("response-content-disposition=").append(this.responseContentDisposition);
+            sb.append("response-content-disposition=").append(S3RequestSigner.uriEncode(this.responseContentDisposition));
         }
         if (this.responseContentEncoding != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("response-content-encoding=").append(this.responseContentEncoding);
+            sb.append("response-content-encoding=").append(S3RequestSigner.uriEncode(this.responseContentEncoding));
         }
         if (this.responseContentLanguage != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("response-content-language=").append(this.responseContentLanguage);
+            sb.append("response-content-language=").append(S3RequestSigner.uriEncode(this.responseContentLanguage));
         }
         if (this.responseContentType != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("response-content-type=").append(this.responseContentType);
+            sb.append("response-content-type=").append(S3RequestSigner.uriEncode(this.responseContentType));
         }
         if (this.responseExpires != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("response-expires=").append(this.responseExpires);
+            sb.append("response-expires=").append(S3RequestSigner.uriEncode(this.responseExpires));
         }
         if (this.versionId != null) {
             if (!sb.isEmpty()) {
                 sb.append('&');
             }
-            sb.append("versionId").append(this.versionId);
+            sb.append("versionId=").append(S3RequestSigner.uriEncode(this.versionId));
         }
         return sb;
     }
@@ -279,25 +280,25 @@ public class HeadObjectArgs {
             map.put("partNumber", this.partNumber.toString());
         }
         if (this.responseCacheControl != null) {
-            map.put("response-cache-control", this.responseCacheControl);
+            map.put("response-cache-control", S3RequestSigner.uriEncode(this.responseCacheControl));
         }
         if (this.responseContentDisposition != null) {
-            map.put("response-content-disposition", this.responseContentDisposition);
+            map.put("response-content-disposition", S3RequestSigner.uriEncode(this.responseContentDisposition));
         }
         if (this.responseContentEncoding != null) {
-            map.put("response-content-encoding", this.responseContentEncoding);
+            map.put("response-content-encoding", S3RequestSigner.uriEncode(this.responseContentEncoding));
         }
         if (this.responseContentLanguage != null) {
-            map.put("response-content-language", this.responseContentLanguage);
+            map.put("response-content-language", S3RequestSigner.uriEncode(this.responseContentLanguage));
         }
         if (this.responseContentType != null) {
-            map.put("response-content-type", this.responseContentType);
+            map.put("response-content-type", S3RequestSigner.uriEncode(this.responseContentType));
         }
         if (this.responseExpires != null) {
-            map.put("response-expires", this.responseExpires);
+            map.put("response-expires", S3RequestSigner.uriEncode(this.responseExpires));
         }
         if (this.versionId != null) {
-            map.put("versionId", this.versionId);
+            map.put("versionId", S3RequestSigner.uriEncode(this.versionId));
         }
         return map;
     }
