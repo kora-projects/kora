@@ -6,6 +6,7 @@ import io.koraframework.s3.client.kora.exception.S3ClientErrorException;
 import io.koraframework.s3.client.kora.exception.S3ClientResponseException;
 import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import io.koraframework.s3.client.kora.impl.xml.DeleteObjectsResult;
+import io.koraframework.s3.client.kora.model.request.DeleteObjectArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.admin.MinioAdminClient;
@@ -95,6 +96,33 @@ class RustFsS3ClientTest extends AbstractS3ClientTest {
     @Override
     MinioClient minioClient() {
         return minioClient;
+    }
+
+    @Test
+    void testUnknownUploadIdWithReservedCharacters() {
+        var key = UUID.randomUUID().toString();
+        var uploadId = "3/L4kq+rmSp=";
+        var content = randomBytes(1024);
+
+        assertThatThrownBy(() -> s3Client().uploadPart(credentials, "test", key, uploadId, 1, content, 0, content.length))
+            .isInstanceOf(S3ClientErrorException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "NoSuchUpload");
+        assertThatThrownBy(() -> s3Client().listParts(credentials, "test", key, uploadId, null))
+            .isInstanceOf(S3ClientErrorException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "NoSuchUpload");
+        assertThatThrownBy(() -> s3Client().abortMultipartUpload(credentials, "test", key, uploadId))
+            .isInstanceOf(S3ClientErrorException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "NoSuchUpload");
+    }
+
+    @Test
+    void testDeleteInvalidVersionWithReservedCharacters() {
+        var key = UUID.randomUUID().toString();
+        var args = new DeleteObjectArgs().setVersionId("3/L4kq+rmSp=");
+
+        assertThatThrownBy(() -> s3Client().deleteObject(credentials, "test", key, args))
+            .isInstanceOf(S3ClientErrorException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "InvalidArgument");
     }
 
     @Nested

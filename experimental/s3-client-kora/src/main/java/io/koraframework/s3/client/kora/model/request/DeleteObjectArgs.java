@@ -1,6 +1,7 @@
 package io.koraframework.s3.client.kora.model.request;
 
 import io.koraframework.http.common.header.MutableHttpHeaders;
+import io.koraframework.s3.client.kora.impl.S3RequestSigner;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
@@ -122,7 +123,7 @@ public class DeleteObjectArgs {
 
     public CharSequence toQueryString() {
         if (this.versionId != null) {
-            return "versionId=" + this.versionId;
+            return "versionId=" + S3RequestSigner.uriEncode(this.versionId);
         }
         return "";
     }
@@ -130,7 +131,7 @@ public class DeleteObjectArgs {
     public SortedMap<String, String> toQueryMap() {
         var map = new TreeMap<String, String>();
         if (this.versionId != null) {
-            map.put("versionId", this.versionId);
+            map.put("versionId", S3RequestSigner.uriEncode(this.versionId));
         }
         return map;
     }
