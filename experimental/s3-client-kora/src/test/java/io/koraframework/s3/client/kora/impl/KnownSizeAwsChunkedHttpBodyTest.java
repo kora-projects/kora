@@ -27,7 +27,7 @@ class KnownSizeAwsChunkedHttpBodyTest {
             }
         };
         var body = new KnownSizeAwsChunkedHttpBody(new S3RequestSigner("test", "test"), "us-east-1", 16,
-            "application/octet-stream", "0".repeat(64), writer, null);
+            "application/octet-stream", "20260101T000000Z", "0".repeat(64), writer, null);
         var buffer = new ByteArrayOutputStream();
         body.write(buffer);
 

@@ -364,6 +364,7 @@ public class KoraS3Client implements S3Client {
                     this.config.region(),
                     (int) this.config.upload().chunkSize().toBytes(),
                     args != null && args.contentType != null ? args.contentType : "application/octet-stream",
+                    signature.amzDate(),
                     signature.signature(),
                     contentWriter,
                     null
@@ -847,6 +848,7 @@ public class KoraS3Client implements S3Client {
                     this.config.region(),
                     (int) this.config.upload().chunkSize().toBytes(),
                     "application/octet-stream",
+                    signature.amzDate(),
                     signature.signature(),
                     contentWriter,
                     null

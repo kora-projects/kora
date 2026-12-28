@@ -452,6 +452,34 @@ abstract class AbstractS3ClientTest {
                 s3Client().deleteObject(credentials, "test", key);
             }
         }
+
+        @Test
+        void testPutObjectStartedInOneSecondAndSentInAnother() throws Exception {
+            var chunkSize = config.upload().chunkSize();
+            when(config.upload().chunkSize()).thenAnswer(_ -> {
+                Thread.sleep(1_100);
+                return chunkSize;
+            });
+            var key = UUID.randomUUID().toString();
+            var content = randomBytes(1024);
+
+            s3Client().putObject(credentials, "test", key, new S3Client.ContentWriter() {
+                @Override
+                public void write(OutputStream os) throws IOException {
+                    os.write(content);
+                }
+
+                @Override
+                public long length() {
+                    return content.length;
+                }
+            });
+
+            try (var object = s3Client().getObject(credentials, "test", key);
+                 var is = object.body().asInputStream()) {
+                assertThat(is.readAllBytes()).isEqualTo(content);
+            }
+        }
     }
 
 
