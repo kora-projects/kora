@@ -193,6 +193,9 @@ class AopProcessor(private val aspects: List<KoraAspect>, private val resolver: 
             val isDeprecated = function.annotations.any { it.shortName.asString() == "Deprecated" }
             val overridenMethod = FunSpec.builder(function.simpleName.asString())
                 .addModifiers(KModifier.OVERRIDE)
+            if (function.isInternal()) {
+                overridenMethod.addModifiers(KModifier.INTERNAL)
+            }
             if (isDeprecated) {
                 overridenMethod.addAnnotation(AnnotationSpec.builder(Suppress::class).addMember("%S", "OVERRIDE_DEPRECATION").build())
             }

@@ -99,6 +99,9 @@ object CommonAopUtils {
         if (funDeclaration.modifiers.contains(Modifier.PROTECTED)) {
             funBuilder.addModifiers(KModifier.PROTECTED)
         }
+        if (funDeclaration.isInternal()) {
+            funBuilder.addModifiers(KModifier.INTERNAL)
+        }
         if (funDeclaration.modifiers.contains(Modifier.PUBLIC)) {
             funBuilder.addModifiers(KModifier.PUBLIC)
         }
