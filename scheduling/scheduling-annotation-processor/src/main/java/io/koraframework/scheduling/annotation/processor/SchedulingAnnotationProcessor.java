@@ -13,6 +13,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.ArrayType;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -116,7 +117,7 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
     }
 
     private void generateModule(TypeElement type, List<? extends Element> methods) {
-        var module = TypeSpec.interfaceBuilder("$" + type.getSimpleName() + "_SchedulingModule")
+        var module = TypeSpec.interfaceBuilder(NameUtils.generatedType(type, "SchedulingModule"))
             .addOriginatingElement(type)
             .addAnnotation(AnnotationUtils.generated(SchedulingAnnotationProcessor.class))
             .addAnnotation(CommonClassNames.module)
@@ -124,6 +125,7 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
         for (var method : methods) {
             var m = (ExecutableElement) method;
             var trigger = this.parseSchedulerType(method);
+            this.validateMethod(type, m, trigger.schedulerType());
             switch (trigger.schedulerType()) {
                 case JDK -> this.jdkGenerator.generate(type, method, module, trigger);
                 case QUARTZ -> this.quartzGenerator.generate(type, m, module, trigger);
@@ -133,6 +135,33 @@ public class SchedulingAnnotationProcessor extends AbstractKoraProcessor {
         var packageName = elements.getPackageOf(type).getQualifiedName().toString();
         var moduleFile = JavaFile.builder(packageName, module.build());
         CommonUtils.safeWriteTo(this.processingEnv, moduleFile.build());
+    }
+
+    private void validateMethod(TypeElement type, ExecutableElement method, SchedulerType schedulerType) {
+        if (method.getModifiers().contains(Modifier.PRIVATE) || !this.hasCallableParameters(method, schedulerType)) {
+            var allowedParameters = schedulerType == SchedulerType.QUARTZ
+                ? "no arguments or a single org.quartz.JobExecutionContext argument"
+                : "no arguments";
+            throw new ProcessingErrorException("""
+                Invalid scheduled method '%s#%s'.
+
+                A scheduled method must be non-private and have %s, because the generated job calls it.
+
+                Fix: make the method non-private and change its arguments accordingly.
+                """.formatted(type.getQualifiedName(), method, allowedParameters).trim(), method);
+        }
+    }
+
+    private boolean hasCallableParameters(ExecutableElement method, SchedulerType schedulerType) {
+        var parameters = method.getParameters();
+        var requiredParameters = method.isVarArgs() ? parameters.size() - 1 : parameters.size();
+        if (parameters.isEmpty() || schedulerType != SchedulerType.QUARTZ) {
+            return requiredParameters == 0;
+        }
+        var firstType = parameters.getFirst().asType();
+        var contextType = requiredParameters == 0 ? ((ArrayType) firstType).getComponentType() : firstType;
+        return requiredParameters <= 1
+            && this.types.isAssignable(this.elements.getTypeElement("org.quartz.JobExecutionContext").asType(), this.types.erasure(contextType));
     }
 
     private SchedulingTrigger parseSchedulerType(Element method) {
