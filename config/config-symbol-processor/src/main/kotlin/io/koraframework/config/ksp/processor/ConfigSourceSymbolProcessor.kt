@@ -19,6 +19,7 @@ import io.koraframework.ksp.common.CommonClassNames
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.internalIfNeeded
+import io.koraframework.ksp.common.generatedClass
 import io.koraframework.ksp.common.visitClass
 
 class ConfigSourceSymbolProcessor(
@@ -31,7 +32,8 @@ class ConfigSourceSymbolProcessor(
 
         classesToProcess.forEach {
             it.visitClass { config ->
-                val typeBuilder = TypeSpec.interfaceBuilder(config.simpleName.asString() + "Module")
+                val moduleName = if (config.parentDeclaration == null) config.simpleName.asString() + "Module" else config.generatedClass("Module")
+                val typeBuilder = TypeSpec.interfaceBuilder(moduleName)
                 val configSource = config.findAnnotation(ConfigClassNames.configSourceAnnotation)!!
                 val path = configSource.findValue<String>("value")!!
                 val name = StringBuilder(config.simpleName.asString())
