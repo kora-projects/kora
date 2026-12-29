@@ -15,6 +15,7 @@ import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ModuleDeclaration
 import io.koraframework.kora.app.ksp.interceptor.ComponentInterceptors
 import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import java.lang.reflect.ParameterizedType
@@ -127,6 +128,53 @@ class GraphFileGenerator(
             }
         }
 
+        val selectionGroups = mutableListOf<Set<ResolvedComponent>>()
+        for (component in components) {
+            for (dependency in component.dependencies) {
+                if (dependency is ComponentDependency.OneOfDependency &&
+                    dependency.claim.claimType == DependencyClaim.DependencyClaimType.ONE_REQUIRED &&
+                    dependency.dependencies.size > 1
+                ) {
+                    val members = dependency.dependencies.map { requireNotNull(it.component) }
+                    val group = members.toSet()
+                    if (selectionGroups.any { it != group && it.any(group::contains) }) {
+                        throw ProcessingErrorException("Overlapping required conditional candidate sets for ${dependency.claim}", component.declaration.source)
+                    }
+                    selectionGroups.add(group)
+                    val prerequisites = members.toMutableSet()
+                    prerequisites.add(component)
+
+                    val candidates = CodeBlock.builder()
+                    val requirements = CodeBlock.builder().add("mapOf(")
+                    var separator = ""
+                    members.forEachIndexed { index, member ->
+                        if (index > 0) candidates.add(", ")
+                        candidates.add("%L", member.nodeRef("_"))
+                        val consumers = components.filter { consumer ->
+                            consumer.dependencies.any { dep ->
+                                dep is ComponentDependency.SingleDependency &&
+                                    dep.claim.claimType == DependencyClaim.DependencyClaimType.ONE_REQUIRED &&
+                                    dep.component === member
+                            }
+                        }
+                        prerequisites.addAll(consumers)
+                        if (consumers.isNotEmpty()) {
+                            requirements.add("%L%L to listOf(", separator, member.nodeRef("_"))
+                            consumers.forEachIndexed { consumerIndex, consumer ->
+                                if (consumerIndex > 0) requirements.add(", ")
+                                requirements.add("%L", consumer.nodeRef("_"))
+                            }
+                            requirements.add(")")
+                            separator = ", "
+                        }
+                    }
+                    validateSelectionConditions(group, prerequisites, component)
+                    initBlock.addStatement("graphDraw.addRequiredSelection(listOf(%L), %L, %L, %L)",
+                        candidates.build(), dependency.hasFallback, component.nodeRef("_"), requirements.add(")").build())
+                }
+            }
+        }
+
         val supplierMethodBuilder = FunSpec.builder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addCode("\nreturn graphDraw\n", declaration.simpleName.asString() + "Graph")
@@ -161,6 +209,46 @@ class GraphFileGenerator(
             b.add(")")
             return b.build()
         }
+    }
+
+    private fun validateSelectionConditions(
+        members: Set<ResolvedComponent>,
+        prerequisites: Set<ResolvedComponent>,
+        consumer: ResolvedComponent
+    ) {
+        val pending = ArrayDeque<ResolvedComponent>()
+        val visited = mutableSetOf<ResolvedComponent>()
+        prerequisites.forEach { addConditionDependencies(it, pending) }
+        while (pending.isNotEmpty()) {
+            val component = pending.removeFirst()
+            if (component in members) {
+                throw ProcessingErrorException(
+                    "Circular conditional selection: a condition for ${consumer.declaration.declarationString()} depends on candidate ${component.declaration.declarationString()}",
+                    consumer.declaration.source
+                )
+            }
+            if (!visited.add(component)) continue
+            addConditionDependencies(component, pending)
+            for (dependency in component.dependencies) {
+                when (dependency) {
+                    is ComponentDependency.TargetDependency -> if (dependency.claim.claimType != DependencyClaim.DependencyClaimType.NODE_OF) pending.add(dependency.component)
+                    is ComponentDependency.WrappedTargetDependency -> pending.add(dependency.component)
+                    is ComponentDependency.AllOfDependency -> if (dependency.claim.claimType == DependencyClaim.DependencyClaimType.ALL) {
+                        dependency.resolvedDependencies.mapNotNullTo(pending) { it.component }
+                    }
+                    is ComponentDependency.OneOfDependency -> if (dependency.claim.claimType == DependencyClaim.DependencyClaimType.ONE_REQUIRED) {
+                        dependency.dependencies.mapNotNullTo(pending) { it.component }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+
+    private fun addConditionDependencies(component: ResolvedComponent, pending: Deque<ResolvedComponent>) {
+        component.declaration.condition?.let { pending.add(conditions.getValue(it)) }
+        component.conditionalRootOverride?.declaration?.condition?.let { pending.add(conditions.getValue(it)) }
+        component.getParentConditions().forEach { pending.add(conditions.getValue(it)) }
     }
 
     private fun generateComponentStatement(component: ResolvedComponent): CodeBlock {

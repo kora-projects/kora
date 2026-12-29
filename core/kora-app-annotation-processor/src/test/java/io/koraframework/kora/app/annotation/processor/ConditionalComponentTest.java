@@ -605,4 +605,126 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
         Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
         graph.release();
     }
+
+    @Test
+    public void testRequiredSelectionSwitchesAmongThreeNodes() throws Exception {
+        for (var withDefault : new boolean[]{false, true}) {
+            var draw = compile("""
+                @KoraApp
+                public interface ExampleApplication {
+                    java.util.concurrent.atomic.AtomicInteger CONFIG = new java.util.concurrent.atomic.AtomicInteger(1);
+                    java.util.concurrent.atomic.AtomicReference<String> ACTIVE = new java.util.concurrent.atomic.AtomicReference<>();
+                    java.util.concurrent.atomic.AtomicInteger ACTIVE_COUNT = new java.util.concurrent.atomic.AtomicInteger();
+                    java.util.concurrent.atomic.AtomicInteger CONSUMERS = new java.util.concurrent.atomic.AtomicInteger();
+                    interface Service extends Lifecycle {}
+                    final class Consumer implements Lifecycle {
+                        public void init() { CONSUMERS.incrementAndGet(); }
+                        public void release() { CONSUMERS.decrementAndGet(); }
+                    }
+                    interface A extends Service {}
+                    interface B {}
+                    interface C {}
+                    interface NeedsA {}
+                    default Integer config() { return CONFIG.get(); }
+                    @Tag(A.class)
+                    default GraphCondition aEnabled(Integer config) { return () -> select(config, 1); }
+                    @Tag(B.class)
+                    default GraphCondition bEnabled(Integer config) { return () -> select(config, 2); }
+                    @Tag(C.class)
+                    default GraphCondition cEnabled(Integer config) { return () -> select(config, 4); }
+                    @Tag(NeedsA.class)
+                    default GraphCondition needsA(Integer config) { return () -> select(config, 8); }
+
+                    @Conditional(tag = A.class)
+                    default A a() { return service("A", false); }
+                    @Conditional(tag = B.class)
+                    default Service b(Integer config) { return service("B", (config & 16) != 0); }
+                    @Conditional(tag = C.class)
+                    default Service c() { return service("C", false); }
+
+                    %s
+
+                    @Root
+                    default String selected(Service service, All<Service> all) {
+                        var values = new java.util.ArrayList<Service>();
+                        all.forEach(values::add);
+                        if (!values.equals(java.util.List.of(service))) {
+                            throw new AssertionError("Unexpected collection: " + values);
+                        }
+                        return service.toString();
+                    }
+
+                    @Root
+                    default Consumer consumer(Service service) { return new Consumer(); }
+
+                    @Root
+                    @Conditional(tag = NeedsA.class)
+                    default Long concrete(A a) { return 1L; }
+
+                    private static GraphCondition.ConditionResult select(int config, int mask) {
+                        return (config & mask) != 0 ? GraphCondition.ConditionResult.matched("on")
+                            : GraphCondition.ConditionResult.failed("off");
+                    }
+
+                    private static A service(String name, boolean fail) {
+                        return new A() {
+                            public void init() {
+                                if (ACTIVE.get() == null && CONSUMERS.get() > 0) throw new AssertionError("Previous consumer still active");
+                                if (ACTIVE.get() != null && !name.equals(ACTIVE.get())) throw new AssertionError("Overlap");
+                                ACTIVE.set(name);
+                                ACTIVE_COUNT.incrementAndGet();
+                                if (fail) throw new IllegalStateException("Start failed");
+                            }
+                            public void release() {
+                                if (!name.equals(ACTIVE.get())) throw new AssertionError("Double release");
+                                if (ACTIVE_COUNT.decrementAndGet() == 0) ACTIVE.set(null);
+                            }
+                            public String toString() { return name; }
+                        };
+                    }
+                }
+                """.formatted(withDefault ? "@DefaultComponent default Service fallback() { return service(\"default\", false); }" : ""));
+            var app = compileResult.loadClass("ExampleApplication");
+            var config = (java.util.concurrent.atomic.AtomicInteger) app.getField("CONFIG").get(null);
+            var active = (java.util.concurrent.atomic.AtomicReference<?>) app.getField("ACTIVE").get(null);
+            var graph = draw.copy().init();
+            var configNode = graph.draw().getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().orElseThrow();
+            var selected = graph.draw().getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().orElseThrow();
+
+            config.set(9);
+            graph.refresh(configNode);
+            Assertions.assertThat(graph.get(selected)).isEqualTo("A");
+            var localNode = graph.draw().getNodes().stream().filter(n -> n.type().getTypeName().endsWith("$A")).findFirst().orElseThrow();
+            var local = graph.get(localNode);
+            graph.refresh(configNode);
+            Assertions.assertThat(graph.get(localNode)).isSameAs(local);
+            config.set(10);
+            Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessageContaining("Required dependency");
+            Assertions.assertThat(active.get()).isEqualTo("A");
+            config.set(3);
+            Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessageContaining("More than one conditional");
+            Assertions.assertThat(active.get()).isEqualTo("A");
+            config.set(2);
+            graph.refresh(configNode);
+            Assertions.assertThat(graph.get(selected)).isEqualTo("B");
+            config.set(4);
+            graph.refresh(configNode);
+            Assertions.assertThat(graph.get(selected)).isEqualTo("C");
+            config.set(0);
+            if (withDefault) {
+                graph.refresh(configNode);
+                Assertions.assertThat(graph.get(selected)).isEqualTo("default");
+            } else {
+                Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessageContaining("None of conditional");
+                Assertions.assertThat(active.get()).isEqualTo("C");
+            }
+            config.set(18);
+            Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessageContaining("Start failed");
+            Assertions.assertThat(active.get()).isNull();
+            config.set(1);
+            graph.refresh(configNode);
+            Assertions.assertThat(graph.get(selected)).isEqualTo("A");
+            graph.release();
+        }
+    }
 }

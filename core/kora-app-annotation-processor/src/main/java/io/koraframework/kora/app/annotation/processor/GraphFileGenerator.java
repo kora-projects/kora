@@ -3,6 +3,7 @@ package io.koraframework.kora.app.annotation.processor;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
+import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.kora.app.annotation.processor.component.ComponentDependency;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
@@ -136,6 +137,45 @@ public class GraphFileGenerator {
             }
         }
 
+        var selectionGroups = new ArrayList<Set<ResolvedComponent>>();
+        for (var component : components) {
+            for (var dependency : component.dependencies()) {
+                if (dependency instanceof ComponentDependency.OneOfDependency selection
+                    && selection.claim().claimType() == DependencyClaim.DependencyClaimType.ONE_REQUIRED
+                    && selection.dependencies().size() > 1) {
+                    var members = selection.dependencies().stream().map(ComponentDependency.SingleDependency::component).toList();
+                    var group = Set.copyOf(members);
+                    if (selectionGroups.stream().anyMatch(existing -> !existing.equals(group) && !Collections.disjoint(existing, group))) {
+                        throw new ProcessingErrorException("Overlapping required conditional candidate sets for " + selection.claim(), component.declaration().source());
+                    }
+                    selectionGroups.add(group);
+                    var prerequisites = new LinkedHashSet<>(members);
+                    prerequisites.add(component);
+
+                    var candidates = members.stream().map(candidate -> candidate.nodeRef("_")).collect(CodeBlock.joining(", "));
+                    var requirements = CodeBlock.builder().add("$T.ofEntries(", Map.class);
+                    var separator = "";
+                    for (var member : members) {
+                        var consumers = components.stream()
+                            .filter(consumer -> consumer.dependencies().stream().anyMatch(dep ->
+                                dep instanceof ComponentDependency.SingleDependency single
+                                    && single.claim().claimType() == DependencyClaim.DependencyClaimType.ONE_REQUIRED
+                                    && single.component() == member))
+                            .toList();
+                        prerequisites.addAll(consumers);
+                        if (!consumers.isEmpty()) {
+                            requirements.add("$L$T.entry($L, $T.of($L))", separator, Map.class, member.nodeRef("_"),
+                                List.class, consumers.stream().map(consumer -> consumer.nodeRef("_")).collect(CodeBlock.joining(", ")));
+                            separator = ", ";
+                        }
+                    }
+                    validateSelectionConditions(group, prerequisites, component);
+                    staticBlock.addStatement("graphDraw.addRequiredSelection($T.of($L), $L, $L, $L)",
+                        List.class, candidates, selection.hasFallback(), component.nodeRef("_"), requirements.add(")").build());
+                }
+            }
+        }
+
         var supplierMethodBuilder = MethodSpec.methodBuilder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -168,6 +208,47 @@ public class GraphFileGenerator {
             b.add(")");
             return b.build();
         }
+    }
+
+    private void validateSelectionConditions(Set<ResolvedComponent> members, Set<ResolvedComponent> prerequisites, ResolvedComponent consumer) {
+        var pending = new ArrayDeque<ResolvedComponent>();
+        var visited = new HashSet<ResolvedComponent>();
+        for (var prerequisite : prerequisites) {
+            addConditionDependencies(prerequisite, pending);
+        }
+        while (!pending.isEmpty()) {
+            var component = pending.removeFirst();
+            if (members.contains(component)) {
+                throw new ProcessingErrorException("Circular conditional selection: a condition for " + consumer.declaration().declarationString()
+                    + " depends on candidate " + component.declaration().declarationString(), consumer.declaration().source());
+            }
+            if (!visited.add(component)) {
+                continue;
+            }
+            addConditionDependencies(component, pending);
+            for (var dependency : component.dependencies()) {
+                switch (dependency) {
+                    case ComponentDependency.TargetDependency target when target.claim().claimType() != DependencyClaim.DependencyClaimType.NODE_OF ->
+                        pending.add(target.component());
+                    case ComponentDependency.WrappedTargetDependency target -> pending.add(target.component());
+                    case ComponentDependency.AllOfDependency all when all.claim().claimType() == DependencyClaim.DependencyClaimType.ALL_OF_ONE ->
+                        all.getResolvedDependencies().forEach(item -> pending.add(item.component()));
+                    case ComponentDependency.OneOfDependency one when one.claim().claimType() == DependencyClaim.DependencyClaimType.ONE_REQUIRED ->
+                        one.dependencies().forEach(item -> pending.add(item.component()));
+                    default -> {}
+                }
+            }
+        }
+    }
+
+    private void addConditionDependencies(ResolvedComponent component, Deque<ResolvedComponent> pending) {
+        if (component.declaration().condition() != null) {
+            pending.add(Objects.requireNonNull(conditions.get(component.declaration().condition())));
+        }
+        if (component.conditionalRootOverride != null) {
+            pending.add(Objects.requireNonNull(conditions.get(component.conditionalRootOverride.declaration().condition())));
+        }
+        component.parentConditions().forEach(tag -> pending.add(Objects.requireNonNull(conditions.get(tag))));
     }
 
     private CodeBlock generateComponentStatement(ClassName graphTypeName, ResolvedComponent component) {

@@ -587,4 +587,125 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
         assertThat(graph.get(fallback).toString()).isEqualTo("default")
         graph.release()
     }
+
+    @Test
+    fun testRequiredSelectionSwitchesAmongThreeNodes() {
+        for (withDefault in listOf(false, true)) {
+            val fallback = if (withDefault) """@DefaultComponent fun fallback(): Service = service("default", false)""" else ""
+            val draw = compile(
+                """
+                @KoraApp
+                interface ExampleApplication {
+                    companion object {
+                        @JvmField val CONFIG = java.util.concurrent.atomic.AtomicInteger(1)
+                        @JvmField val CONSUMERS = java.util.concurrent.atomic.AtomicInteger()
+                        @JvmField val ACTIVE_COUNT = java.util.concurrent.atomic.AtomicInteger()
+                        @JvmField val ACTIVE = java.util.concurrent.atomic.AtomicReference<String>()
+                    }
+
+                    class Consumer : Lifecycle {
+                        override fun init() { CONSUMERS.incrementAndGet() }
+                        override fun release() { CONSUMERS.decrementAndGet() }
+                    }
+                    interface Service : Lifecycle
+                    interface A : Service
+                    interface B
+                    interface C
+                    interface NeedsA
+                    fun config(): Int = CONFIG.get()
+                    @Tag(A::class)
+                    fun aEnabled(config: Int): GraphCondition = GraphCondition { select(config, 1) }
+                    @Tag(B::class)
+                    fun bEnabled(config: Int): GraphCondition = GraphCondition { select(config, 2) }
+                    @Tag(C::class)
+                    fun cEnabled(config: Int): GraphCondition = GraphCondition { select(config, 4) }
+                    @Tag(NeedsA::class)
+                    fun needsA(config: Int): GraphCondition = GraphCondition { select(config, 8) }
+
+                    @Conditional(tag = A::class)
+                    fun a(): A = service("A", false)
+                    @Conditional(tag = B::class)
+                    fun b(config: Int): Service = service("B", (config and 16) != 0)
+                    @Conditional(tag = C::class)
+                    fun c(): Service = service("C", false)
+
+                    $fallback
+
+                    @Root
+                    fun selected(service: Service, all: All<Service>): String {
+                        check(all.toList() == listOf(service)) { "Unexpected collection" }
+                        return service.toString()
+                    }
+
+                    @Root
+                    fun consumer(service: Service): Consumer = Consumer()
+
+                    @Root
+                    @Conditional(tag = NeedsA::class)
+                    fun concrete(a: A): Long = 1L
+
+                    private fun select(config: Int, mask: Int): GraphCondition.ConditionResult =
+                        if ((config and mask) != 0) GraphCondition.ConditionResult.matched("on")
+                        else GraphCondition.ConditionResult.failed("off")
+
+                    private fun service(name: String, fail: Boolean): A = object : A {
+                        override fun init() {
+                            check(ACTIVE.get() != null || CONSUMERS.get() == 0) { "Previous consumer still active" }
+                            check(ACTIVE.get() == null || ACTIVE.get() == name) { "Overlap" }
+                            ACTIVE.set(name)
+                            ACTIVE_COUNT.incrementAndGet()
+                            check(!fail) { "Start failed" }
+                        }
+                        override fun release() {
+                            check(ACTIVE.get() == name) { "Double release" }
+                            if (ACTIVE_COUNT.decrementAndGet() == 0) ACTIVE.set(null)
+                        }
+                        override fun toString(): String = name
+                    }
+                }
+                """.trimIndent()
+            )
+            val app = loadClass("ExampleApplication")
+            val config = app.getField("CONFIG").get(null) as java.util.concurrent.atomic.AtomicInteger
+            val active = app.getField("ACTIVE").get(null) as java.util.concurrent.atomic.AtomicReference<*>
+            val graph = draw.copy().init()
+            val configNode = graph.draw().nodes.single { it.type() == Int::class.java || it.type() == Int::class.javaObjectType }
+            val selected = graph.draw().nodes.single { it.type() == String::class.java }
+
+            config.set(9)
+            graph.refresh(configNode)
+            assertThat(graph.get(selected)).isEqualTo("A")
+            val localNode = graph.draw().nodes.single { it.type().typeName.endsWith("\$A") }
+            val local = graph.get(localNode)
+            graph.refresh(configNode)
+            assertThat(graph.get(localNode)).isSameAs(local)
+            config.set(10)
+            assertThatThrownBy { graph.refresh(configNode) }.hasMessageContaining("Required dependency")
+            assertThat(active.get()).isEqualTo("A")
+            config.set(3)
+            assertThatThrownBy { graph.refresh(configNode) }.hasMessageContaining("More than one conditional")
+            assertThat(active.get()).isEqualTo("A")
+            config.set(2)
+            graph.refresh(configNode)
+            assertThat(graph.get(selected)).isEqualTo("B")
+            config.set(4)
+            graph.refresh(configNode)
+            assertThat(graph.get(selected)).isEqualTo("C")
+            config.set(0)
+            if (withDefault) {
+                graph.refresh(configNode)
+                assertThat(graph.get(selected)).isEqualTo("default")
+            } else {
+                assertThatThrownBy { graph.refresh(configNode) }.hasMessageContaining("None of conditional")
+                assertThat(active.get()).isEqualTo("C")
+            }
+            config.set(18)
+            assertThatThrownBy { graph.refresh(configNode) }.hasMessageContaining("Start failed")
+            assertThat(active.get()).isNull()
+            config.set(1)
+            graph.refresh(configNode)
+            assertThat(graph.get(selected)).isEqualTo("A")
+            graph.release()
+        }
+    }
 }

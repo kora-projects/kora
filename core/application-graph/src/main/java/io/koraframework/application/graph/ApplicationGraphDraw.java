@@ -13,6 +13,7 @@ public class ApplicationGraphDraw {
 
     private final List<NodeImpl<?>> graphNodes = new ArrayList<>();
     private final Class<?> root;
+    private final List<GraphImpl.RequiredSelection> requiredSelections = new ArrayList<>();
     private final Map<Integer, Integer> exclusiveRoots = new HashMap<>();
 
     public ApplicationGraphDraw(Class<?> root) {
@@ -67,8 +68,32 @@ public class ApplicationGraphDraw {
         exclusiveRoots.put(b.index, a.index);
     }
 
+    /** Registers the candidates and consumers of a generated required dependency selection. */
+    public void addRequiredSelection(List<Node<?>> nodes, boolean fallbackLast, Node<?> consumer, Map<Node<?>, List<Node<?>>> requiredBy) {
+        var indexes = new ArrayList<Integer>();
+        var candidates = fallbackLast ? nodes.subList(0, nodes.size() - 1) : nodes;
+        candidates.stream().map(node -> ((NodeImpl<?>) node).index).sorted().forEach(indexes::add);
+        if (fallbackLast) {
+            indexes.add(((NodeImpl<?>) nodes.getLast()).index);
+        }
+        var consumerIndex = ((NodeImpl<?>) consumer).index;
+        for (var selection : requiredSelections) {
+            if (selection.candidates().equals(indexes) && selection.fallbackLast() == fallbackLast) {
+                selection.consumers().add(consumerIndex);
+                return;
+            }
+            if (!Collections.disjoint(selection.candidates(), indexes)) {
+                throw new IllegalArgumentException("Required conditional selections share some, but not all, candidates");
+            }
+        }
+        var requirements = new HashMap<Integer, List<Integer>>();
+        requiredBy.forEach((candidate, dependents) -> requirements.put(((NodeImpl<?>) candidate).index,
+            dependents.stream().map(dependent -> ((NodeImpl<?>) dependent).index).toList()));
+        requiredSelections.add(new GraphImpl.RequiredSelection(indexes, fallbackLast, new ArrayList<>(List.of(consumerIndex)), Map.copyOf(requirements)));
+    }
+
     public InitializedGraph init() {
-        var graph = new GraphImpl(this, this.exclusiveRoots);
+        var graph = new GraphImpl(this, this.exclusiveRoots, this.requiredSelections);
         graph.init();
         return graph;
     }
@@ -164,6 +189,7 @@ public class ApplicationGraphDraw {
             helper.addNode(draw, node);
         }
         draw.exclusiveRoots.putAll(this.exclusiveRoots);
+        draw.requiredSelections.addAll(this.requiredSelections);
         return draw;
     }
 
@@ -201,6 +227,11 @@ public class ApplicationGraphDraw {
                     return switch (node1) {
                         case NodeImpl<? extends N> n -> graph.get((Node<N>) nodes.get(n.index));
                     };
+                }
+
+                @Override
+                public <N> @Nullable N getNullable(Node<? extends N> node) {
+                    return graph.getNullable((Node<N>) nodes.get(((NodeImpl<?>) node).index));
                 }
 
                 @Override
@@ -293,6 +324,13 @@ public class ApplicationGraphDraw {
                     }
 
                     @Override
+                    public <Q> @Nullable Q getNullable(Node<? extends Q> node) {
+                        @SuppressWarnings("unchecked")
+                        var realNode = (Node<Q>) subgraph.graphNodes.get(seen.get(((NodeImpl<?>) node).index));
+                        return graph.getNullable(realNode);
+                    }
+
+                    @Override
                     public <Q> ValueOf<Q> valueOf(Node<? extends Q> node1) {
                         var casted = (NodeImpl<? extends Q>) node1;
                         @SuppressWarnings("unchecked")
@@ -335,6 +373,18 @@ public class ApplicationGraphDraw {
                 subgraph.exclusiveRoots.put(a, b);
             }
         });
+        for (var selection : this.requiredSelections) {
+            if (selection.candidates().stream().allMatch(seen::containsKey)) {
+                var consumers = selection.consumers().stream().filter(seen::containsKey).map(seen::get).toList();
+                if (!consumers.isEmpty()) {
+                    var requirements = new HashMap<Integer, List<Integer>>();
+                    selection.requiredBy().forEach((candidate, dependents) -> requirements.put(seen.get(candidate),
+                        dependents.stream().filter(seen::containsKey).map(seen::get).toList()));
+                    subgraph.requiredSelections.add(new GraphImpl.RequiredSelection(
+                        selection.candidates().stream().map(seen::get).toList(), selection.fallbackLast(), consumers, Map.copyOf(requirements)));
+                }
+            }
+        }
         return subgraph;
     }
 }

@@ -2,7 +2,6 @@ package io.koraframework.application.graph.internal;
 
 import io.koraframework.application.graph.All;
 import io.koraframework.application.graph.Graph;
-import io.koraframework.application.graph.GraphCondition;
 import io.koraframework.application.graph.NodeWithMapper;
 
 import java.util.ArrayList;
@@ -16,15 +15,15 @@ public final class AllSimpleImpl<T> implements All<T> {
     public AllSimpleImpl(Graph graph, NodeWithMapper<?, T>... nodes) {
         this.values = new ArrayList<T>(nodes.length);
         for (var node : nodes) {
-            var condition = node.node().condition();
-            if (condition == null || condition.apply(graph) instanceof GraphCondition.ConditionResult.Matched) {
-                this.values.add(get(graph, node));
-            }
+            add(graph, node, this.values);
         }
     }
 
-    private static <N, V> V get(Graph graph, NodeWithMapper<N, V> node) {
-        return node.mapper().apply(graph.get(node.node()));
+    private static <N, V> void add(Graph graph, NodeWithMapper<N, V> node, ArrayList<V> values) {
+        var value = graph.getNullable(node.node());
+        if (value != null) {
+            values.add(node.mapper().apply(value));
+        }
     }
 
     @Override
