@@ -176,6 +176,33 @@ public class GraphFileGenerator {
             }
         }
 
+        if (!selectionGroups.isEmpty() || components.stream().anyMatch(component -> component.conditionalRootOverride != null)) {
+            var roots = components.stream().filter(ResolvedComponent::isRoot)
+                .map(component -> component.nodeRef("_")).collect(CodeBlock.joining(", "));
+            var conditionNodes = components.stream().filter(conditions::containsValue)
+                .map(component -> component.nodeRef("_")).collect(CodeBlock.joining(", "));
+            staticBlock.addStatement("graphDraw.setActivationRoots($T.of($L), $T.of($L))", List.class, roots, List.class, conditionNodes);
+            for (var component : components) {
+                var activationDependencies = new LinkedHashSet<ResolvedComponent>();
+                for (var dependency : component.dependencies()) {
+                    switch (dependency) {
+                        case ComponentDependency.NullDependency _ -> {}
+                        case ComponentDependency.SingleDependency single -> activationDependencies.add(single.component());
+                        case ComponentDependency.PromisedProxyParameterDependency proxy -> activationDependencies.add(proxy.promisedComponent());
+                        case ComponentDependency.AllOfDependency all ->
+                            all.getResolvedDependencies().forEach(item -> activationDependencies.add(item.component()));
+                        case ComponentDependency.OneOfDependency one ->
+                            one.dependencies().forEach(item -> activationDependencies.add(item.component()));
+                        default -> {}
+                    }
+                }
+                if (!activationDependencies.isEmpty()) {
+                    staticBlock.addStatement("graphDraw.addActivationDependencies($L, $T.of($L))", component.nodeRef("_"), List.class,
+                        activationDependencies.stream().map(dependency -> dependency.nodeRef("_")).collect(CodeBlock.joining(", ")));
+                }
+            }
+        }
+
         var supplierMethodBuilder = MethodSpec.methodBuilder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)

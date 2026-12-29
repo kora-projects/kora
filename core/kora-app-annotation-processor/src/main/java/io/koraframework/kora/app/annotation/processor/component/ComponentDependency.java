@@ -299,6 +299,10 @@ public sealed interface ComponentDependency {
         public DependencyClaim claim() {return claim;}
 
 
+        public ResolvedComponent promisedComponent() {
+            return Objects.requireNonNull(this.realDependency);
+        }
+
         public void setPromised(ResolvedComponent realDependency) {
             this.realDependency = realDependency;
         }

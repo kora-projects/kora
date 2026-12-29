@@ -1,7 +1,6 @@
 package io.koraframework.kora.app.annotation.processor;
 
 import io.koraframework.application.graph.GraphCondition;
-import io.koraframework.application.graph.Lifecycle;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -532,6 +531,28 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                 java.util.concurrent.atomic.AtomicInteger CALLS = new java.util.concurrent.atomic.AtomicInteger();
                 java.util.concurrent.atomic.AtomicReference<String> ACTIVE = new java.util.concurrent.atomic.AtomicReference<>();
 
+                java.util.Set<String> LIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+                interface SwitchingRoot extends Lifecycle {}
+
+                class Resource implements Lifecycle {
+                    private final String name;
+                    Resource(String name) { this.name = name; }
+                    public void init() {
+                        if (!LIVE.add(name)) throw new AssertionError("Resource recreated: " + name);
+                    }
+                    public void release() {
+                        if (!LIVE.remove(name)) throw new AssertionError("Resource released twice: " + name);
+                    }
+                }
+                final class FallbackResource extends Resource { FallbackResource() { super("default"); } }
+                final class OverrideResource extends Resource { OverrideResource() { super("override"); } }
+                final class SharedResource extends Resource { SharedResource() { super("shared"); } }
+
+                default FallbackResource fallbackResource() { return new FallbackResource(); }
+                default OverrideResource overrideResource() { return new OverrideResource(); }
+                default SharedResource sharedResource() { return new SharedResource(); }
+
                 default Boolean config() { return CALLS.getAndIncrement() %% 2 == 0; }
 
                 @Tag(%1$s.class)
@@ -541,7 +562,7 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
 
                 @Root
                 @DefaultComponent
-                default Lifecycle defaultRoot() {
+                default SwitchingRoot defaultRoot(FallbackResource resource, SharedResource shared) {
                     if (CALLS.get() == 1) {
                         throw new AssertionError("Default factory ran while the override was selected");
                     }
@@ -550,10 +571,10 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
 
                 @Root
                 @Conditional(tag = %1$s.class)
-                default Lifecycle overrideRoot() { return service("override"); }
+                default SwitchingRoot overrideRoot(OverrideResource resource, SharedResource shared) { return service("override"); }
 
-                private Lifecycle service(String name) {
-                    return new Lifecycle() {
+                private SwitchingRoot service(String name) {
+                    return new SwitchingRoot() {
                         public void init() {
                             if (!ACTIVE.compareAndSet(null, name)) {
                                 throw new AssertionError("Overlapping roots");
@@ -574,10 +595,12 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                 }
             }
             """.formatted(FAILED, MatchesCondition.class.getCanonicalName()));
+        var live = (java.util.Set<?>) compileResult.loadClass("ExampleApplication").getField("LIVE").get(null);
         var graph = draw.copy().init();
+        Assertions.assertThat(live).isEqualTo(java.util.Set.of("override", "shared"));
         var nodes = graph.draw().getNodes();
         var config = nodes.stream().filter(n -> n.type().equals(Boolean.class)).findFirst().orElseThrow();
-        var roots = nodes.stream().filter(n -> n.type().equals(Lifecycle.class)).toList();
+        var roots = nodes.stream().filter(n -> n.type().getTypeName().endsWith("$SwitchingRoot")).toList();
         var override = roots.stream().filter(n -> {
             try { return graph.get(n).toString().equals("override"); }
             catch (IllegalStateException _) { return false; }
@@ -587,11 +610,13 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
 
         graph.refresh(config);
         Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
+        Assertions.assertThat(live).isEqualTo(java.util.Set.of("default", "shared"));
         Assertions.assertThatThrownBy(() -> graph.get(override)).hasMessageContaining("condition failed");
         graph.refresh(config);
         Assertions.assertThat(graph.get(override).toString()).isEqualTo("override");
 
         Assertions.assertThatThrownBy(() -> graph.refresh(config)).hasMessageContaining("Start failed");
+        Assertions.assertThat(live).isEqualTo(java.util.Set.of("shared"));
         Assertions.assertThatThrownBy(() -> graph.get(fallback)).hasMessageContaining("condition failed");
         Assertions.assertThatThrownBy(() -> graph.get(override)).hasMessageContaining("condition failed");
         graph.refresh(config);
@@ -599,11 +624,13 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
         graph.refresh(config);
         Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
         Assertions.assertThatThrownBy(() -> graph.refresh(config)).hasMessageContaining("Start failed");
+        Assertions.assertThat(live).isEqualTo(java.util.Set.of("shared"));
         Assertions.assertThatThrownBy(() -> graph.get(fallback)).hasMessageContaining("condition failed");
         Assertions.assertThatThrownBy(() -> graph.get(override)).hasMessageContaining("condition failed");
         graph.refresh(config);
         Assertions.assertThat(graph.get(fallback).toString()).isEqualTo("default");
         graph.release();
+        Assertions.assertThat(live).isEmpty();
     }
 
     @Test
@@ -625,6 +652,31 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                     interface B {}
                     interface C {}
                     interface NeedsA {}
+                    interface NeedsCResource {}
+                    java.util.Set<String> LIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+                    class Resource implements Lifecycle {
+                        private final String name;
+                        Resource(String name) { this.name = name; }
+                        public void init() {
+                            if (!LIVE.add(name)) throw new AssertionError("Resource recreated: " + name);
+                        }
+                        public void release() {
+                            if (!LIVE.remove(name)) throw new AssertionError("Resource released twice: " + name);
+                        }
+                    }
+                    final class AResource extends Resource { AResource() { super("A"); } }
+                    final class BResource extends Resource { BResource() { super("B"); } }
+                    final class CResource extends Resource { CResource() { super("C"); } }
+                    final class FallbackResource extends Resource { FallbackResource() { super("default"); } }
+                    final class SharedResource extends Resource { SharedResource() { super("shared"); } }
+
+                    default AResource aResource() { return new AResource(); }
+                    default BResource bResource() { return new BResource(); }
+                    default CResource cResource() { return new CResource(); }
+                    default FallbackResource fallbackResource() { return new FallbackResource(); }
+                    default SharedResource sharedResource() { return new SharedResource(); }
+
                     default Integer config() { return CONFIG.get(); }
                     @Tag(A.class)
                     default GraphCondition aEnabled(Integer config) { return () -> select(config, 1); }
@@ -636,11 +688,11 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                     default GraphCondition needsA(Integer config) { return () -> select(config, 8); }
 
                     @Conditional(tag = A.class)
-                    default A a() { return service("A", false); }
+                    default A a(AResource resource, SharedResource shared) { return service("A", false); }
                     @Conditional(tag = B.class)
-                    default Service b(Integer config) { return service("B", (config & 16) != 0); }
+                    default Service b(Integer config, BResource resource, SharedResource shared) { return service("B", (config & 16) != 0); }
                     @Conditional(tag = C.class)
-                    default Service c() { return service("C", false); }
+                    default Service c(CResource resource, SharedResource shared) { return service("C", false); }
 
                     %s
 
@@ -660,6 +712,13 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                     @Root
                     @Conditional(tag = NeedsA.class)
                     default Long concrete(A a) { return 1L; }
+
+                    @Tag(NeedsCResource.class)
+                    default GraphCondition needsCResource(Integer config) { return () -> select(config, 32); }
+
+                    @Root
+                    @Conditional(tag = NeedsCResource.class)
+                    default Double independent(CResource resource) { return 1.0; }
 
                     private static GraphCondition.ConditionResult select(int config, int mask) {
                         return (config & mask) != 0 ? GraphCondition.ConditionResult.matched("on")
@@ -683,11 +742,15 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
                         };
                     }
                 }
-                """.formatted(withDefault ? "@DefaultComponent default Service fallback() { return service(\"default\", false); }" : ""));
+                """.formatted(withDefault ? "@DefaultComponent default Service fallback(FallbackResource resource, SharedResource shared) { return service(\"default\", false); }" : ""));
             var app = compileResult.loadClass("ExampleApplication");
             var config = (java.util.concurrent.atomic.AtomicInteger) app.getField("CONFIG").get(null);
             var active = (java.util.concurrent.atomic.AtomicReference<?>) app.getField("ACTIVE").get(null);
+            var live = (java.util.Set<?>) app.getField("LIVE").get(null);
             var graph = draw.copy().init();
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("A", "shared"));
+            var sharedNode = graph.draw().getNodes().stream().filter(n -> n.type().getTypeName().endsWith("$SharedResource")).findFirst().orElseThrow();
+            var shared = graph.get(sharedNode);
             var configNode = graph.draw().getNodes().stream().filter(n -> n.type().equals(Integer.class)).findFirst().orElseThrow();
             var selected = graph.draw().getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().orElseThrow();
 
@@ -707,13 +770,26 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
             config.set(2);
             graph.refresh(configNode);
             Assertions.assertThat(graph.get(selected)).isEqualTo("B");
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("B", "shared"));
             config.set(4);
             graph.refresh(configNode);
             Assertions.assertThat(graph.get(selected)).isEqualTo("C");
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("C", "shared"));
+            var cResourceNode = graph.draw().getNodes().stream().filter(n -> n.type().getTypeName().endsWith("$CResource")).findFirst().orElseThrow();
+            var cResource = graph.get(cResourceNode);
+            config.set(33);
+            graph.refresh(configNode);
+            Assertions.assertThat(graph.get(selected)).isEqualTo("A");
+            Assertions.assertThat(graph.get(cResourceNode)).isSameAs(cResource);
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("A", "C", "shared"));
+            config.set(4);
+            graph.refresh(configNode);
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("C", "shared"));
             config.set(0);
             if (withDefault) {
                 graph.refresh(configNode);
                 Assertions.assertThat(graph.get(selected)).isEqualTo("default");
+                Assertions.assertThat(live).isEqualTo(java.util.Set.of("default", "shared"));
             } else {
                 Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessageContaining("None of conditional");
                 Assertions.assertThat(active.get()).isEqualTo("C");
@@ -721,10 +797,14 @@ public class ConditionalComponentTest extends AbstractKoraAppTest {
             config.set(18);
             Assertions.assertThatThrownBy(() -> graph.refresh(configNode)).hasMessageContaining("Start failed");
             Assertions.assertThat(active.get()).isNull();
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("shared"));
             config.set(1);
             graph.refresh(configNode);
             Assertions.assertThat(graph.get(selected)).isEqualTo("A");
+            Assertions.assertThat(live).isEqualTo(java.util.Set.of("A", "shared"));
+            Assertions.assertThat(graph.get(sharedNode)).isSameAs(shared);
             graph.release();
+            Assertions.assertThat(live).isEmpty();
         }
     }
 }

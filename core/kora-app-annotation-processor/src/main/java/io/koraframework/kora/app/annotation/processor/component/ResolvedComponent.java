@@ -17,6 +17,7 @@ public final class ResolvedComponent {
     private static final ClassName UNCONDITIONALLY = ClassName.get(ResolvedComponents.class);
 
     private int index;
+    private boolean root;
     private final ComponentDeclaration declaration;
     private final TypeMirror type;
     private final @Nullable String tag;
@@ -119,8 +120,11 @@ public final class ResolvedComponent {
      * Root is created regardless of conditions of components that depend on it
      */
     public void markRoot() {
+        this.root = true;
         this.addParentCondition(Set.of(UNCONDITIONALLY));
     }
+
+    public boolean isRoot() { return this.root; }
 
     /**
      * @return true if conditions of any dependency have changed

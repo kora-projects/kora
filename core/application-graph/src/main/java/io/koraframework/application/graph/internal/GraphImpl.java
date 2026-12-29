@@ -26,6 +26,13 @@ public final class GraphImpl implements InitializedGraph {
     private final Logger logger;
     private final Map<Integer, Integer> exclusiveRoots;
     private final Map<Integer, RequiredSelection> requiredSelections;
+    private final Set<Integer> activationRoots;
+    private final Set<Integer> activationConditions;
+    private final Map<Integer, List<Integer>> activationDependencies;
+    private final Set<Integer> branchDependencies;
+    private final List<List<Integer>> activationDependents;
+    private final List<List<Integer>> activationEdges;
+
     public record RequiredSelection(List<Integer> candidates, boolean fallbackLast, List<Integer> consumers, Map<Integer, List<Integer>> requiredBy) {}
     private final Set<Integer> refreshListenerNodes = new HashSet<>();
 
@@ -38,10 +45,11 @@ public final class GraphImpl implements InitializedGraph {
     }
 
     public GraphImpl(ApplicationGraphDraw draw, Map<Integer, Integer> exclusiveRoots) {
-        this(draw, exclusiveRoots, List.of());
+        this(draw, exclusiveRoots, List.of(), Set.of(), Set.of(), Map.of());
     }
 
-    public GraphImpl(ApplicationGraphDraw draw, Map<Integer, Integer> exclusiveRoots, List<RequiredSelection> selections) {
+    public GraphImpl(ApplicationGraphDraw draw, Map<Integer, Integer> exclusiveRoots, List<RequiredSelection> selections,
+                     Set<Integer> activationRoots, Set<Integer> activationConditions, Map<Integer, List<Integer>> extraDependencies) {
         this.draw = draw;
         this.exclusiveRoots = Map.copyOf(exclusiveRoots);
         var requiredSelections = new HashMap<Integer, RequiredSelection>();
@@ -52,8 +60,58 @@ public final class GraphImpl implements InitializedGraph {
             }
         }
         this.requiredSelections = Map.copyOf(requiredSelections);
+        this.activationRoots = Set.copyOf(activationRoots);
+        this.activationConditions = Set.copyOf(activationConditions);
+        this.activationDependencies = Map.copyOf(extraDependencies);
+        var dependencies = new ArrayList<List<Integer>>(draw.size());
+        var dependents = new ArrayList<List<Integer>>(draw.size());
+        var switchingNodes = new HashSet<>(requiredSelections.keySet());
+        switchingNodes.addAll(exclusiveRoots.keySet());
+        if (!switchingNodes.isEmpty() && !activationRoots.isEmpty()) {
+            for (int i = 0; i < draw.size(); i++) {
+                dependents.add(new ArrayList<>());
+            }
+            for (var entry : draw.getNodes()) {
+                var node = (NodeImpl<?>) entry;
+                var edges = new LinkedHashSet<>(extraDependencies.getOrDefault(node.index, List.of()));
+                for (var dependency : node.createDependencies) {
+                    edges.add(toImpl(draw, dependency).index);
+                }
+                for (var dependency : node.refreshDependencies) {
+                    edges.add(toImpl(draw, dependency).index);
+                }
+                for (var interceptor : node.interceptors) {
+                    edges.add(toImpl(draw, interceptor).index);
+                }
+                dependencies.add(List.copyOf(edges));
+                for (var dependency : edges) {
+                    dependents.get(dependency).add(node.index);
+                }
+            }
+            var guarded = transitiveDependencies(dependencies, switchingNodes);
+            guarded.removeAll(transitiveDependencies(dependencies, activationConditions));
+            guarded.removeAll(switchingNodes);
+            this.branchDependencies = Set.copyOf(guarded);
+        } else {
+            this.branchDependencies = Set.of();
+        }
+        this.activationDependents = dependents;
+        this.activationEdges = dependencies;
+
         this.logger = LoggerFactory.getLogger(this.draw.getRoot());
         this.objects = new AtomicReferenceArray<>(this.draw.size());
+    }
+
+    private static Set<Integer> transitiveDependencies(List<List<Integer>> dependencies, Set<Integer> initial) {
+        var pending = new ArrayDeque<>(initial);
+        var visited = new HashSet<Integer>();
+        while (!pending.isEmpty()) {
+            var index = pending.removeFirst();
+            if (visited.add(index)) {
+                pending.addAll(dependencies.get(index));
+            }
+        }
+        return visited;
     }
 
     @Override
@@ -553,6 +611,11 @@ public final class GraphImpl implements InitializedGraph {
                     return;
                 }
             }
+            var gatedDependency = this.rootGraph.branchDependencies.contains(node.index);
+            if (gatedDependency && !this.isBranchDependencyNeeded(node.index)) {
+                this.deactivate(node, oldObject, new GraphCondition.ConditionResult.Failed("No active component needs this branch dependency"));
+                return;
+            }
             for (var dependencyNode : node.createDependencies) {
                 try {
                     var init = this.inits.get(toImpl(rootGraph.draw, dependencyNode).index);
@@ -573,6 +636,11 @@ public final class GraphImpl implements InitializedGraph {
                 var dependencyChanged = false;
                 for (var dependency : node.refreshDependencies) {
                     var dependencyIndex = toImpl(rootGraph.draw, dependency).index;
+                    if (gatedDependency && this.rootGraph.activationConditions.contains(dependencyIndex)
+                        && !this.rootGraph.activationDependencies.getOrDefault(node.index, List.of()).contains(dependencyIndex)) {
+                        // The activation check already evaluated the guard. Its identity does not change the resource.
+                        continue;
+                    }
                     this.awaitInit(dependencyIndex, dependency);
                     if (rootGraph.objects.get(dependencyIndex) != this.tmpArray.get(dependencyIndex)) {
                         dependencyChanged = true;
@@ -585,7 +653,7 @@ public final class GraphImpl implements InitializedGraph {
                         break;
                     }
                 }
-                if (!dependencyChanged && !(selected == node.index && oldObject instanceof ConditionFailedGraphValue)
+                if (!dependencyChanged && !((gatedDependency || selected == node.index) && oldObject instanceof ConditionFailedGraphValue)
                     && !this.retryStoppedRoot(node)) {
                     return;
                 }
@@ -616,7 +684,11 @@ public final class GraphImpl implements InitializedGraph {
             }
             var peer = this.rootGraph.exclusiveRoots.get(node.index);
             if (peer != null) {
-                this.stopExclusiveRoot(peer);
+                if (this.rootGraph.activationEdges.isEmpty()) {
+                    this.stopExclusiveRoot(peer);
+                } else {
+                    this.stopSelectionBranch(peer);
+                }
             }
             var newObject = Objects.requireNonNull(node.factory.get(this));
             if (!this.stoppedForReplacement(node.index) && this.isUnchanged(newObject, oldObject)) {
@@ -658,6 +730,36 @@ public final class GraphImpl implements InitializedGraph {
                 }
             }
             this.tmpArray.set(node.index, newObject);
+        }
+
+        private boolean isBranchDependencyNeeded(int index) throws Exception {
+            var pending = new ArrayDeque<Integer>();
+            var visited = new BitSet(this.rootGraph.draw.size());
+            var nodes = this.rootGraph.draw.getNodes();
+            pending.add(index);
+            while (!pending.isEmpty()) {
+                var next = pending.removeFirst();
+                if (visited.get(next)) {
+                    continue;
+                }
+                visited.set(next);
+                var selection = this.rootGraph.requiredSelections.get(next);
+                if (selection != null) {
+                    var selected = this.awaitRequiredSelection(selection);
+                    if (selected >= 0 && selected != next) {
+                        continue;
+                    }
+                }
+                var condition = nodes.get(next).condition();
+                if (condition != null && condition.apply(this) instanceof GraphCondition.ConditionResult.Failed) {
+                    continue;
+                }
+                if (this.rootGraph.activationRoots.contains(next)) {
+                    return true;
+                }
+                pending.addAll(this.rootGraph.activationDependents.get(next));
+            }
+            return false;
         }
 
         private int awaitRequiredSelection(RequiredSelection selection) throws Exception {
@@ -760,8 +862,22 @@ public final class GraphImpl implements InitializedGraph {
             return this.rootGraph.objects.get(index) instanceof ConditionFailedGraphValue inactive && inactive.stoppedForReplacement();
         }
 
-        private void stopSelectionBranch(int previousIndex) {
+        private void stopSelectionBranch(int previousIndex) throws Exception {
             var oldObjects = this.rootGraph.objects;
+            var active = oldObjects.get(previousIndex);
+            if (active == null || active instanceof ConditionFailedGraphValue) {
+                return;
+            }
+            var unusedDependencies = new BitSet(oldObjects.length());
+            if (!this.rootGraph.activationEdges.isEmpty()) {
+                for (var dependency : transitiveDependencies(this.rootGraph.activationEdges, Set.of(previousIndex))) {
+                    var oldDependency = oldObjects.get(dependency);
+                    if (this.rootGraph.branchDependencies.contains(dependency) && oldDependency != null
+                        && !(oldDependency instanceof ConditionFailedGraphValue) && !this.isBranchDependencyNeeded(dependency)) {
+                        unusedDependencies.set(dependency);
+                    }
+                }
+            }
             synchronized (this.selectionReleaseLock) {
                 var previous = oldObjects.get(previousIndex);
                 if (previous == null || previous instanceof ConditionFailedGraphValue) {
@@ -789,6 +905,12 @@ public final class GraphImpl implements InitializedGraph {
                     this.rootGraph.releaseNodes(oldObjects, retired);
                 } finally {
                     retired.stream().forEach(index -> oldObjects.set(index, inactive));
+                }
+                unusedDependencies.andNot(retired);
+                try {
+                    this.rootGraph.releaseNodes(oldObjects, unusedDependencies);
+                } finally {
+                    unusedDependencies.stream().forEach(index -> oldObjects.set(index, inactive));
                 }
             }
         }
@@ -863,6 +985,7 @@ public final class GraphImpl implements InitializedGraph {
         private List<Throwable> init(int startFrom) {
             var nodes = this.rootGraph.draw.getNodes();
             var first = this.rootGraph.requiredSelections.keySet().stream().mapToInt(Integer::intValue).min().orElse(startFrom);
+            first = Math.min(first, this.rootGraph.branchDependencies.stream().mapToInt(Integer::intValue).min().orElse(startFrom));
             first = Math.min(first, startFrom);
             for (int i = first; i < nodes.size(); i++) {
                 // TestKoraAppGraph may access nodes in a weird order so let's predefine futures here

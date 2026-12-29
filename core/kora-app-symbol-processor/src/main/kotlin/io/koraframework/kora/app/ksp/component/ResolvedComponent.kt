@@ -54,10 +54,14 @@ class ResolvedComponent(
         return changed
     }
 
+    internal var isRoot: Boolean = false
+        private set
+
     /**
      * Root is created regardless of conditions of components that depend on it
      */
     fun markRoot() {
+        this.isRoot = true
         this.addParentCondition(setOf(unconditionally))
     }
 

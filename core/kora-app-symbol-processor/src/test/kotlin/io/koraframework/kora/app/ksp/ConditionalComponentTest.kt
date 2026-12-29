@@ -1,7 +1,6 @@
 package io.koraframework.kora.app.ksp
 
 import io.koraframework.application.graph.GraphCondition
-import io.koraframework.application.graph.Lifecycle
 import io.koraframework.ksp.common.CompilationErrorException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -523,7 +522,23 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
                 companion object {
                     private val calls = java.util.concurrent.atomic.AtomicInteger()
                     private val active = java.util.concurrent.atomic.AtomicReference<String>()
+                    private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+                    fun resources(): Set<String> = live
                 }
+
+                interface SwitchingRoot : Lifecycle
+
+                open class Resource(private val name: String) : Lifecycle {
+                    override fun init() { check(live.add(name)) { "Resource recreated: " + name } }
+                    override fun release() { check(live.remove(name)) { "Resource released twice: " + name } }
+                }
+                class FallbackResource : Resource("default")
+                class OverrideResource : Resource("override")
+                class SharedResource : Resource("shared")
+
+                fun fallbackResource(): FallbackResource = FallbackResource()
+                fun overrideResource(): OverrideResource = OverrideResource()
+                fun sharedResource(): SharedResource = SharedResource()
 
                 fun config(): Boolean = calls.getAndIncrement() % 2 == 0
 
@@ -535,16 +550,16 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
 
                 @Root
                 @DefaultComponent
-                fun defaultRoot(): Lifecycle {
+                fun defaultRoot(resource: FallbackResource, shared: SharedResource): SwitchingRoot {
                     check(calls.get() != 1) { "Default factory ran while the override was selected" }
                     return service("default")
                 }
 
                 @Root
                 @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
-                fun overrideRoot(): Lifecycle = service("override")
+                fun overrideRoot(resource: OverrideResource, shared: SharedResource): SwitchingRoot = service("override")
 
-                private fun service(name: String): Lifecycle = object : Lifecycle {
+                private fun service(name: String): SwitchingRoot = object : SwitchingRoot {
                     override fun init() {
                         check(active.compareAndSet(null, name)) { "Overlapping roots" }
                         check(calls.get() != 4 && calls.get() != 7) { "Start failed" }
@@ -559,21 +574,26 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
             }
             """.trimIndent()
         )
+        val companion = loadClass("ExampleApplication").getField("Companion").get(null)
+        val live = companion.javaClass.getMethod("resources").invoke(companion) as Set<*>
         val graph = draw.copy().init()
+        assertThat(live).isEqualTo(setOf("override", "shared"))
         val nodes = graph.draw().nodes
         val config = nodes.single { it.type() == Boolean::class.java || it.type() == Boolean::class.javaObjectType }
-        val roots = nodes.filter { it.type() == Lifecycle::class.java }
+        val roots = nodes.filter { it.type().typeName.endsWith("\$SwitchingRoot") }
         val override = roots.single { runCatching { graph.get(it).toString() }.getOrNull() == "override" }
         val fallback = roots.single { it != override }
         org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(fallback) }.hasMessageContaining("condition failed")
 
         graph.refresh(config)
         assertThat(graph.get(fallback).toString()).isEqualTo("default")
+        assertThat(live).isEqualTo(setOf("default", "shared"))
         org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(override) }.hasMessageContaining("condition failed")
         graph.refresh(config)
         assertThat(graph.get(override).toString()).isEqualTo("override")
 
         org.assertj.core.api.Assertions.assertThatThrownBy { graph.refresh(config) }.hasMessageContaining("Start failed")
+        assertThat(live).isEqualTo(setOf("shared"))
         org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(fallback) }.hasMessageContaining("condition failed")
         org.assertj.core.api.Assertions.assertThatThrownBy { graph.get(override) }.hasMessageContaining("condition failed")
         graph.refresh(config)
@@ -581,17 +601,19 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
         graph.refresh(config)
         assertThat(graph.get(fallback).toString()).isEqualTo("default")
         assertThatThrownBy { graph.refresh(config) }.hasMessageContaining("Start failed")
+        assertThat(live).isEqualTo(setOf("shared"))
         assertThatThrownBy { graph.get(fallback) }.hasMessageContaining("condition failed")
         assertThatThrownBy { graph.get(override) }.hasMessageContaining("condition failed")
         graph.refresh(config)
         assertThat(graph.get(fallback).toString()).isEqualTo("default")
         graph.release()
+        assertThat(live).isEmpty()
     }
 
     @Test
     fun testRequiredSelectionSwitchesAmongThreeNodes() {
         for (withDefault in listOf(false, true)) {
-            val fallback = if (withDefault) """@DefaultComponent fun fallback(): Service = service("default", false)""" else ""
+            val fallback = if (withDefault) """@DefaultComponent fun fallback(resource: FallbackResource, shared: SharedResource): Service = service("default", false)""" else ""
             val draw = compile(
                 """
                 @KoraApp
@@ -600,6 +622,7 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
                         @JvmField val CONFIG = java.util.concurrent.atomic.AtomicInteger(1)
                         @JvmField val CONSUMERS = java.util.concurrent.atomic.AtomicInteger()
                         @JvmField val ACTIVE_COUNT = java.util.concurrent.atomic.AtomicInteger()
+                        @JvmField val LIVE = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
                         @JvmField val ACTIVE = java.util.concurrent.atomic.AtomicReference<String>()
                     }
 
@@ -612,6 +635,24 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
                     interface B
                     interface C
                     interface NeedsA
+                    interface NeedsCResource
+
+                    open class Resource(private val name: String) : Lifecycle {
+                        override fun init() { check(LIVE.add(name)) { "Resource recreated: " + name } }
+                        override fun release() { check(LIVE.remove(name)) { "Resource released twice: " + name } }
+                    }
+                    class AResource : Resource("A")
+                    class BResource : Resource("B")
+                    class CResource : Resource("C")
+                    class FallbackResource : Resource("default")
+                    class SharedResource : Resource("shared")
+
+                    fun aResource(): AResource = AResource()
+                    fun bResource(): BResource = BResource()
+                    fun cResource(): CResource = CResource()
+                    fun fallbackResource(): FallbackResource = FallbackResource()
+                    fun sharedResource(): SharedResource = SharedResource()
+
                     fun config(): Int = CONFIG.get()
                     @Tag(A::class)
                     fun aEnabled(config: Int): GraphCondition = GraphCondition { select(config, 1) }
@@ -623,11 +664,11 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
                     fun needsA(config: Int): GraphCondition = GraphCondition { select(config, 8) }
 
                     @Conditional(tag = A::class)
-                    fun a(): A = service("A", false)
+                    fun a(resource: AResource, shared: SharedResource): A = service("A", false)
                     @Conditional(tag = B::class)
-                    fun b(config: Int): Service = service("B", (config and 16) != 0)
+                    fun b(config: Int, resource: BResource, shared: SharedResource): Service = service("B", (config and 16) != 0)
                     @Conditional(tag = C::class)
-                    fun c(): Service = service("C", false)
+                    fun c(resource: CResource, shared: SharedResource): Service = service("C", false)
 
                     $fallback
 
@@ -643,6 +684,13 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
                     @Root
                     @Conditional(tag = NeedsA::class)
                     fun concrete(a: A): Long = 1L
+
+                    @Tag(NeedsCResource::class)
+                    fun needsCResource(config: Int): GraphCondition = GraphCondition { select(config, 32) }
+
+                    @Root
+                    @Conditional(tag = NeedsCResource::class)
+                    fun independent(resource: CResource): Double = 1.0
 
                     private fun select(config: Int, mask: Int): GraphCondition.ConditionResult =
                         if ((config and mask) != 0) GraphCondition.ConditionResult.matched("on")
@@ -668,7 +716,11 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
             val app = loadClass("ExampleApplication")
             val config = app.getField("CONFIG").get(null) as java.util.concurrent.atomic.AtomicInteger
             val active = app.getField("ACTIVE").get(null) as java.util.concurrent.atomic.AtomicReference<*>
+            val live = app.getField("LIVE").get(null) as Set<*>
             val graph = draw.copy().init()
+            assertThat(live).isEqualTo(setOf("A", "shared"))
+            val sharedNode = graph.draw().nodes.single { it.type().typeName.endsWith("\$SharedResource") }
+            val shared = graph.get(sharedNode)
             val configNode = graph.draw().nodes.single { it.type() == Int::class.java || it.type() == Int::class.javaObjectType }
             val selected = graph.draw().nodes.single { it.type() == String::class.java }
 
@@ -688,13 +740,26 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
             config.set(2)
             graph.refresh(configNode)
             assertThat(graph.get(selected)).isEqualTo("B")
+            assertThat(live).isEqualTo(setOf("B", "shared"))
             config.set(4)
             graph.refresh(configNode)
             assertThat(graph.get(selected)).isEqualTo("C")
+            assertThat(live).isEqualTo(setOf("C", "shared"))
+            val cResourceNode = graph.draw().nodes.single { it.type().typeName.endsWith("\$CResource") }
+            val cResource = graph.get(cResourceNode)
+            config.set(33)
+            graph.refresh(configNode)
+            assertThat(graph.get(selected)).isEqualTo("A")
+            assertThat(graph.get(cResourceNode)).isSameAs(cResource)
+            assertThat(live).isEqualTo(setOf("A", "C", "shared"))
+            config.set(4)
+            graph.refresh(configNode)
+            assertThat(live).isEqualTo(setOf("C", "shared"))
             config.set(0)
             if (withDefault) {
                 graph.refresh(configNode)
                 assertThat(graph.get(selected)).isEqualTo("default")
+                assertThat(live).isEqualTo(setOf("default", "shared"))
             } else {
                 assertThatThrownBy { graph.refresh(configNode) }.hasMessageContaining("None of conditional")
                 assertThat(active.get()).isEqualTo("C")
@@ -702,10 +767,14 @@ class ConditionalComponentTest : AbstractKoraAppProcessorTest() {
             config.set(18)
             assertThatThrownBy { graph.refresh(configNode) }.hasMessageContaining("Start failed")
             assertThat(active.get()).isNull()
+            assertThat(live).isEqualTo(setOf("shared"))
             config.set(1)
             graph.refresh(configNode)
             assertThat(graph.get(selected)).isEqualTo("A")
+            assertThat(live).isEqualTo(setOf("A", "shared"))
+            assertThat(graph.get(sharedNode)).isSameAs(shared)
             graph.release()
+            assertThat(live).isEmpty()
         }
     }
 }

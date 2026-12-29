@@ -175,6 +175,34 @@ class GraphFileGenerator(
             }
         }
 
+        if (selectionGroups.isNotEmpty() || components.any { it.conditionalRootOverride != null }) {
+            fun references(nodes: Collection<ResolvedComponent>): CodeBlock {
+                val result = CodeBlock.builder()
+                nodes.forEachIndexed { index, node ->
+                    if (index > 0) result.add(", ")
+                    result.add("%L", node.nodeRef("_"))
+                }
+                return result.build()
+            }
+            initBlock.addStatement("graphDraw.setActivationRoots(listOf(%L), listOf(%L))",
+                references(components.filter { it.isRoot }), references(components.filter { it in conditions.values }))
+            for (component in components) {
+                val activationDependencies = linkedSetOf<ResolvedComponent>()
+                for (dependency in component.dependencies) {
+                    when (dependency) {
+                        is ComponentDependency.SingleDependency -> dependency.component?.let(activationDependencies::add)
+                        is ComponentDependency.PromisedProxyParameterDependency -> activationDependencies.add(dependency.realDependency)
+                        is ComponentDependency.AllOfDependency -> dependency.resolvedDependencies.mapNotNullTo(activationDependencies) { it.component }
+                        is ComponentDependency.OneOfDependency -> dependency.dependencies.mapNotNullTo(activationDependencies) { it.component }
+                        else -> {}
+                    }
+                }
+                if (activationDependencies.isNotEmpty()) {
+                    initBlock.addStatement("graphDraw.addActivationDependencies(%L, listOf(%L))", component.nodeRef("_"), references(activationDependencies))
+                }
+            }
+        }
+
         val supplierMethodBuilder = FunSpec.builder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addCode("\nreturn graphDraw\n", declaration.simpleName.asString() + "Graph")

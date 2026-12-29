@@ -14,6 +14,9 @@ public class ApplicationGraphDraw {
     private final List<NodeImpl<?>> graphNodes = new ArrayList<>();
     private final Class<?> root;
     private final List<GraphImpl.RequiredSelection> requiredSelections = new ArrayList<>();
+    private final Set<Integer> activationRoots = new HashSet<>();
+    private final Set<Integer> activationConditions = new HashSet<>();
+    private final Map<Integer, List<Integer>> activationDependencies = new HashMap<>();
     private final Map<Integer, Integer> exclusiveRoots = new HashMap<>();
 
     public ApplicationGraphDraw(Class<?> root) {
@@ -92,8 +95,21 @@ public class ApplicationGraphDraw {
         requiredSelections.add(new GraphImpl.RequiredSelection(indexes, fallbackLast, new ArrayList<>(List.of(consumerIndex)), Map.copyOf(requirements)));
     }
 
+    /** Records roots and condition prerequisites for compiler-generated conditional selections. */
+    public void setActivationRoots(List<Node<?>> roots, List<Node<?>> conditions) {
+        roots.forEach(node -> this.activationRoots.add(((NodeImpl<?>) node).index));
+        conditions.forEach(node -> this.activationConditions.add(((NodeImpl<?>) node).index));
+    }
+
+    /** Records DI dependencies separately from the conditions that guard activation. */
+    public void addActivationDependencies(Node<?> node, List<Node<?>> dependencies) {
+        this.activationDependencies.put(((NodeImpl<?>) node).index,
+            dependencies.stream().map(dependency -> ((NodeImpl<?>) dependency).index).toList());
+    }
+
     public InitializedGraph init() {
-        var graph = new GraphImpl(this, this.exclusiveRoots, this.requiredSelections);
+        var graph = new GraphImpl(this, this.exclusiveRoots, this.requiredSelections,
+            this.activationRoots, this.activationConditions, this.activationDependencies);
         graph.init();
         return graph;
     }
@@ -190,6 +206,9 @@ public class ApplicationGraphDraw {
         }
         draw.exclusiveRoots.putAll(this.exclusiveRoots);
         draw.requiredSelections.addAll(this.requiredSelections);
+        draw.activationRoots.addAll(this.activationRoots);
+        draw.activationConditions.addAll(this.activationConditions);
+        draw.activationDependencies.putAll(this.activationDependencies);
         return draw;
     }
 
@@ -364,7 +383,8 @@ public class ApplicationGraphDraw {
         };
         for (var rootNode : rootNodes) {
             var casted = (NodeImpl<?>) rootNode;
-            visitor.accept(this.graphNodes.get(casted.index));
+            var subgraphRoot = (NodeImpl<?>) visitor.accept(this.graphNodes.get(casted.index));
+            subgraph.activationRoots.add(subgraphRoot.index);
         }
         this.exclusiveRoots.forEach((first, second) -> {
             var a = seen.get(first);
@@ -385,6 +405,13 @@ public class ApplicationGraphDraw {
                 }
             }
         }
+        this.activationRoots.stream().filter(seen::containsKey).map(seen::get).forEach(subgraph.activationRoots::add);
+        this.activationConditions.stream().filter(seen::containsKey).map(seen::get).forEach(subgraph.activationConditions::add);
+        this.activationDependencies.forEach((node, dependencies) -> {
+            if (seen.containsKey(node)) {
+                subgraph.activationDependencies.put(seen.get(node), dependencies.stream().filter(seen::containsKey).map(seen::get).toList());
+            }
+        });
         return subgraph;
     }
 }
