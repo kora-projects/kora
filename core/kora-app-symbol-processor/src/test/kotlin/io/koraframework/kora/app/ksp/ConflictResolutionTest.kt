@@ -283,13 +283,132 @@ class ConflictResolutionTest : AbstractKoraAppProcessorTest() {
             }
             """
         )
-        assertThat(draw.nodes).hasSize(3)
-
-        val defaultImpl = loadClass("DefaultTestImpl")
         val overrideImpl = loadClass("OverrideTestImpl")
         val graph = draw.init()
-        val values = draw.nodes.map { graph.get(it) }
-        assertThat(values).anyMatch { overrideImpl.isInstance(it) }
-        assertThat(values).noneMatch { defaultImpl.isInstance(it) }
+        val rootNode = draw.nodes.single { it.type() == Any::class.java }
+        assertThat(graph.get(rootNode)).isInstanceOf(overrideImpl)
+    }
+
+    @Test
+    fun testNonRootOverrideDoesNotReplaceDefaultRoot() {
+        testDefaultRootComponentOverride("", "default")
+    }
+
+    @Test
+    fun testDefaultRootComponentOverriddenByRootComponentIsNotCreated() {
+        testDefaultRootComponentOverride("@Root", "user")
+    }
+
+    private fun testDefaultRootComponentOverride(userAnnotation: String, expectedService: String) {
+        EVENTS.clear()
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication : TestModule {
+                $userAnnotation
+                fun userService(): TestModule.Service = TestModule.Service("user")
+            }
+            """.trimIndent(), """
+            @Module
+            interface TestModule {
+                class Service(val name: String) : Lifecycle {
+                    init { io.koraframework.kora.app.ksp.ConflictResolutionTest.EVENTS.add("create " + name) }
+                    override fun init() { io.koraframework.kora.app.ksp.ConflictResolutionTest.EVENTS.add("init " + name) }
+                    override fun release() {}
+                }
+
+                @Root
+                @DefaultComponent
+                fun defaultService(): Service = Service("default")
+            }
+            """.trimIndent()
+        )
+        draw.init()
+        assertThat(EVENTS).containsExactly("create " + expectedService, "init " + expectedService)
+    }
+
+    companion object {
+        @JvmField
+        val EVENTS: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+    }
+
+    @Test
+    fun testDefaultRootComponentSurvivesDisabledOverride() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Tag(io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun disabled(): GraphCondition = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition()
+
+                @Root
+                @DefaultComponent
+                fun defaultService(): String = "default"
+
+                @Root
+                @Conditional(tag = io.koraframework.kora.app.ksp.ConditionalComponentTest.FailedCondition::class)
+                fun overrideService(): String = "override"
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val defaultNode = draw.nodes.single { it.type() == String::class.java && it.condition()?.apply(graph) is io.koraframework.application.graph.GraphCondition.ConditionResult.Matched }
+        assertThat(graph.get(defaultNode)).isEqualTo("default")
+    }
+
+    @Test
+    fun testInheritedDiscoveredModuleRegistersEachFactoryOnce() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication : Left, Right {
+                @Root
+                fun root(values: All<Int>): String = values.joinToString()
+            }
+            """.trimIndent(),
+            """
+            @Module
+            interface Left : Shared
+            """.trimIndent(),
+            """
+            @Module
+            interface Right : Shared
+            """.trimIndent(),
+            """
+            @Module
+            interface Shared {
+                @Root
+                fun eager(): Long = 1L
+                fun ordinary(): Int = 2
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val root = draw.nodes.single { it.type() == String::class.java }
+        assertThat(graph.get(root)).isEqualTo("2")
+        assertThat(draw.nodes.count { graph.get(it) == 1L }).isEqualTo(1)
+    }
+
+    @Test
+    fun testAllOmitsDefaultRootWithUnconditionalOverride() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                @DefaultComponent
+                fun defaultService(): String = "default"
+
+                fun overrideService(): String = "override"
+
+                @Root
+                fun root(values: All<String>): StringBuilder = StringBuilder(values.joinToString())
+            }
+            """.trimIndent()
+        )
+        val graph = draw.init()
+        val root = draw.nodes.single { it.type() == StringBuilder::class.java }
+        assertThat(graph.get(root).toString()).isEqualTo("override")
+        assertThat(draw.nodes.count { it.type() == String::class.java }).isEqualTo(2)
     }
 }

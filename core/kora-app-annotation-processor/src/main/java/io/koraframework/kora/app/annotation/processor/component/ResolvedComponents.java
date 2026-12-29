@@ -69,7 +69,7 @@ public class ResolvedComponents {
                         yield max;
                     }
                     case ComponentDependency.TargetDependency targetDependency -> targetDependency.component().index();
-                    case ComponentDependency.ValueOfDependency valueOfDependency -> valueOfDependency.component().index();
+                    case ComponentDependency.ValueOfDependency valueOfDependency -> valueOfDependency.breaksCycle() ? 0 : valueOfDependency.component().index();
                     case ComponentDependency.WrappedTargetDependency wrappedTargetDependency -> wrappedTargetDependency.component().index();
                 };
 

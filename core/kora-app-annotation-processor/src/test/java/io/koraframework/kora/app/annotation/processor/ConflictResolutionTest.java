@@ -3,10 +3,28 @@ package io.koraframework.kora.app.annotation.processor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class ConflictResolutionTest extends AbstractKoraAppTest {
+    public static final List<String> EVENTS = new CopyOnWriteArrayList<>();
+
+    public static class LifecycleService implements io.koraframework.application.graph.Lifecycle {
+        private final String name;
+
+        public LifecycleService(String name) {
+            this.name = name;
+            EVENTS.add("create " + name);
+        }
+
+        @Override
+        public void init() {EVENTS.add("init " + name);}
+
+        @Override
+        public void release() {}
+    }
+
     @Test
     public void testMultipleComponentCandidates() {
         var result = compile(List.of(new KoraAppProcessor()), """
@@ -247,15 +265,168 @@ public class ConflictResolutionTest extends AbstractKoraAppTest {
                 default GraphCondition matches() { return new io.koraframework.kora.app.annotation.processor.ConditionalComponentTest.MatchesCondition(); }
             }
             """);
-        assertThat(draw.getNodes()).hasSize(3);
-
-        var defaultImpl = this.compileResult.loadClass("DefaultTestImpl");
         var overrideImpl = this.compileResult.loadClass("OverrideTestImpl");
-        var g = draw.init();
-        assertThat(draw.getNodes())
-            .extracting(g::get)
-            .anySatisfy(value -> assertThat(value).isInstanceOf(overrideImpl))
-            .noneSatisfy(value -> assertThat(value).isInstanceOf(defaultImpl));
+        var graph = draw.init();
+        var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(Object.class)).findFirst().orElseThrow();
+        assertThat(graph.get(rootNode)).isInstanceOf(overrideImpl);
     }
 
+    @Test
+    public void testNonRootOverrideDoesNotReplaceDefaultRoot() {
+        EVENTS.clear();
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends TestModule {
+                default TestModule.Service userService() { return new TestModule.Service("user"); }
+            }
+            """, """
+            @Module
+            public interface TestModule {
+                final class Service extends io.koraframework.kora.app.annotation.processor.ConflictResolutionTest.LifecycleService {
+                    public Service(String name) { super(name); }
+                }
+
+                @Root
+                @DefaultComponent
+                default Service defaultService() { return new Service("default"); }
+            }
+            """);
+        draw.init();
+        assertThat(EVENTS).containsExactly("create default", "init default");
+    }
+
+    @Test
+    public void testNonRootOverrideIsInjectedAlongsideDefaultRoot() {
+        EVENTS.clear();
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends TestModule {
+                @Root
+                default String root(TestModule.Service service) { return service == null ? "missing" : "injected"; }
+
+                default TestModule.Service userService() { return new TestModule.Service("user"); }
+            }
+            """, """
+            @Module
+            public interface TestModule {
+                final class Service extends io.koraframework.kora.app.annotation.processor.ConflictResolutionTest.LifecycleService {
+                    public Service(String name) { super(name); }
+                }
+
+                @Root
+                @DefaultComponent
+                default Service defaultService() { return new Service("default"); }
+            }
+            """);
+        var graph = draw.init();
+        var rootNode = draw.getNodes().stream().filter(n -> n.type().equals(String.class)).findFirst().orElseThrow();
+        assertThat(graph.get(rootNode)).isEqualTo("injected");
+        assertThat(EVENTS).containsExactlyInAnyOrder("create default", "init default", "create user", "init user");
+    }
+
+    @Test
+    public void testDefaultRootComponentOverriddenByRootComponentIsNotCreated() {
+        EVENTS.clear();
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends TestModule {
+                @Root
+                default TestModule.Service userService() { return new TestModule.Service("user"); }
+            }
+            """, """
+            @Module
+            public interface TestModule {
+                final class Service extends io.koraframework.kora.app.annotation.processor.ConflictResolutionTest.LifecycleService {
+                    public Service(String name) { super(name); }
+                }
+
+                @Root
+                @DefaultComponent
+                default Service defaultService() { return new Service("default"); }
+            }
+            """);
+        draw.init();
+        assertThat(EVENTS).containsExactly("create user", "init user");
+    }
+
+    @Test
+    public void testDefaultRootComponentSurvivesDisabledOverride() {
+        var failed = ConditionalComponentTest.FailedCondition.class.getCanonicalName();
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Tag(%1$s.class)
+                default GraphCondition disabled() { return new %1$s(); }
+
+                @Root
+                @DefaultComponent
+                default String defaultService() { return "default"; }
+
+                @Root
+                @Conditional(tag = %1$s.class)
+                default String overrideService() { return "override"; }
+            }
+            """.formatted(failed));
+        var graph = draw.init();
+        var defaultNode = draw.getNodes().stream()
+            .filter(node -> node.type().equals(String.class) && node.condition().apply(graph) instanceof io.koraframework.application.graph.GraphCondition.ConditionResult.Matched)
+            .findFirst().orElseThrow();
+        assertThat(graph.get(defaultNode)).isEqualTo("default");
+    }
+
+    @Test
+    public void testInheritedDiscoveredModuleRegistersEachFactoryOnce() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication extends Left, Right {
+                @Root
+                default String root(All<Integer> values) { return values.toString(); }
+            }
+            """, """
+            @Module
+            public interface Left extends Shared {}
+            """, """
+            @Module
+            public interface Right extends Shared {}
+            """, """
+            @Module
+            public interface Shared {
+                @Root
+                default Long eager() { return 1L; }
+
+                default Integer ordinary() { return 2; }
+            }
+            """);
+        var graph = draw.init();
+        assertThat(draw.getNodes().stream().filter(n -> n.type().equals(Long.class)).map(graph::get).toList())
+            .isEqualTo(java.util.List.of(1L));
+        assertThat(draw.getNodes().stream().filter(n -> n.type().equals(Integer.class)).map(graph::get).toList())
+            .isEqualTo(java.util.List.of(2));
+    }
+
+    @Test
+    public void testAllOmitsDefaultRootWithUnconditionalOverride() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                @DefaultComponent
+                default String defaultService() { return "default"; }
+
+                default String overrideService() { return "override"; }
+
+                @Root
+                default Long root(All<String> values) {
+                    var iterator = values.iterator();
+                    if (!iterator.hasNext() || !iterator.next().equals("override") || iterator.hasNext()) {
+                        throw new AssertionError("Expected exactly one override");
+                    }
+                    return 1L;
+                }
+            }
+            """);
+        var graph = draw.init();
+        assertThat(draw.getNodes().stream().filter(n -> n.type().equals(String.class)).map(graph::get).toList())
+            .hasSize(2);
+    }
 }

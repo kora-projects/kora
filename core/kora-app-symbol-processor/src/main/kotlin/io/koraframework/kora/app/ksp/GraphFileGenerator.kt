@@ -15,6 +15,7 @@ import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration
 import io.koraframework.kora.app.ksp.declaration.ModuleDeclaration
 import io.koraframework.kora.app.ksp.interceptor.ComponentInterceptors
 import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import java.lang.reflect.ParameterizedType
@@ -121,6 +122,87 @@ class GraphFileGenerator(
             initBlock.add(")\n")
         }
 
+        for (component in components) {
+            component.conditionalRootOverride?.let {
+                initBlock.addStatement("graphDraw.addExclusiveRootPair(%L, %L)", component.nodeRef("_"), it.nodeRef("_"))
+            }
+        }
+
+        val selectionGroups = mutableListOf<Set<ResolvedComponent>>()
+        for (component in components) {
+            for (dependency in component.dependencies) {
+                if (dependency is ComponentDependency.OneOfDependency &&
+                    dependency.claim.claimType == DependencyClaim.DependencyClaimType.ONE_REQUIRED &&
+                    dependency.dependencies.size > 1
+                ) {
+                    val members = dependency.dependencies.map { requireNotNull(it.component) }
+                    val group = members.toSet()
+                    if (selectionGroups.any { it != group && it.any(group::contains) }) {
+                        throw ProcessingErrorException("Overlapping required conditional candidate sets for ${dependency.claim}", component.declaration.source)
+                    }
+                    selectionGroups.add(group)
+                    val prerequisites = members.toMutableSet()
+                    prerequisites.add(component)
+
+                    val candidates = CodeBlock.builder()
+                    val requirements = CodeBlock.builder().add("mapOf(")
+                    var separator = ""
+                    members.forEachIndexed { index, member ->
+                        if (index > 0) candidates.add(", ")
+                        candidates.add("%L", member.nodeRef("_"))
+                        val consumers = components.filter { consumer ->
+                            consumer.dependencies.any { dep ->
+                                dep is ComponentDependency.SingleDependency &&
+                                    dep.claim.claimType == DependencyClaim.DependencyClaimType.ONE_REQUIRED &&
+                                    dep.component === member
+                            }
+                        }
+                        prerequisites.addAll(consumers)
+                        if (consumers.isNotEmpty()) {
+                            requirements.add("%L%L to listOf(", separator, member.nodeRef("_"))
+                            consumers.forEachIndexed { consumerIndex, consumer ->
+                                if (consumerIndex > 0) requirements.add(", ")
+                                requirements.add("%L", consumer.nodeRef("_"))
+                            }
+                            requirements.add(")")
+                            separator = ", "
+                        }
+                    }
+                    validateSelectionConditions(group, prerequisites, component)
+                    initBlock.addStatement("graphDraw.addRequiredSelection(listOf(%L), %L, %L, %L)",
+                        candidates.build(), dependency.hasFallback, component.nodeRef("_"), requirements.add(")").build())
+                }
+            }
+        }
+
+        if (selectionGroups.isNotEmpty() || components.any { it.conditionalRootOverride != null }) {
+            fun references(nodes: Collection<ResolvedComponent>): CodeBlock {
+                val result = CodeBlock.builder()
+                nodes.forEachIndexed { index, node ->
+                    if (index > 0) result.add(", ")
+                    result.add("%L", node.nodeRef("_"))
+                }
+                return result.build()
+            }
+            initBlock.addStatement("graphDraw.setActivationRoots(listOf(%L), listOf(%L))",
+                references(components.filter { it.isRoot }), references(components.filter { it in conditions.values }))
+            for (component in components) {
+                val activationDependencies = linkedSetOf<ResolvedComponent>()
+                for (dependency in component.dependencies) {
+                    when (dependency) {
+                        is ComponentDependency.SingleDependency -> dependency.component?.let(activationDependencies::add)
+                        is ComponentDependency.PromisedProxyParameterDependency -> activationDependencies.add(dependency.realDependency)
+                        is ComponentDependency.AllOfDependency -> dependency.resolvedDependencies.mapNotNullTo(activationDependencies) { it.component }
+                        is ComponentDependency.OneOfDependency -> dependency.dependencies.mapNotNullTo(activationDependencies) { it.component }
+                        else -> {}
+                    }
+                }
+                if (activationDependencies.isNotEmpty()) {
+                    initBlock.addStatement("graphDraw.addActivationDependencies(%L, listOf(%L))", component.nodeRef("_"), references(activationDependencies))
+                }
+            }
+        }
+
         val supplierMethodBuilder = FunSpec.builder("graph")
             .returns(CommonClassNames.applicationGraphDraw)
             .addCode("\nreturn graphDraw\n", declaration.simpleName.asString() + "Graph")
@@ -157,6 +239,46 @@ class GraphFileGenerator(
         }
     }
 
+    private fun validateSelectionConditions(
+        members: Set<ResolvedComponent>,
+        prerequisites: Set<ResolvedComponent>,
+        consumer: ResolvedComponent
+    ) {
+        val pending = ArrayDeque<ResolvedComponent>()
+        val visited = mutableSetOf<ResolvedComponent>()
+        prerequisites.forEach { addConditionDependencies(it, pending) }
+        while (pending.isNotEmpty()) {
+            val component = pending.removeFirst()
+            if (component in members) {
+                throw ProcessingErrorException(
+                    "Circular conditional selection: a condition for ${consumer.declaration.declarationString()} depends on candidate ${component.declaration.declarationString()}",
+                    consumer.declaration.source
+                )
+            }
+            if (!visited.add(component)) continue
+            addConditionDependencies(component, pending)
+            for (dependency in component.dependencies) {
+                when (dependency) {
+                    is ComponentDependency.TargetDependency -> if (dependency.claim.claimType != DependencyClaim.DependencyClaimType.NODE_OF) pending.add(dependency.component)
+                    is ComponentDependency.WrappedTargetDependency -> pending.add(dependency.component)
+                    is ComponentDependency.AllOfDependency -> if (dependency.claim.claimType == DependencyClaim.DependencyClaimType.ALL) {
+                        dependency.resolvedDependencies.mapNotNullTo(pending) { it.component }
+                    }
+                    is ComponentDependency.OneOfDependency -> if (dependency.claim.claimType == DependencyClaim.DependencyClaimType.ONE_REQUIRED) {
+                        dependency.dependencies.mapNotNullTo(pending) { it.component }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+
+    private fun addConditionDependencies(component: ResolvedComponent, pending: Deque<ResolvedComponent>) {
+        component.declaration.condition?.let { pending.add(conditions.getValue(it)) }
+        component.conditionalRootOverride?.declaration?.condition?.let { pending.add(conditions.getValue(it)) }
+        component.getParentConditions().forEach { pending.add(conditions.getValue(it)) }
+    }
+
     private fun generateComponentStatement(component: ResolvedComponent): CodeBlock {
         val statement = CodeBlock.builder()
         val declaration = component.declaration
@@ -171,18 +293,33 @@ class GraphFileGenerator(
             statement.add("%L::class.java,\n", component.tag)
         }
 
-        if (component.getParentConditions().isEmpty() && component.declaration.condition == null) {
-            statement.add("null,\n");
-        } else if (component.getParentConditions().isEmpty()) {
-            val conditionComponent = conditions[component.declaration.condition]!!
-            statement.add("{ it.condition(%L).eval() },\n", conditionComponent.nodeRef("_"));
-        } else if (component.declaration.condition == null) {
-            statement.add("{ %L.eval() },\n", parentCondition(component));
-        } else {
-            val conditionComponent = conditions[component.declaration.condition]!!
-            statement.add("{ %T.and(%L, it.condition(%L)).eval() },\n", CommonClassNames.graphCondition, parentCondition(component), conditionComponent.nodeRef("_"));
+        val ownCondition = component.declaration.condition
+        val condition = CodeBlock.builder()
+        val override = component.conditionalRootOverride
+        if (override != null) {
+            val overrideCondition = conditions.getValue(override.declaration.condition!!)
+            condition.add("if (it.condition(%L).eval() is %T.ConditionResult.Matched) %T.ConditionResult.failed(%S) else ",
+                overrideCondition.nodeRef("_"), CommonClassNames.graphCondition, CommonClassNames.graphCondition,
+                "The conditional root override is active")
         }
-
+        if (component.getParentConditions().isEmpty() && ownCondition == null) {
+            if (override == null) {
+                statement.add("null,\n")
+            } else {
+                condition.add("%T.ConditionResult.matched(%S)", CommonClassNames.graphCondition, "The conditional root override is inactive")
+                statement.add("{ %L },\n", condition.build())
+            }
+        } else {
+            if (component.getParentConditions().isEmpty()) {
+                condition.add("it.condition(%L).eval()", conditions.getValue(ownCondition!!).nodeRef("_"))
+            } else if (ownCondition == null) {
+                condition.add("%L.eval()", parentCondition(component))
+            } else {
+                condition.add("%T.and(%L, it.condition(%L)).eval()", CommonClassNames.graphCondition,
+                    parentCondition(component), conditions.getValue(ownCondition).nodeRef("_"))
+            }
+            statement.add("{ %L },\n", condition.build())
+        }
 
         val createDependencies = getCreateDependencies(componentHolder, component)
         statement.add("%L,\n", createDependencies)
@@ -274,6 +411,7 @@ class GraphFileGenerator(
 
     private fun getCreateDependencies(componentHolder: String, component: ResolvedComponent): CodeBlock {
         val result = mutableListOf<ResolvedComponent>()
+        component.conditionalRootOverride?.let { result.add(conditions.getValue(it.declaration.condition!!)) }
         if (component.declaration.condition != null) {
             val condition = this.conditions[component.declaration.condition]!!
             result.add(condition);
@@ -291,8 +429,8 @@ class GraphFileGenerator(
                     when (dependency) {
                         is ComponentDependency.PromiseOfDependency -> {}
                         is ComponentDependency.TargetDependency -> result.add(dependency.component)
-                        is ComponentDependency.ValueOfDependency -> result.add(dependency.component)
-
+                        // a ValueOf that breaks a dependency cycle points to a component created later, it is not needed to create this one
+                        is ComponentDependency.ValueOfDependency -> if (!dependency.breaksCycle) result.add(dependency.component)
                         is ComponentDependency.WrappedTargetDependency -> result.add(dependency.component)
                     }
                 }
@@ -339,6 +477,7 @@ class GraphFileGenerator(
         component: ResolvedComponent
     ): CodeBlock {
         val result = mutableListOf<ResolvedComponent>()
+        component.conditionalRootOverride?.let { result.add(conditions.getValue(it.declaration.condition!!)) }
         if (component.declaration.condition != null) {
             val condition = this.conditions[component.declaration.condition]!!
             result.add(condition);
@@ -355,7 +494,17 @@ class GraphFileGenerator(
                     when (dependency) {
                         is ComponentDependency.TargetDependency -> result.add(dependency.component)
                         is ComponentDependency.WrappedTargetDependency -> result.add(dependency.component)
-                        is ComponentDependency.PromiseOfDependency, is ComponentDependency.ValueOfDependency -> {}
+                        is ComponentDependency.PromiseOfDependency, is ComponentDependency.ValueOfDependency -> {
+                            if (dependency.claim.claimType == DependencyClaim.DependencyClaimType.NULLABLE_VALUE_OF ||
+                                dependency.claim.claimType == DependencyClaim.DependencyClaimType.NULLABLE_PROMISE_OF
+                            ) {
+                                val target = requireNotNull(dependency.component)
+                                target.declaration.condition?.let { result.add(this.conditions.getValue(it)) }
+                                for (tag in target.getParentConditions()) {
+                                    result.add(this.conditions.getValue(tag))
+                                }
+                            }
+                        }
                     }
                 }
 

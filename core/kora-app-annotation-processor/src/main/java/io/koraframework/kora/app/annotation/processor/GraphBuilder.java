@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static io.koraframework.kora.app.annotation.processor.component.DependencyClaim.DependencyClaimType.*;
 
@@ -42,7 +43,14 @@ public class GraphBuilder {
     private final Deque<ResolutionFrame> stack;
     private final ComponentDeclarations declarations;
     private final Map<ClassName, ResolvedComponent> conditionByTag;
+    private final List<DeferredDependency> deferredDependencies;
+    private final Map<Integer, DeclarationWithIndex> conditionalRootOverrides;
 
+    /**
+     * ValueOf/PromiseOf dependency that breaks a cycle: it points to a component that is resolved later,
+     * so it is put into the resolved dependency list once the whole graph is resolved
+     */
+    private record DeferredDependency(List<ComponentDependency> dependencies, int position, DependencyClaim claim, int declarationIdx) {}
 
     public GraphBuilder(ProcessingContext ctx, RoundEnvironment roundEnv, TypeElement root, List<TypeElement> allModules, List<ComponentDeclaration> sourceDeclarations, List<ComponentDeclaration> templates) {
         this.ctx = ctx;
@@ -52,22 +60,48 @@ public class GraphBuilder {
         this.templates = templates;
         this.rootSet = new ArrayList<>();
         this.stack = new ArrayDeque<>();
-
-        for (int i = 0; i < sourceDeclarations.size(); i++) {
-            var maybeRoot = sourceDeclarations.get(i);
-            var isRoot = AnnotationUtils.isAnnotationPresent(maybeRoot.source(), CommonClassNames.root)
-                || maybeRoot instanceof ComponentDeclaration.AnnotatedComponent ac && AnnotationUtils.isAnnotationPresent(ac.typeElement(), CommonClassNames.root);
-            if (isRoot) {
-                this.stack.push(new ResolutionFrame.Root(maybeRoot, i));
-                this.rootSet.add(new DeclarationWithIndex(maybeRoot, i));
-            }
-        }
         this.declarations = new ComponentDeclarations(ctx);
         for (var sourceDeclaration : sourceDeclarations) {
             this.declarations.add(sourceDeclaration);
         }
+
+        this.conditionalRootOverrides = new HashMap<>();
+        var rootIndexes = new LinkedHashSet<Integer>();
+        for (int i = 0; i < sourceDeclarations.size(); i++) {
+            var maybeRoot = sourceDeclarations.get(i);
+            if (!isRoot(maybeRoot)) {
+                continue;
+            }
+            if (maybeRoot.isDefault()) {
+                // Only explicitly declared roots can replace the default root.
+                var overrides = GraphResolutionHelper.findDependencyDeclarations(ctx, this.declarations, new DependencyClaim(maybeRoot.type(), maybeRoot.tag(), ONE_REQUIRED, maybeRoot.source()))
+                    .stream()
+                    .filter(d -> !d.declaration().isDefault())
+                    .toList();
+                if (overrides.size() == 1) {
+                    var override = overrides.getFirst();
+                    if (isRoot(override.declaration())) {
+                        if (override.declaration().condition() == null) {
+                            rootIndexes.add(override.index());
+                            continue;
+                        }
+                        if (this.conditionalRootOverrides.containsValue(override)) {
+                            throw new ProcessingErrorException("Conditional root overrides more than one default root: "
+                                + override.declaration().declarationString(), override.declaration().source());
+                        }
+                        this.conditionalRootOverrides.put(i, override);
+                    }
+                }
+            }
+            rootIndexes.add(i);
+        }
+        for (var i : rootIndexes) {
+            this.stack.push(new ResolutionFrame.Root(sourceDeclarations.get(i), i));
+            this.rootSet.add(new DeclarationWithIndex(sourceDeclarations.get(i), i));
+        }
         this.resolvedComponents = new ResolvedComponents();
         this.conditionByTag = new HashMap<>();
+        this.deferredDependencies = new ArrayList<>();
     }
 
     public GraphBuilder(GraphBuilder from) {
@@ -77,10 +111,18 @@ public class GraphBuilder {
         this.allModules = from.allModules;
         this.templates = new ArrayList<>(from.templates);
         this.rootSet = from.rootSet;
+        this.conditionalRootOverrides = from.conditionalRootOverrides;
         this.stack = new ArrayDeque<>(from.stack);
         this.resolvedComponents = new ResolvedComponents(from.resolvedComponents);
         this.declarations = new ComponentDeclarations(from.declarations);
         this.conditionByTag = new HashMap<>(from.conditionByTag);
+        this.deferredDependencies = new ArrayList<>(from.deferredDependencies);
+    }
+
+    private static boolean isRoot(ComponentDeclaration declaration) {
+        return AnnotationUtils.isAnnotationPresent(declaration.source(), CommonClassNames.root)
+            || declaration instanceof ComponentDeclaration.AnnotatedComponent component
+            && AnnotationUtils.isAnnotationPresent(component.typeElement(), CommonClassNames.root);
     }
 
     public sealed interface ResolutionFrame {
@@ -132,15 +174,24 @@ public class GraphBuilder {
             var declaration = componentFrame.declaration();
             var dependenciesToFind = componentFrame.dependenciesToFind();
             var resolvedDependencies = componentFrame.resolvedDependencies();
+            var rootOverride = this.conditionalRootOverrides.get(componentFrame.declarationIdx());
+            var overrideCondition = rootOverride == null ? null : rootOverride.declaration().condition();
+            var conditionTag = overrideCondition == null ? declaration.condition() : overrideCondition;
+            if (conditionTag != null && !this.conditionByTag.containsKey(conditionTag)
+                && stack.peekLast() instanceof ResolutionFrame.Component parent
+                && parent.currentDependency() < parent.dependenciesToFind().size()
+                && parent.dependenciesToFind().get(parent.currentDependency()).claimType().isProxyable()
+                && stack.stream().anyMatch(ancestor -> ancestor instanceof ResolutionFrame.Component component && component.declaration() == declaration)) {
+                throw new ProcessingErrorException("Circular dependency through @Conditional: " + declaration.declarationString()
+                    + " requires @Tag(" + conditionTag + ") GraphCondition, which depends on it", declaration.source());
+            }
             if (checkCycle(declaration)) {
                 continue;
             }
-            var componentCondition = declaration.condition();
-            condition:
-            if (componentCondition != null) {
+            for (var componentCondition : Stream.of(declaration.condition(), overrideCondition).filter(Objects::nonNull).distinct().toList()) {
                 var resolvedCondition = this.conditionByTag.get(componentCondition);
                 if (resolvedCondition != null) {
-                    break condition;
+                    continue;
                 }
                 var conditionDeclarations = declarations.getByType(CommonClassNames.graphCondition)
                     .stream()
@@ -176,6 +227,11 @@ public class GraphBuilder {
                 var conditionDeclaration = conditionDeclarations.getFirst();
                 resolvedCondition = this.resolvedComponents.getByDeclaration(conditionDeclaration);
                 if (resolvedCondition == null) {
+                    if (stack.stream().anyMatch(ancestor -> ancestor instanceof ResolutionFrame.Component component
+                        && component.declaration() == conditionDeclaration.declaration())) {
+                        throw new ProcessingErrorException("Circular dependency through @Conditional: " + declaration.declarationString()
+                            + " requires " + conditionDeclaration.declaration().declarationString() + ", which depends on it", declaration.source());
+                    }
                     this.addResolveComponentFrame(componentFrame, conditionDeclaration);
                     continue frame;
                 } else {
@@ -212,13 +268,21 @@ public class GraphBuilder {
                         var nonDefaultComponents = dependencyDeclarations.stream()
                             .filter(Predicate.not(d -> d.declaration().isDefault()))
                             .toList();
-                        if (nonDefaultComponents.size() == 1) {
+                        var defaults = dependencyDeclarations.stream().filter(d -> d.declaration().isDefault()).toList();
+                        var fallback = dependencyClaim.claimType() == ONE_REQUIRED && defaults.size() == 1
+                            && !nonDefaultComponents.isEmpty() && nonDefaultComponents.stream().allMatch(d -> d.declaration().condition() != null)
+                            ? defaults.getFirst() : null;
+                        if (nonDefaultComponents.size() == 1 && fallback == null) {
                             dependencyDeclaration = nonDefaultComponents.getFirst();
                         } else {
                             var allConditional = nonDefaultComponents.stream().allMatch(d -> d.declaration().condition() != null);
                             if (allConditional) {
                                 var resolvedConditional = new ArrayList<ResolvedComponent>();
-                                for (var nonDefaultComponent : nonDefaultComponents) {
+                                var candidates = new ArrayList<>(nonDefaultComponents);
+                                if (fallback != null) {
+                                    candidates.add(fallback);
+                                }
+                                for (var nonDefaultComponent : candidates) {
                                     var resolved = resolvedComponents.getByDeclaration(nonDefaultComponent);
                                     if (resolved != null) {
                                         resolvedConditional.add(resolved);
@@ -227,7 +291,7 @@ public class GraphBuilder {
                                         continue frame;
                                     }
                                 }
-                                resolvedDependencies.add(GraphResolutionHelper.toOneOfDependency(ctx, resolvedConditional, dependencyClaim));
+                                resolvedDependencies.add(GraphResolutionHelper.toOneOfDependency(ctx, resolvedConditional, dependencyClaim, fallback != null));
                                 continue dependency;
                             }
                             throw new DuplicateDependencyException(ctx.elements, dependencyClaim, declaration, dependencyDeclarations.stream().map(DeclarationWithIndex::declaration).toList());
@@ -338,6 +402,14 @@ public class GraphBuilder {
 
             resolvedComponents.add(componentFrame.declarationIdx, declaration, resolvedDependencies);
         }
+        for (var deferred : this.deferredDependencies) {
+            var resolved = Objects.requireNonNull(resolvedComponents.getByDeclarationIndex(deferred.declarationIdx()));
+            var dependency = GraphResolutionHelper.toDependency(ctx, resolved, deferred.claim());
+            if (dependency instanceof ComponentDependency.ValueOfDependency valueOf) {
+                dependency = new ComponentDependency.ValueOfDependency(valueOf.claim(), valueOf.delegate(), true);
+            }
+            deferred.dependencies().set(deferred.position(), dependency);
+        }
         for (var component : resolvedComponents.components()) {
             for (var dependency : component.dependencies()) {
                 if (dependency instanceof ComponentDependency.AllOfDependency allOf) {
@@ -375,8 +447,20 @@ public class GraphBuilder {
 
         // we should move conditions as early in graph as possible
         this.resolvedComponents.processConditions(this.conditionByTag);
-        for (var component : this.resolvedComponents.components().reversed()) {
-            component.processCondition();
+        this.conditionalRootOverrides.forEach((fallback, override) ->
+            Objects.requireNonNull(this.resolvedComponents.getByDeclarationIndex(fallback)).conditionalRootOverride =
+                Objects.requireNonNull(this.resolvedComponents.getByDeclaration(override)));
+
+        for (var rootDeclaration : this.rootSet) {
+            Objects.requireNonNull(this.resolvedComponents.getByDeclaration(rootDeclaration)).markRoot();
+        }
+        // promised proxies and cycle breaking ValueOf/PromiseOf point to components later in the graph, so conditions are propagated until nothing changes
+        var conditionsChanged = true;
+        while (conditionsChanged) {
+            conditionsChanged = false;
+            for (var component : this.resolvedComponents.components().reversed()) {
+                conditionsChanged |= component.processCondition();
+            }
         }
 
         return new ResolvedGraph(root, allModules, this.resolvedComponents.components(), conditionByTag);
@@ -394,8 +478,12 @@ public class GraphBuilder {
     private ComponentDependency processAllOf(ResolutionFrame.Component componentFrame, int currentDependency) {
         var dependencyClaim = componentFrame.dependenciesToFind().get(currentDependency);
         var dependencies = GraphResolutionHelper.findDependencyDeclarations(ctx, declarations, dependencyClaim);
+        var conditionalFallback = dependencyClaim.claimType() == ALL_OF_ONE && dependencies.size() == 2
+            && dependencies.stream().filter(d -> d.declaration().isDefault()).count() == 1
+            && dependencies.stream().anyMatch(d -> !d.declaration().isDefault() && d.declaration().condition() != null)
+            && Objects.equals(dependencies.getFirst().declaration().tag(), dependencies.getLast().declaration().tag());
         for (var dependency : dependencies) {
-            if (dependency.declaration().isDefault() && dependencies.size() > 1) {
+            if (dependency.declaration().isDefault() && dependencies.size() > 1 && !conditionalFallback) {
                 // we should not force default component resolving if there are other candidates
                 // it may appear later as direct dependency though, but let us just not think about it right now
                 continue;
@@ -520,6 +608,57 @@ public class GraphBuilder {
         return new CircularDependencyException(ctx.elements, cycle, cycleStart.declaration(), requester.declaration(), claim, note, fix);
     }
 
+    /**
+     * A cycle that goes through a ValueOf/PromiseOf dependency does not need a proxy: that dependency is not required to create the component,
+     * so the component is resolved with the dependency deferred, and the dependency target is resolved after it.
+     */
+    private boolean breakCycleWithLazyDependency(ResolutionFrame.Component cycleStart) {
+        var cycle = new ArrayList<ResolutionFrame.Component>();
+        var inCycle = false;
+        for (var frame : stack) {
+            if (frame == cycleStart) {
+                inCycle = true;
+            }
+            if (inCycle && frame instanceof ResolutionFrame.Component component) {
+                cycle.add(component);
+            }
+        }
+        for (int i = cycle.size() - 1; i >= 0; i--) {
+            var frame = cycle.get(i);
+            if (frame.currentDependency() >= frame.dependenciesToFind().size()) {
+                continue;
+            }
+            var claim = frame.dependenciesToFind().get(frame.currentDependency());
+            var target = i + 1 < cycle.size() ? cycle.get(i + 1) : cycleStart;
+            var isLazy = switch (claim.claimType()) {
+                case VALUE_OF, NULLABLE_VALUE_OF, PROMISE_OF, NULLABLE_PROMISE_OF -> true;
+                default -> false;
+            };
+            if (!isLazy) {
+                continue;
+            }
+            // only a claim that resolves to exactly the target is deferred, a one-of over several conditional components is not
+            var candidates = GraphResolutionHelper.findDependencyDeclarations(ctx, this.declarations, claim);
+            if (candidates.size() > 1) {
+                candidates = candidates.stream().filter(d -> !d.declaration().isDefault()).toList();
+            }
+            if (candidates.size() != 1 || candidates.getFirst().index() != target.declarationIdx()) {
+                continue;
+            }
+            // frames above the lazy dependency are resolving its target, which is not needed to create the component anymore
+            while (stack.peekLast() != frame) {
+                stack.removeLast();
+            }
+            stack.removeLast();
+            this.deferredDependencies.add(new DeferredDependency(frame.resolvedDependencies(), frame.resolvedDependencies().size(), claim, target.declarationIdx()));
+            frame.resolvedDependencies().add(new ComponentDependency.NullDependency(claim)); // placeholder until the target is resolved
+            stack.addFirst(new ResolutionFrame.Root(target.declaration(), target.declarationIdx()));
+            stack.addLast(frame.withCurrentDependency(frame.currentDependency() + 1));
+            return true;
+        }
+        return false;
+    }
+
     private boolean checkCycle(ComponentDeclaration declaration) {
         var prevFrame = stack.peekLast();
         if (!(prevFrame instanceof ResolutionFrame.Component prevComponent)) {
@@ -537,6 +676,12 @@ public class GraphBuilder {
         for (var inStackFrame : stack) {
             if (!(inStackFrame instanceof ResolutionFrame.Component componentFrame) || componentFrame.declaration() != declaration) {
                 continue;
+            }
+            var proxyable = dependencyClaim.type().getKind() == TypeKind.DECLARED
+                && (dependencyClaimTypeElement.getKind() == ElementKind.INTERFACE || dependencyClaimTypeElement.getKind() == ElementKind.CLASS && !dependencyClaimTypeElement.getModifiers().contains(Modifier.FINAL))
+                && dependencyClaim.claimType().isProxyable();
+            if (!proxyable && breakCycleWithLazyDependency(componentFrame)) {
+                return true;
             }
             if (dependencyClaim.type().getKind() != TypeKind.DECLARED) {
                 throw cycleException(componentFrame, prevComponent, dependencyClaim, "Dependency type is not a class or interface, so Kora cannot break the cycle with a proxy.", null);

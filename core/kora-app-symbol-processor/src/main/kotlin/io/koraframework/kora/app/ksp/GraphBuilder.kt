@@ -40,17 +40,27 @@ class GraphBuilder {
     val resolvedComponents: ResolvedComponents
     val stack: Deque<ResolutionFrame>
     val conditionByTag: MutableMap<ClassName, ResolvedComponent>
+    private val conditionalRootOverrides: Map<Int, DeclarationWithIndex>
+    private val deferredDependencies: MutableList<DeferredDependency>
+
+    /**
+     * ValueOf/PromiseOf dependency that breaks a cycle: it points to a component that is resolved later,
+     * so it is put into the resolved dependency list once the whole graph is resolved
+     */
+    private data class DeferredDependency(val dependencies: MutableList<ComponentDependency>, val position: Int, val claim: DependencyClaim, val declarationIdx: Int)
 
     constructor(from: GraphBuilder) {
         this.ctx = from.ctx
         this.root = from.root
         this.rootSet = from.rootSet
+        this.conditionalRootOverrides = from.conditionalRootOverrides
         this.allModules = from.allModules
         this.componentDeclarations = ComponentDeclarations(from.componentDeclarations)
         this.templateDeclarations = ArrayList(from.templateDeclarations)
         this.resolvedComponents = ResolvedComponents(from.resolvedComponents)
         this.stack = ArrayDeque(from.stack)
         this.conditionByTag = HashMap(from.conditionByTag)
+        this.deferredDependencies = ArrayList(from.deferredDependencies)
     }
 
     constructor(
@@ -68,19 +78,48 @@ class GraphBuilder {
         }
         this.templateDeclarations = templateDeclarations
         this.root = root
-        this.rootSet = sourceDeclarations.asSequence().withIndex()
-            .filter {
-                it.value.source.isAnnotationPresent(CommonClassNames.root) || it.value.let { it is ComponentDeclaration.AnnotatedComponent && it.classDeclaration.isAnnotationPresent(CommonClassNames.root) }
+        val conditionalRootOverrides = mutableMapOf<Int, DeclarationWithIndex>()
+        val rootIndexes = LinkedHashSet<Int>()
+        for ((i, maybeRoot) in sourceDeclarations.withIndex()) {
+            if (!isRoot(maybeRoot)) {
+                continue
             }
-            .map { DeclarationWithIndex(it.index, it.value) }
-            .toList()
+            if (maybeRoot.isDefault()) {
+                // Only explicitly declared roots can replace the default root.
+                val overrides = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, DependencyClaim(maybeRoot.type, maybeRoot.tag, ONE_REQUIRED, maybeRoot.source))
+                    .filter { !it.declaration.isDefault() }
+                val override = overrides.singleOrNull()
+                if (override != null && isRoot(override.declaration)) {
+                    if (override.declaration.condition == null) {
+                        rootIndexes.add(override.index)
+                        continue
+                    }
+                    if (conditionalRootOverrides.containsValue(override)) {
+                        throw ProcessingErrorException(
+                            "Conditional root overrides more than one default root: ${override.declaration.declarationString()}",
+                            override.declaration.source
+                        )
+                    }
+                    conditionalRootOverrides[i] = override
+                }
+            }
+            rootIndexes.add(i)
+        }
+        this.conditionalRootOverrides = conditionalRootOverrides
+        this.rootSet = rootIndexes.map { DeclarationWithIndex(it, sourceDeclarations[it]) }
         this.resolvedComponents = ResolvedComponents()
         this.stack = ArrayDeque()
         for (root in rootSet) {
             stack.push(ResolutionFrame.Root(root.declaration, root.index))
         }
         this.conditionByTag = HashMap()
+        this.deferredDependencies = ArrayList()
     }
+
+    private fun isRoot(declaration: ComponentDeclaration): Boolean =
+        declaration.source.isAnnotationPresent(CommonClassNames.root) ||
+            declaration is ComponentDeclaration.AnnotatedComponent &&
+            declaration.classDeclaration.isAnnotationPresent(CommonClassNames.root)
 
     sealed interface ResolutionFrame {
         data class Root(val declaration: ComponentDeclaration, val declIdx: Int) : ResolutionFrame
@@ -122,11 +161,22 @@ class GraphBuilder {
             val declaration = frame.declaration
             val dependenciesToFind = frame.dependenciesToFind
             val resolvedDependencies = frame.resolvedDependencies
+            val overrideCondition = conditionalRootOverrides[frame.declIdx]?.declaration?.condition
+            val conditionTag = overrideCondition ?: declaration.condition
+            val parent = stack.peekLast() as? ResolutionFrame.Component
+            if (conditionTag != null && conditionTag !in conditionByTag &&
+                parent?.dependenciesToFind?.getOrNull(parent.currentDependency)?.claimType?.isProxyable() == true &&
+                stack.any { it is ResolutionFrame.Component && it.declaration === declaration }
+            ) {
+                throw ProcessingErrorException(
+                    "Circular dependency through @Conditional: ${declaration.declarationString()} requires @Tag($conditionTag) GraphCondition, which depends on it",
+                    declaration.source
+                )
+            }
             if (checkCycle(declaration)) {
                 continue
             }
-            val componentCondition = declaration.condition
-            if (componentCondition != null) {
+            for (componentCondition in listOfNotNull(declaration.condition, overrideCondition).distinct()) {
                 val resolvedCondition = this.conditionByTag[componentCondition]
                 if (resolvedCondition == null) {
                     val conditionDeclarations = componentDeclarations.getByType(CommonClassNames.graphCondition)
@@ -165,6 +215,12 @@ class GraphBuilder {
                     val conditionDeclaration = conditionDeclarations.first()
                     val resolvedCondition = this.resolvedComponents.getByDeclaration(conditionDeclaration)
                     if (resolvedCondition == null) {
+                        if (stack.any { it is ResolutionFrame.Component && it.declaration === conditionDeclaration.declaration }) {
+                            throw ProcessingErrorException(
+                                "Circular dependency through @Conditional: ${declaration.declarationString()} requires ${conditionDeclaration.declaration.declarationString()}, which depends on it",
+                                declaration.source
+                            )
+                        }
                         this.addResolveComponentFrame(frame, conditionDeclaration)
                         continue@frame
                     } else {
@@ -203,13 +259,17 @@ class GraphBuilder {
                         val nonDefaultComponents = dependencyDeclarations.stream()
                             .filter { !it.declaration.isDefault() }
                             .toList()
-                        if (nonDefaultComponents.size == 1) {
+                        val fallback = dependencyDeclarations.filter { it.declaration.isDefault() }.singleOrNull()
+                            ?.takeIf { dependencyClaim.claimType == ONE_REQUIRED && nonDefaultComponents.isNotEmpty()
+                                && nonDefaultComponents.all { candidate -> candidate.declaration.condition != null } }
+                        if (nonDefaultComponents.size == 1 && fallback == null) {
                             dependencyDeclaration = nonDefaultComponents.first()
                         } else {
                             val allConditional = nonDefaultComponents.all { it.declaration.condition != null }
                             if (allConditional) {
                                 val resolvedConditional = mutableListOf<ResolvedComponent>()
-                                for (nonDefaultComponent in nonDefaultComponents) {
+                                val candidates = if (fallback == null) nonDefaultComponents else nonDefaultComponents + fallback
+                                for (nonDefaultComponent in candidates) {
                                     val resolved = resolvedComponents.getByDeclaration(nonDefaultComponent)
                                     if (resolved != null) {
                                         resolvedConditional.add(resolved)
@@ -218,7 +278,7 @@ class GraphBuilder {
                                         continue@frame
                                     }
                                 }
-                                resolvedDependencies.add(GraphResolutionHelper.toOneOfDependency(ctx, resolvedConditional, dependencyClaim));
+                                resolvedDependencies.add(GraphResolutionHelper.toOneOfDependency(ctx, resolvedConditional, dependencyClaim, fallback != null));
                                 continue@dependency;
                             }
                             throw DuplicateDependencyException(ctx.resolver, dependencyClaim, declaration, dependencyDeclarations.stream().map(DeclarationWithIndex::declaration).toList());
@@ -324,6 +384,14 @@ class GraphBuilder {
             }
             resolvedComponents.add(frame.declIdx, declaration, resolvedDependencies)
         }
+        for (deferred in deferredDependencies) {
+            val resolved = resolvedComponents.getByDeclarationIndex(deferred.declarationIdx)!!
+            val dependency = GraphResolutionHelper.toDependency(ctx, resolved, deferred.claim)
+            deferred.dependencies[deferred.position] = if (dependency is ComponentDependency.ValueOfDependency)
+                dependency.copy(breaksCycle = true)
+            else
+                dependency
+        }
         for (component in resolvedComponents.components()) {
             for (dependency in component.dependencies) {
                 if (dependency is ComponentDependency.AllOfDependency) {
@@ -361,8 +429,21 @@ class GraphBuilder {
 
         // we should move conditions as early in graph as possible
         resolvedComponents.processConditions(conditionByTag)
-        for (component in resolvedComponents.componentsReversed()) {
-            component.processCondition()
+        for ((fallback, override) in conditionalRootOverrides) {
+            resolvedComponents.getByDeclarationIndex(fallback)!!.conditionalRootOverride =
+                resolvedComponents.getByDeclaration(override)!!
+        }
+
+        for (rootDeclaration in rootSet) {
+            resolvedComponents.getByDeclaration(rootDeclaration)!!.markRoot()
+        }
+        // promised proxies and cycle breaking ValueOf/PromiseOf point to components later in the graph, so conditions are propagated until nothing changes
+        var conditionsChanged = true
+        while (conditionsChanged) {
+            conditionsChanged = false
+            for (component in resolvedComponents.componentsReversed()) {
+                conditionsChanged = component.processCondition() || conditionsChanged
+            }
         }
 
         return ResolvedGraph(root, allModules, resolvedComponents.components().toList(), conditionByTag)
@@ -384,8 +465,12 @@ class GraphBuilder {
     private fun processAllOf(componentFrame: ResolutionFrame.Component, currentDependency: Int): ComponentDependency? {
         val dependencyClaim = componentFrame.dependenciesToFind[currentDependency]
         val dependencies = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, dependencyClaim)
+        val conditionalFallback = dependencyClaim.claimType == ALL && dependencies.size == 2 &&
+            dependencies.count { it.declaration.isDefault() } == 1 &&
+            dependencies.any { !it.declaration.isDefault() && it.declaration.condition != null } &&
+            dependencies.first().declaration.tag == dependencies.last().declaration.tag
         for (dependency in dependencies) {
-            if (dependency.declaration.isDefault() && dependencies.size > 1) {
+            if (dependency.declaration.isDefault() && dependencies.size > 1 && !conditionalFallback) {
                 // we should not force default component resolving if there are other candidates
                 // it may appear later as direct dependency though, but let us just not think about it right now
                 continue;
@@ -550,6 +635,47 @@ class GraphBuilder {
         return CircularDependencyException(ctx.resolver, cycle, cycleStart.declaration, requester.declaration, claim, note, fix)
     }
 
+    /**
+     * A cycle that goes through a ValueOf/PromiseOf dependency does not need a proxy: that dependency is not required to create the component,
+     * so the component is resolved with the dependency deferred, and the dependency target is resolved after it.
+     */
+    private fun breakCycleWithLazyDependency(cycleStart: ResolutionFrame.Component): Boolean {
+        val cycle = stack
+            .dropWhile { it !== cycleStart }
+            .filterIsInstance<ResolutionFrame.Component>()
+        for (i in cycle.indices.reversed()) {
+            val frame = cycle[i]
+            if (frame.currentDependency >= frame.dependenciesToFind.size) {
+                continue
+            }
+            val claim = frame.dependenciesToFind[frame.currentDependency]
+            val target = if (i + 1 < cycle.size) cycle[i + 1] else cycleStart
+            val isLazy = claim.claimType in setOf(VALUE_OF, NULLABLE_VALUE_OF, PROMISE_OF, NULLABLE_PROMISE_OF)
+            if (!isLazy) {
+                continue
+            }
+            // only a claim that resolves to exactly the target is deferred, a one-of over several conditional components is not
+            var candidates = GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, claim)
+            if (candidates.size > 1) {
+                candidates = candidates.filter { !it.declaration.isDefault() }
+            }
+            if (candidates.size != 1 || candidates.first().index != target.declIdx) {
+                continue
+            }
+            // frames above the lazy dependency are resolving its target, which is not needed to create the component anymore
+            while (stack.peekLast() !== frame) {
+                stack.removeLast()
+            }
+            stack.removeLast()
+            deferredDependencies.add(DeferredDependency(frame.resolvedDependencies, frame.resolvedDependencies.size, claim, target.declIdx))
+            frame.resolvedDependencies.add(ComponentDependency.NullDependency(claim)) // placeholder until the target is resolved
+            stack.addFirst(ResolutionFrame.Root(target.declaration, target.declIdx))
+            stack.addLast(frame.copy(currentDependency = frame.currentDependency + 1))
+            return true
+        }
+        return false
+    }
+
     private fun checkCycle(declaration: ComponentDeclaration): Boolean {
         val prevFrame = stack.peekLast()
         if (prevFrame !is ResolutionFrame.Component) {
@@ -563,6 +689,12 @@ class GraphBuilder {
         for (frame in stack) {
             if (frame !is ResolutionFrame.Component || frame.declaration !== declaration) {
                 continue
+            }
+            val proxyable = claimTypeDeclaration is KSClassDeclaration
+                && (claimTypeDeclaration.classKind == ClassKind.INTERFACE || claimTypeDeclaration.classKind == ClassKind.CLASS && claimTypeDeclaration.isOpen())
+                && dependencyClaim.claimType.isProxyable()
+            if (!proxyable && breakCycleWithLazyDependency(frame)) {
+                return true
             }
             if (claimTypeDeclaration !is KSClassDeclaration) {
                 throw cycleException(frame, prevFrame, dependencyClaim, "Dependency type is not a class or interface, so Kora cannot break the cycle with a proxy.")

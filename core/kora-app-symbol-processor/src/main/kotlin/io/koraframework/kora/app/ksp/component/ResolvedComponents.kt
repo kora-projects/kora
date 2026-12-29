@@ -50,7 +50,7 @@ class ResolvedComponents() {
                 is ComponentDependency.AllOfDependency -> dependency.resolvedDependencies.maxOfOrNull { maxDependencyIndex(it) } ?: 0
                 is ComponentDependency.OneOfDependency -> dependency.dependencies.maxOfOrNull { maxDependencyIndex(it) } ?: 0
                 is ComponentDependency.TargetDependency -> dependency.component.index
-                is ComponentDependency.ValueOfDependency -> dependency.component.index
+                is ComponentDependency.ValueOfDependency -> if (dependency.breaksCycle) 0 else dependency.component.index
                 is ComponentDependency.WrappedTargetDependency -> dependency.component.index;
             };
 

@@ -206,7 +206,12 @@ public class KoraAppProcessor extends AbstractKoraProcessor {
         }
         var submodules = KoraAppUtils.findKoraSubmoduleModules(this.elements, interfaces, type, processingEnv);
         var discoveredModules = this.annotatedInterfaceModules.stream().flatMap(t -> KoraAppUtils.collectInterfaces(this.types, t).stream());
-        var allModules = Stream.concat(discoveredModules, submodules.stream()).distinct().sorted(Comparator.comparing(Objects::toString)).toList();
+        // Inherited interfaces are already parsed as mix-ins and invoked on the application.
+        var allModules = Stream.concat(discoveredModules, submodules.stream())
+            .distinct()
+            .filter(module -> !interfaces.contains(module))
+            .sorted(Comparator.comparing(Objects::toString))
+            .toList();
         var annotatedModulesComponents = KoraAppUtils.parseComponents(ctx, allModules.stream().map(ModuleDeclaration.AnnotatedModule::new).toList());
         var allComponents = new ArrayList<ComponentDeclaration>(this.components.size() + mixedInModuleComponents.size() + annotatedModulesComponents.size());
         for (var component : this.components) {
