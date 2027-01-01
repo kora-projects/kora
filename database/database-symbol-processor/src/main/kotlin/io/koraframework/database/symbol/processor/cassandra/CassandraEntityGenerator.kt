@@ -7,6 +7,7 @@ import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.database.symbol.processor.DbEntityReader
+import io.koraframework.database.symbol.processor.EmbeddedCollectionAggregator
 import io.koraframework.database.symbol.processor.cassandra.extension.CassandraTypesExtension
 import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
@@ -14,6 +15,7 @@ import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.generatedClass
 
 class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
+    private val aggregator = EmbeddedCollectionAggregator("Cassandra", CassandraTypes.resultSetMapper)
     private val entityReader = DbEntityReader(
         CassandraTypes.rowColumnMapper,
         { CodeBlock.of("%N.apply(_row, _idx_%L)", it.mapperFieldName, it.fieldName) },
@@ -44,17 +46,22 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
             .addModifiers(KModifier.OVERRIDE)
             .addParameter("_rs", CassandraTypes.resultSet)
             .returns(entityTypeName.copy(nullable = true))
-        apply.addStatement("val _it = _rs.iterator()")
-        apply.controlFlow("if (!_it.hasNext())") {
-            apply.addStatement("return null")
+        if (entity.hasEmbeddedCollection) {
+            apply.addCode(aggregateRows(entity, type, constructor))
+            apply.addStatement("return _result.firstOrNull()")
+        } else {
+            apply.addStatement("val _it = _rs.iterator()")
+            apply.controlFlow("if (!_it.hasNext())") {
+                apply.addStatement("return null")
+            }
+            apply.addStatement("val _row = _it.next()")
+            apply.addCode(parseIndexes(entity, "_rs"))
+            val read = this.entityReader.readEntity("_result", entity)
+            read.enrich(type, constructor)
+            apply.addCode(read.block)
+            // todo throw exception on more than one row
+            apply.addStatement("return _result")
         }
-        apply.addStatement("val _row = _it.next()")
-        apply.addCode(parseIndexes(entity, "_rs"))
-        val read = this.entityReader.readEntity("_result", entity)
-        read.enrich(type, constructor)
-        apply.addCode(read.block)
-        // todo throw exception on more than one row
-        apply.addStatement("return _result")
 
 
         type.primaryConstructor(constructor.build())
@@ -78,18 +85,22 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
             .addModifiers(KModifier.OVERRIDE)
             .addParameter("_rs", CassandraTypes.resultSet)
             .returns(listType)
-        apply.addStatement("val _it = _rs.iterator()")
-        apply.controlFlow("if (!_it.hasNext())") {
-            apply.addStatement("return listOf()")
+        if (entity.hasEmbeddedCollection) {
+            apply.addCode(aggregateRows(entity, type, constructor))
+        } else {
+            apply.addStatement("val _it = _rs.iterator()")
+            apply.controlFlow("if (!_it.hasNext())") {
+                apply.addStatement("return listOf()")
+            }
+            apply.addCode(parseIndexes(entity, "_rs"))
+            apply.addCode("val _result = %T<%T>(_rs.availableWithoutFetching)\n", ArrayList::class, entityTypeName)
+            val read = this.entityReader.readEntity("_mappedRow", entity)
+            read.enrich(type, constructor)
+            apply.beginControlFlow("for (_row in _it)")
+            apply.addCode(read.block)
+            apply.addCode("_result.add(_mappedRow)\n")
+            apply.endControlFlow()
         }
-        apply.addCode(parseIndexes(entity, "_rs"))
-        apply.addCode("val _result = %T<%T>(_rs.availableWithoutFetching)\n", ArrayList::class, entityTypeName)
-        val read = this.entityReader.readEntity("_mappedRow", entity)
-        read.enrich(type, constructor)
-        apply.beginControlFlow("for (_row in _it)")
-        apply.addCode(read.block)
-        apply.addCode("_result.add(_mappedRow)\n")
-        apply.endControlFlow()
 
         apply.addCode("return _result\n")
 
@@ -122,6 +133,13 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
         type.addFunction(apply.build())
 
         FileSpec.get(entity.classDeclaration.packageName.asString(), type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
+    }
+
+    private fun aggregateRows(entity: DbEntity, type: TypeSpec.Builder, constructor: FunSpec.Builder): CodeBlock {
+        val read = this.entityReader.readEntity("_mappedRow", entity)
+        read.enrich(type, constructor)
+        val readRow = CodeBlock.builder().add(parseIndexes(entity, "_row")).add(read.block).build()
+        return aggregator.aggregateRows(entity, "for (_row in _rs) {", readRow, "_mappedRow", "}")
     }
 
     private fun parseIndexes(entity: DbEntity, rsName: String): CodeBlock {

@@ -8,6 +8,7 @@ import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.GenericTypeResolver;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.database.annotation.processor.cassandra.CassandraTypes;
+import io.koraframework.database.annotation.processor.entity.DbEntity;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 import org.jspecify.annotations.Nullable;
@@ -133,27 +134,34 @@ public class CassandraTypesExtension implements KoraExtension {
 
     @Nullable
     private KoraExtensionDependencyGenerator generateAsyncResultSetMapper(RoundEnvironment roundEnvironment, DeclaredType typeMirror) {
-        //CassandraResultSetMapper<List<T>>
-        var listType = typeMirror.getTypeArguments().get(0);
-        if (!(listType instanceof DeclaredType dt)) {
+        var resultType = typeMirror.getTypeArguments().get(0);
+        if (!(resultType instanceof DeclaredType dt)) {
             return null;
         }
-        if (CommonUtils.isList(listType)) {
-            return () -> {
-                var tn = (ParameterizedTypeName) TypeName.get(listType);
-                var rowType = dt.getTypeArguments().get(0);
-                var singleResultSetMapper = findStaticMethod(CassandraTypes.ASYNC_RESULT_SET_MAPPER, "list");
-                var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
-                var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, rowType), singleResultSetMapper.asType());
-                return ExtensionResult.fromExecutable(singleResultSetMapper, executableType);
-            };
-        }
+        var isList = CommonUtils.isList(resultType);
+        var rowType = isList ? dt.getTypeArguments().get(0) : resultType;
         return () -> {
-            var singleResultSetMapper = findStaticMethod(CassandraTypes.ASYNC_RESULT_SET_MAPPER, "one");
-            var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
-            var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, listType), singleResultSetMapper.asType());
-            return ExtensionResult.fromExecutable(singleResultSetMapper, executableType);
+            if (this.hasEmbeddedCollection(rowType)) {
+                return this.asyncResultSetMapper("fromResultSetMapper", resultType);
+            }
+            return this.asyncResultSetMapper(isList ? "list" : "one", rowType);
         };
+    }
+
+    private boolean hasEmbeddedCollection(TypeMirror rowType) {
+        var rowTypeElement = this.types.asElement(rowType);
+        if (rowTypeElement == null || !AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
+            return false;
+        }
+        var entity = DbEntity.parseEntity(this.types, rowType);
+        return entity != null && entity.hasEmbeddedCollection();
+    }
+
+    private ExtensionResult asyncResultSetMapper(String factoryMethod, TypeMirror typeArgument) {
+        var factory = findStaticMethod(CassandraTypes.ASYNC_RESULT_SET_MAPPER, factoryMethod);
+        var tp = (TypeVariable) factory.getTypeParameters().get(0).asType();
+        var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, typeArgument), factory.asType());
+        return ExtensionResult.fromExecutable(factory, executableType);
     }
 
     private KoraExtensionDependencyGenerator listResultSetMapper(DeclaredType typeMirror, ParameterizedTypeName listType, DeclaredType rowTypeMirror) {

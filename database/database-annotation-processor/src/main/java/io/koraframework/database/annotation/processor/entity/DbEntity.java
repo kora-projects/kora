@@ -79,7 +79,8 @@ public class DbEntity {
     public List<Column> rootIdColumns() {
         return this.columns.stream()
             .filter(c -> !(c.entityField() instanceof EmbeddedCollectionEntityField))
-            .filter(c -> AnnotationUtils.isAnnotationPresent(c.element(), DbUtils.ID_ANNOTATION))
+            .filter(c -> AnnotationUtils.isAnnotationPresent(c.element(), DbUtils.ID_ANNOTATION)
+                || AnnotationUtils.isAnnotationPresent(c.entityField().element(), DbUtils.ID_ANNOTATION))
             .toList();
     }
 

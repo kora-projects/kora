@@ -7,15 +7,16 @@ import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.database.symbol.processor.DbEntityReader
+import io.koraframework.database.symbol.processor.EmbeddedCollectionAggregator
 import io.koraframework.database.symbol.processor.jdbc.extension.JdbcTypesExtension
 import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.generatedClass
-import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
+    private val aggregator = EmbeddedCollectionAggregator("JDBC", JdbcTypes.jdbcResultSetMapper)
     private val entityReader = DbEntityReader(
         JdbcTypes.jdbcResultColumnMapper,
         { CodeBlock.of("%N.apply(_rs, _idx_%L)", it.mapperFieldName, it.fieldName) },
@@ -113,17 +114,6 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         returnResult: CodeBlock,
         aggregating: Boolean
     ) {
-        val collections = entity.embeddedCollections
-        if (collections.size != 1) {
-            val errorElement = collections.getOrNull(1)?.property ?: entity.rootErrorElement
-            throw ProcessingErrorException(embeddedCollectionCountError(entity, collections.size), errorElement)
-        }
-        val rootIdColumns = entity.rootIdColumns
-        if (rootIdColumns.isEmpty()) {
-            throw ProcessingErrorException(missingRootIdError(entity), entity.rootErrorElement)
-        }
-        val collection = collections[0]
-        val entityTypeName = entity.type.toTypeName().copy(false)
         val type = TypeSpec.classBuilder(mapperName)
             .addOriginatingKSFile(entity.classDeclaration)
             .generated(JdbcTypesExtension::class)
@@ -140,29 +130,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         val read = this.entityReader.readEntity("_row", entity)
         read.enrich(type, constructor)
         apply.addCode(parseIndexes(entity, "_rs"))
-        apply.addStatement("val _result = ArrayList<%T>()", entityTypeName)
-        // a single root id is the key itself, several ids are wrapped into a list
-        val singleId = rootIdColumns.singleOrNull()
-        val keyTypeName = singleId?.type?.toTypeName()?.copy(true) ?: List::class.asClassName().parameterizedBy(ANY.copy(true))
-        apply.addStatement("val _index = LinkedHashMap<%T, %T>()", keyTypeName, entityTypeName)
-        apply.addCode(
-            CodeBlock.builder()
-                .add("do {").indent().add("\n")
-                .add(read.block)
-                .add(
-                    if (singleId != null) CodeBlock.of("val _key = %N\n", singleId.variableName)
-                    else CodeBlock.of("val _key = listOf<Any?>(%L)\n", rootIdColumns.map { CodeBlock.of("%N", it.variableName) }.joinToCode(", "))
-                )
-                .add("val _existing = _index[_key]\n")
-                .add("if (_existing == null) {").indent().add("\n")
-                .add("_index[_key] = _row\n")
-                .add("_result.add(_row)\n")
-                .unindent().add("} else {").indent().add("\n")
-                .add("(_existing.%N as MutableList<%T>).addAll(_row.%N)\n", collection.parent.property.simpleName.asString(), collection.elementType.toTypeName().copy(false), collection.parent.property.simpleName.asString())
-                .unindent().add("}\n")
-                .unindent().add("} while(_rs.next())\n")
-                .build()
-        )
+        apply.addCode(aggregator.aggregateRows(entity, "do {", read.block, "_row", "} while(_rs.next())"))
         apply.addCode(returnResult)
 
         type.primaryConstructor(constructor.build())
@@ -260,28 +228,5 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
             cb.add("val _idx_%L = %N.findColumn(%S);\n", field.variableName, rsName, field.columnName)
         }
         return cb.build()
-    }
-
-    private fun embeddedCollectionCountError(entity: DbEntity, collectionCount: Int): String {
-        return """
-            Invalid JDBC one-to-many entity mapper for `${entity.classDeclaration.qualifiedName?.asString()}`.
-
-            `JdbcResultSetMapper<List<${entity.classDeclaration.simpleName.asString()}>>` supports exactly one `@Embedded` collection field, but found $collectionCount.
-            Multiple collection joins cannot be safely aggregated into a single result shape.
-
-            Fix: keep one `@Embedded` collection in this entity, split the query into separate repository methods, or map the result manually with a custom mapper.
-        """.trimIndent()
-    }
-
-    private fun missingRootIdError(entity: DbEntity): String {
-        return """
-            Invalid JDBC one-to-many entity mapper for `${entity.classDeclaration.qualifiedName?.asString()}`.
-
-            The root entity must have an `@Id` column outside the embedded collection.
-            Root fields: ${entity.rootFieldsDescription}
-
-            Fix: add `@Id` to one of the root fields, or to a field inside an embedded root object.
-            Do not put the only `@Id` on the `@Embedded` collection element.
-        """.trimIndent()
     }
 }

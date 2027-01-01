@@ -1,5 +1,7 @@
 package io.koraframework.database.cassandra;
 
+import com.datastax.oss.driver.api.core.cql.SimpleStatement;
+import io.koraframework.database.cassandra.mapper.result.CassandraAsyncResultSetMapper;
 import io.koraframework.database.cassandra.mapper.result.CassandraRowMapper;
 import io.koraframework.test.cassandra.CassandraParams;
 import io.koraframework.test.cassandra.CassandraTestContainer;
@@ -7,6 +9,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @ExtendWith(CassandraTestContainer.class)
@@ -85,6 +88,35 @@ class CassandraQueryExecutorTest {
 
             Assertions.assertThat(result)
                 .containsExactlyInAnyOrder(new Entity(1, "test1"), new Entity(3, "test3"));
+        });
+    }
+
+    @Test
+    void testAsyncResultSetMapperReadsAllPages(CassandraParams params) {
+        params.execute("create table test_table_pages(id int, value int, primary key (id, value));\n");
+        for (int i = 0; i < 5; i++) {
+            params.execute("insert into test_table_pages(id, value) values (1, " + i + ");\n");
+        }
+
+        CassandraTestUtils.withDb(params, db -> {
+            var mapper = CassandraAsyncResultSetMapper.<List<Integer>>fromResultSetMapper(rs -> {
+                Assertions.assertThat(rs.isFullyFetched()).isTrue();
+                Assertions.assertThat(rs.getAvailableWithoutFetching()).isEqualTo(5);
+                Assertions.assertThat(rs.getExecutionInfos()).hasSize(3);
+                Assertions.assertThat(rs.wasApplied()).isTrue();
+                var valueIndex = rs.getColumnDefinitions().firstIndexOf("value");
+                var values = new ArrayList<Integer>();
+                values.add(rs.one().getInt(valueIndex));
+                for (var row : rs) {
+                    values.add(row.getInt(valueIndex));
+                }
+                return values;
+            });
+            var statement = SimpleStatement.newInstance("SELECT id, value FROM test_table_pages WHERE id = 1").setPageSize(2);
+
+            var result = db.currentSession().executeAsync(statement).thenCompose(mapper::apply).toCompletableFuture().join();
+
+            Assertions.assertThat(result).containsExactly(0, 1, 2, 3, 4);
         });
     }
 }
