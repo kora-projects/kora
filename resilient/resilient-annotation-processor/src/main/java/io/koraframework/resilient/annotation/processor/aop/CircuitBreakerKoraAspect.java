@@ -1,22 +1,18 @@
 package io.koraframework.resilient.annotation.processor.aop;
 
 import com.palantir.javapoet.*;
-import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.MethodUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 
 import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.TypeMirror;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 import static com.palantir.javapoet.CodeBlock.joining;
+import static io.koraframework.resilient.annotation.processor.aop.ResilientAopUtils.checkReturnTypeSupported;
+import static io.koraframework.resilient.annotation.processor.aop.ResilientAopUtils.resolveContract;
 
 public class CircuitBreakerKoraAspect implements KoraAspect {
 
@@ -37,28 +33,9 @@ public class CircuitBreakerKoraAspect implements KoraAspect {
 
     @Override
     public ApplyResult apply(ExecutableElement method, String superCall, AspectContext aspectContext) {
-        if (MethodUtils.isPublisher(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@CircuitBreakable", method, CommonClassNames.publisher), method);
-        } else if(MethodUtils.isFuture(method)) {
-            throw new ProcessingErrorException(ResilientAopErrors.unsupportedReturnTypeError("@CircuitBreakable", method, method.getReturnType()), method);
-        }
+        checkReturnTypeSupported(method, ANNOTATION_TYPE);
 
-        final Optional<? extends AnnotationMirror> mirror = method.getAnnotationMirrors().stream()
-            .filter(a -> a.getAnnotationType().toString().equals(ANNOTATION_TYPE.canonicalName()))
-            .findFirst();
-        final TypeMirror circuitBreakerTypeMirror = mirror.flatMap(a -> a.getElementValues().entrySet().stream()
-                .filter(e -> e.getKey().getSimpleName().contentEquals("value"))
-                .map(e -> (TypeMirror) e.getValue().getValue())
-                .findFirst())
-            .orElseThrow();
-
-        var circuitBreakerElement = (TypeElement) env.getTypeUtils().asElement(circuitBreakerTypeMirror);
-        var baseCircuitBreakerType = env.getElementUtils().getTypeElement(CIRCUIT_BREAKER.canonicalName()).asType();
-        if (!env.getTypeUtils().isAssignable(circuitBreakerTypeMirror, baseCircuitBreakerType)) {
-            throw new ProcessingErrorException(ResilientAopErrors.invalidResilientContractError("@CircuitBreakable", method, CIRCUIT_BREAKER.canonicalName()), method);
-        }
-
-        var circuitType = env.getTypeUtils().getDeclaredType(circuitBreakerElement);
+        var circuitType = resolveContract(env, method, ANNOTATION_TYPE, CIRCUIT_BREAKER);
         final String fieldCircuit = aspectContext.fieldFactory().constructorParam(circuitType, java.util.List.of());
 
         final CodeBlock body;
