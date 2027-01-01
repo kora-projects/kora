@@ -15,7 +15,6 @@ import java.util.Arrays;
 public class BufferingJsonParser extends JsonParserBase {
     private final ArrayList<JsonSegment> tokens = new ArrayList<>();
     private final JsonParser delegate;
-    private int currentToken;
 
     public BufferingJsonParser(JsonParser delegate) {
         super(
@@ -34,16 +33,12 @@ public class BufferingJsonParser extends JsonParserBase {
         );
         this.delegate = delegate;
         this._currToken = delegate.currentToken();
-        this.tokens.add(this.data(this._currToken, this.delegate));
-        this.currentToken = 1;
+        if (this._currToken != null) {
+            this.tokens.add(this.data(this._currToken, this.delegate));
+        }
     }
 
     public JsonSegmentJsonParser reset() {
-        this.currentToken = -1;
-        var data = this.tokens.get(0);
-        this._currToken = data.token();
-        this._textBuffer.resetWithShared(data.data(), 0, data.data().length);
-
         return new JsonSegmentJsonParser(this._objectReadContext, this._ioContext, this._streamReadFeatures, this._formatReadFeatures, new ArrayList<>(this.tokens));
     }
 
@@ -93,50 +88,12 @@ public class BufferingJsonParser extends JsonParserBase {
 
     @Override
     public JsonToken nextToken() {
-        if (this.currentToken < 0) {
-            this.currentToken--;
-            var data = this.currentData();
-            if (data != null) {
-                var nextToken = data.token();
-                if (nextToken == JsonToken.PROPERTY_NAME) {
-                    this._streamReadContext.setCurrentName(new String(data.data()));
-                }
-                this._currToken = nextToken;
-                this._textBuffer.resetWithShared(data.data(), 0, data.data().length);
-                return nextToken;
-            } else {
-                var token = this.delegate.nextToken();
-                if (token == JsonToken.PROPERTY_NAME) {
-                    this._streamReadContext.setCurrentName(new String(data.data()));
-                } else if (token.isNumeric()) {
-                    _numTypesValid = NR_UNKNOWN; // to force parsing
-                    _numberNegative = isCurrentNumberNegative(this.delegate);
-                }
-                this._textBuffer.resetWithShared(this.delegate.getTextCharacters(), this.delegate.getTextOffset(), this.delegate.getTextLength());
-                this._currToken = token;
-                return token;
-            }
+        var nextToken = this.delegate.nextToken();
+        if (nextToken == null) {
+            return null;
         }
-        if (this.currentToken >= this.tokens.size()) {
-            var nextToken = this.delegate.nextToken();
-            if (nextToken == null) {
-                return null;
-            }
-            var data = this.data(nextToken, this.delegate);
-            this.currentToken++;
-            this.tokens.add(data);
-            this._currToken = nextToken;
-            if (nextToken == JsonToken.PROPERTY_NAME) {
-                this._streamReadContext.setCurrentName(new String(data.data()));
-            }
-            this._textBuffer.resetWithShared(data.data(), 0, data.data().length);
-            this._currToken = nextToken;
-            return nextToken;
-        }
-        this.currentToken++;
-        var data = this.tokens.get(this.currentToken - 1);
-        var nextToken = data.token();
-        this._currToken = nextToken;
+        var data = this.data(nextToken, this.delegate);
+        this.tokens.add(data);
         if (nextToken == JsonToken.PROPERTY_NAME) {
             this._streamReadContext.setCurrentName(new String(data.data()));
         }
@@ -147,11 +104,7 @@ public class BufferingJsonParser extends JsonParserBase {
 
     @Nullable
     public JsonSegment currentData() {
-        var number = Math.abs(this.currentToken);
-        if (number > this.tokens.size()) {
-            return null;
-        }
-        return this.tokens.get(number - 1);
+        return this.tokens.isEmpty() ? null : this.tokens.getLast();
     }
 
     @Override

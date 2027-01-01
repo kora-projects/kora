@@ -1,12 +1,14 @@
 package io.koraframework.json.annotation.processor;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.exc.StreamReadException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class SealedTest extends AbstractJsonAnnotationProcessorTest {
 
@@ -56,6 +58,25 @@ public class SealedTest extends AbstractJsonAnnotationProcessorTest {
         assertThat(m2).isNotNull();
         var m = reader("TestInterface", m1, m2);
         assertThat(m).isNotNull();
+    }
+
+    @Test
+    public void testSealedInterfaceEmptyInput() {
+        compile("""
+            @Json
+            @JsonDiscriminatorField("@type")
+            public sealed interface TestInterface {
+                @Json
+                record Impl1(String value) implements TestInterface{}
+            }
+            """);
+
+        var m1 = mapper("TestInterface_Impl1");
+        var m = mapper("TestInterface", List.of(m1), List.of(m1));
+
+        assertThatThrownBy(() -> m.read(new byte[0]))
+            .isInstanceOf(StreamReadException.class)
+            .hasMessageContaining("expected an object to read discriminator field \"@type\", but got nothing (end of input)");
     }
 
     @Test
