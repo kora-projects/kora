@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import io.koraframework.application.graph.Lifecycle;
 import io.koraframework.common.util.TimeUtils;
 
+import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -19,7 +20,6 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -101,11 +101,7 @@ public final class ZeebeResourceDeployment implements Lifecycle {
         InputStream asInputStream();
     }
 
-    record JarResource(String name, String path, Supplier<InputStream> inputStream, @Nullable Closeable closeable) implements Resource {
-
-        public JarResource(String name, String path, Supplier<InputStream> inputStream) {
-            this(name, path, inputStream, null);
-        }
+    record JarResource(String name, String path, Supplier<InputStream> inputStream) implements Resource {
 
         @Override
         public InputStream asInputStream() {
@@ -113,10 +109,8 @@ public final class ZeebeResourceDeployment implements Lifecycle {
         }
 
         @Override
-        public void close() throws IOException {
-            if (closeable != null) {
-                closeable.close();
-            }
+        public void close() {
+
         }
 
         @Override
@@ -283,13 +277,10 @@ public final class ZeebeResourceDeployment implements Lifecycle {
                 .replaceFirst("[.]tar!.*", ".tar")
                 .replaceFirst("file:", "");
 
-            try {
-                final String jarUrlPath = URLDecoder.decode(jarPath, StandardCharsets.UTF_8);
-                logger.info("JarPath {}, path {}, pattern {}", jarPath, path, pattern);
-                final JarFile jar = new JarFile(jarUrlPath);
+            logger.info("JarPath {}, path {}, pattern {}", jarPath, path, pattern);
+            try (final JarFile jar = new JarFile(URLDecoder.decode(jarPath, StandardCharsets.UTF_8))) {
                 final List<Resource> classes = new ArrayList<>();
                 final Enumeration<JarEntry> files = jar.entries();
-                final AtomicInteger closeCounter = new AtomicInteger(0);
                 while (files.hasMoreElements()) {
                     final JarEntry file = files.nextElement();
                     if (!file.isDirectory()) {
@@ -302,19 +293,10 @@ public final class ZeebeResourceDeployment implements Lifecycle {
                             || (pattern != null && pattern.matcher(fileName).matches())) {
 
                             logger.info("Match pattern {}, fileName {}", pattern, fileName);
-                            closeCounter.incrementAndGet();
-                            classes.add(new JarResource(fileFullName, jarUrlPath, () -> {
-                                try {
-                                    return jar.getInputStream(file);
-                                } catch (Exception e) {
-                                    throw new IllegalStateException(e.getMessage() + " for file: " + jarPath, e);
-                                }
-                            }, () -> {
-                                int res = closeCounter.decrementAndGet();
-                                if (res < 1) {
-                                    jar.close();
-                                }
-                            }));
+                            try (var is = jar.getInputStream(file)) {
+                                final byte[] content = is.readAllBytes();
+                                classes.add(new JarResource(fileFullName, jar.getName(), () -> new ByteArrayInputStream(content)));
+                            }
                         }
                     }
                 }
