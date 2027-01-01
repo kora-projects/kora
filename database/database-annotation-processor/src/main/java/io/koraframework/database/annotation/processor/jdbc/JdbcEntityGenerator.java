@@ -93,20 +93,11 @@ public class JdbcEntityGenerator {
 
         var mapperClassName = listJdbcResultSetMapperName(entity.typeElement());
 
-        var type = TypeSpec.classBuilder(mapperClassName)
-            .addOriginatingElement(entity.typeElement())
-            .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
-            .addSuperinterface(ParameterizedTypeName.get(
-                JdbcTypes.RESULT_SET_MAPPER, ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror()))
-            ))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        var resultType = ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror()));
+        var type = mapperBuilder(mapperClassName, entity, JdbcTypes.RESULT_SET_MAPPER, resultType);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
-        var apply = MethodSpec.methodBuilder("apply")
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addParameter(TypeName.get(ResultSet.class), "_rs")
-            .addException(TypeName.get(SQLException.class))
-            .returns(ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror())));
+        var apply = applyBuilder(resultType);
         apply.addCode("if (!_rs.next()) {\n  return $T.of();\n}\n", List.class);
         apply.addCode(this.readColumnIds(entity));
         var row = this.rowMapperGenerator.readEntity("_row", entity);
@@ -118,11 +109,7 @@ public class JdbcEntityGenerator {
         apply.addCode("$<\n} while (_rs.next());\n");
         apply.addCode("return _result;\n");
 
-        type.addMethod(constructor.build());
-        type.addMethod(apply.build());
-
-
-        JavaFile.builder(mapperClassName.packageName(), type.build()).build().writeTo(this.filer);
+        this.writeMapper(mapperClassName, type, constructor, apply);
     }
 
     private void generateAggregatingListResultSetMapper(DbEntity entity) throws IOException {
@@ -148,18 +135,10 @@ public class JdbcEntityGenerator {
         var collection = collections.get(0);
         var collectionName = collection.parent().element().getSimpleName();
 
-        var type = TypeSpec.classBuilder(mapperClassName)
-            .addOriginatingElement(entity.typeElement())
-            .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
-            .addSuperinterface(ParameterizedTypeName.get(JdbcTypes.RESULT_SET_MAPPER, resultType))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        var type = mapperBuilder(mapperClassName, entity, JdbcTypes.RESULT_SET_MAPPER, resultType);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
-        var apply = MethodSpec.methodBuilder("apply")
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addParameter(TypeName.get(ResultSet.class), "_rs")
-            .addException(TypeName.get(SQLException.class))
-            .returns(returnType);
+        var apply = applyBuilder(returnType);
         apply.addCode("if (!_rs.next()) {$>\n$L$<}\n", emptyResult);
         apply.addCode(this.readColumnIds(entity));
         var row = this.rowMapperGenerator.readEntity("_row", entity);
@@ -205,37 +184,22 @@ public class JdbcEntityGenerator {
         apply.addCode("$<\n}\n");
         apply.addCode(returnResult);
 
-        type.addMethod(constructor.build());
-        type.addMethod(apply.build());
-
-        JavaFile.builder(mapperClassName.packageName(), type.build()).build().writeTo(this.filer);
+        this.writeMapper(mapperClassName, type, constructor, apply);
     }
 
     public void generateRowMapper(DbEntity entity) throws IOException {
         var mapperName = rowMapperName(entity.typeElement());
-        var type = TypeSpec.classBuilder(mapperName)
-            .addOriginatingElement(entity.typeElement())
-            .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
-            .addSuperinterface(ParameterizedTypeName.get(
-                JdbcTypes.ROW_MAPPER, TypeName.get(entity.typeMirror())
-            ))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        var type = mapperBuilder(mapperName, entity, JdbcTypes.ROW_MAPPER, TypeName.get(entity.typeMirror()));
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
-        var apply = MethodSpec.methodBuilder("apply")
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addParameter(TypeName.get(ResultSet.class), "_rs")
-            .addException(TypeName.get(SQLException.class))
-            .returns(TypeName.get(entity.typeMirror()));
+        var apply = applyBuilder(TypeName.get(entity.typeMirror()));
         apply.addCode(this.readColumnIds(entity));
         var read = this.rowMapperGenerator.readEntity("_result", entity);
         read.enrich(type, constructor);
         apply.addCode(read.block());
         apply.addCode("return _result;\n");
 
-        type.addMethod(constructor.build());
-        type.addMethod(apply.build());
-        JavaFile.builder(mapperName.packageName(), type.build()).build().writeTo(this.filer);
+        this.writeMapper(mapperName, type, constructor, apply);
     }
 
 
@@ -258,20 +222,10 @@ public class JdbcEntityGenerator {
             );
             return;
         }
-        var type = TypeSpec.classBuilder(mapperName)
-            .addOriginatingElement(entity.typeElement())
-            .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
-            .addSuperinterface(ParameterizedTypeName.get(
-                JdbcTypes.RESULT_SET_MAPPER, TypeName.get(entity.typeMirror())
-            ))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        var type = mapperBuilder(mapperName, entity, JdbcTypes.RESULT_SET_MAPPER, TypeName.get(entity.typeMirror()));
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
-        var apply = MethodSpec.methodBuilder("apply")
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addParameter(TypeName.get(ResultSet.class), "_rs")
-            .addException(TypeName.get(SQLException.class))
-            .returns(TypeName.get(entity.typeMirror()).annotated(CommonClassNames.nullableAnnotation));
+        var apply = applyBuilder(TypeName.get(entity.typeMirror()).annotated(CommonClassNames.nullableAnnotation));
         apply.addCode("if (!_rs.next()) {\n  return null;\n}\n");
         apply.addCode(this.readColumnIds(entity));
         var read = this.rowMapperGenerator.readEntity("_result", entity);
@@ -280,6 +234,26 @@ public class JdbcEntityGenerator {
         apply.addCode("if (_rs.next()) {\n  throw new IllegalStateException($S);\n}\n", "ResultSet was expected to return zero or one row but got two or more");
         apply.addCode("return _result;\n");
 
+        this.writeMapper(mapperName, type, constructor, apply);
+    }
+
+    private static TypeSpec.Builder mapperBuilder(ClassName mapperName, DbEntity entity, ClassName mapperInterface, TypeName mappedType) {
+        return TypeSpec.classBuilder(mapperName)
+            .addOriginatingElement(entity.typeElement())
+            .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
+            .addSuperinterface(ParameterizedTypeName.get(mapperInterface, mappedType))
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+    }
+
+    private static MethodSpec.Builder applyBuilder(TypeName returnType) {
+        return MethodSpec.methodBuilder("apply")
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+            .addParameter(TypeName.get(ResultSet.class), "_rs")
+            .addException(TypeName.get(SQLException.class))
+            .returns(returnType);
+    }
+
+    private void writeMapper(ClassName mapperName, TypeSpec.Builder type, MethodSpec.Builder constructor, MethodSpec.Builder apply) throws IOException {
         type.addMethod(constructor.build());
         type.addMethod(apply.build());
         JavaFile.builder(mapperName.packageName(), type.build()).build().writeTo(this.filer);

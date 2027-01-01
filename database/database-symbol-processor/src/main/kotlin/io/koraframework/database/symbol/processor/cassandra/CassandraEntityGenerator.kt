@@ -33,17 +33,12 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
     fun generateResultSetMapper(entity: DbEntity, aggregating: Boolean) {
         val rowType = entity.type
         val mapperName = rowType.resultSetMapperClassName()
-        val packageName = rowType.declaration.packageName.asString()
         val entityTypeName = entity.type.toTypeName();
-        val type = TypeSpec.classBuilder(mapperName)
-            .generated(CassandraTypesExtension::class)
-            .addSuperinterface(CassandraTypes.resultSetMapper.parameterizedBy(entityTypeName))
+        val type = mapperBuilder(mapperName, CassandraTypes.resultSetMapper, entityTypeName)
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
+        val apply = applyBuilder(entityTypeName.copy(nullable = true))
             .addParameter("_rs", CassandraTypes.resultSet)
-            .returns(entityTypeName.copy(nullable = true))
         apply.addStatement("val _it = _rs.iterator()")
         apply.controlFlow("if (!_it.hasNext())") {
             apply.addStatement("return null")
@@ -56,28 +51,19 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
         // todo throw exception on more than one row
         apply.addStatement("return _result")
 
-
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
+        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateListResultSetMapper(entity: DbEntity, aggregating: Boolean) {
         val rowType = entity.type
         val mapperName = rowType.listResultSetMapperClassName()
-        val packageName = rowType.declaration.packageName.asString()
         val entityTypeName = entity.type.toTypeName();
         val listType = List::class.asClassName().parameterizedBy(entityTypeName)
-        val type = TypeSpec.classBuilder(mapperName)
-            .generated(CassandraTypesExtension::class)
-            .addSuperinterface(CassandraTypes.resultSetMapper.parameterizedBy(listType))
+        val type = mapperBuilder(mapperName, CassandraTypes.resultSetMapper, listType)
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
+        val apply = applyBuilder(listType)
             .addParameter("_rs", CassandraTypes.resultSet)
-            .returns(listType)
         apply.addStatement("val _it = _rs.iterator()")
         apply.controlFlow("if (!_it.hasNext())") {
             apply.addStatement("return listOf()")
@@ -93,24 +79,16 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
 
         apply.addCode("return _result\n")
 
-
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
+        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateRowMapper(entity: DbEntity, aggregating: Boolean) {
         val mapperName = entity.type.rowMapperClassName()
-        val type = TypeSpec.classBuilder(mapperName)
-            .generated(CassandraTypesExtension::class)
-            .addSuperinterface(CassandraTypes.rowMapper.parameterizedBy(entity.type.toTypeName()))
+        val type = mapperBuilder(mapperName, CassandraTypes.rowMapper, entity.type.toTypeName())
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
+        val apply = applyBuilder(entity.type.toTypeName())
             .addParameter("_row", CassandraTypes.row)
-            .returns(entity.type.toTypeName())
 
         val read = this.entityReader.readEntity("_result", entity)
         read.enrich(type, constructor)
@@ -118,10 +96,22 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
         apply.addCode(read.block)
         apply.addCode("return _result\n")
 
+        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+    }
+
+    private fun mapperBuilder(mapperName: ClassName, mapperInterface: ClassName, mappedType: TypeName) = TypeSpec.classBuilder(mapperName)
+        .generated(CassandraTypesExtension::class)
+        .addSuperinterface(mapperInterface.parameterizedBy(mappedType))
+
+    private fun applyBuilder(returnType: TypeName) = FunSpec.builder("apply")
+        .addModifiers(KModifier.OVERRIDE)
+        .returns(returnType)
+
+    private fun writeMapper(mapperName: ClassName, entity: DbEntity, type: TypeSpec.Builder, constructor: FunSpec.Builder, apply: FunSpec.Builder, aggregating: Boolean) {
         type.primaryConstructor(constructor.build())
         type.addFunction(apply.build())
 
-        FileSpec.get(entity.classDeclaration.packageName.asString(), type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
+        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
     }
 
     private fun parseIndexes(entity: DbEntity, rsName: String): CodeBlock {
