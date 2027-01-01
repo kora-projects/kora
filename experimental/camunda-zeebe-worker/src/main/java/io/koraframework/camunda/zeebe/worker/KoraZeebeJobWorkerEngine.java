@@ -79,7 +79,7 @@ public final class KoraZeebeJobWorkerEngine implements Lifecycle {
                                 workers.add(jobWorker);
                             }
                         } catch (Exception e) {
-                            throw new IllegalStateException("Zeebe JobWorker '%s' failed to start, due to: ".formatted(
+                            throw new IllegalStateException("Zeebe JobWorker '%s' failed to start, due to: %s".formatted(
                                 koraJobWorker.type(), e.getMessage()), e);
                         }
                     }))
