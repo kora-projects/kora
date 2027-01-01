@@ -12,6 +12,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static io.koraframework.validation.annotation.processor.ValidTypes.*;
 
@@ -93,12 +94,8 @@ public final class ValidUtils {
         var innerAnnotationConstraints = annotations.stream()
             .flatMap(annotation -> annotation.getAnnotationType().asElement().getAnnotationMirrors().stream()
                 .filter(validatedBy -> validatedBy.getAnnotationType().toString().equals(VALIDATED_BY_TYPE.canonicalName()))
-                .flatMap(validatedBy -> validatedBy.getElementValues().entrySet().stream()
-                    .filter(entry -> entry.getKey().getSimpleName().contentEquals("value"))
-                    .map(en -> en.getValue().getValue())
-                    .filter(ft -> ft instanceof DeclaredType)
-                    .map(factoryType -> {
-                        final DeclaredType factoryRawType = (DeclaredType) factoryType;
+                .flatMap(validatedBy -> factoryTypes(validatedBy)
+                    .map(factoryRawType -> {
                         final Map<String, Object> parametersWithDefaults = env.getElementUtils().getElementValuesWithDefaults(annotation).entrySet().stream()
                             .collect(Collectors.toMap(
                                 ae -> ae.getKey().getSimpleName().toString(),
@@ -135,52 +132,48 @@ public final class ValidUtils {
                             targetType = parameterType;
                         }
 
-                        final TypeMirror fieldType = getBoxType(targetType, env);
-                        final DeclaredType factoryDeclaredType = ((DeclaredType) factoryRawType.asElement().asType()).getTypeArguments().isEmpty()
-                            ? env.getTypeUtils().getDeclaredType((TypeElement) factoryRawType.asElement())
-                            : env.getTypeUtils().getDeclaredType((TypeElement) factoryRawType.asElement(), fieldType);
-
-                        final TypeElement validatorElement = env.getElementUtils().getTypeElement(VALIDATOR_TYPE.canonicalName());
-                        final DeclaredType validatorType = env.getTypeUtils().getDeclaredType(validatorElement, fieldType);
-
-                        final ValidMeta.Constraint.Factory constraintFactory = new ValidMeta.Constraint.Factory(
-                            ValidMeta.Type.ofElement(factoryDeclaredType.asElement(), factoryDeclaredType),
-                            ValidMeta.Type.ofElement(validatorType.asElement(), validatorType), parameters);
-
-                        final ValidMeta.Type annotationType = ValidMeta.Type.ofElement(annotation.getAnnotationType().asElement(), annotation.getAnnotationType());
-                        return new ValidMeta.Constraint(annotationType, constraintFactory);
+                        return toConstraint(env, annotation, factoryRawType, targetType, parameters);
                     })))
             .toList();
 
         var selfAnnotationConstraints = annotations.stream()
             .filter(validatedBy -> validatedBy.getAnnotationType().toString().equals(VALIDATED_BY_TYPE.canonicalName()))
-            .flatMap(validatedBy -> validatedBy.getElementValues().entrySet().stream()
-                .filter(entry -> entry.getKey().getSimpleName().contentEquals("value"))
-                .map(en -> en.getValue().getValue())
-                .filter(ft -> ft instanceof DeclaredType)
-                .map(factoryType -> {
-                    final DeclaredType factoryRawType = (DeclaredType) factoryType;
-
-                    final TypeMirror fieldType = getBoxType(parameterType, env);
-                    final DeclaredType factoryDeclaredType = ((DeclaredType) factoryRawType.asElement().asType()).getTypeArguments().isEmpty()
-                        ? env.getTypeUtils().getDeclaredType((TypeElement) factoryRawType.asElement())
-                        : env.getTypeUtils().getDeclaredType((TypeElement) factoryRawType.asElement(), fieldType);
-
-                    final TypeElement validatorElement = env.getElementUtils().getTypeElement(VALIDATOR_TYPE.canonicalName());
-                    final DeclaredType validatorType = env.getTypeUtils().getDeclaredType(validatorElement, fieldType);
-
-                    final ValidMeta.Constraint.Factory constraintFactory = new ValidMeta.Constraint.Factory(
-                        ValidMeta.Type.ofElement(factoryDeclaredType.asElement(), factoryDeclaredType),
-                        ValidMeta.Type.ofElement(validatorType.asElement(), validatorType), Collections.emptyMap());
-
-                    final ValidMeta.Type annotationType = ValidMeta.Type.ofElement(validatedBy.getAnnotationType().asElement(), validatedBy.getAnnotationType());
-                    return new ValidMeta.Constraint(annotationType, constraintFactory);
-                }))
+            .flatMap(validatedBy -> factoryTypes(validatedBy)
+                .map(factoryRawType -> toConstraint(env, validatedBy, factoryRawType, parameterType, Collections.emptyMap())))
             .toList();
 
         var constraints = new ArrayList<>(innerAnnotationConstraints);
         constraints.addAll(selfAnnotationConstraints);
         return constraints;
+    }
+
+    private static Stream<DeclaredType> factoryTypes(AnnotationMirror validatedBy) {
+        return validatedBy.getElementValues().entrySet().stream()
+            .filter(entry -> entry.getKey().getSimpleName().contentEquals("value"))
+            .map(en -> en.getValue().getValue())
+            .filter(ft -> ft instanceof DeclaredType)
+            .map(DeclaredType.class::cast);
+    }
+
+    private static ValidMeta.Constraint toConstraint(ProcessingEnvironment env,
+                                                     AnnotationMirror annotation,
+                                                     DeclaredType factoryRawType,
+                                                     TypeMirror targetType,
+                                                     Map<String, Object> parameters) {
+        final TypeMirror fieldType = getBoxType(targetType, env);
+        final DeclaredType factoryDeclaredType = ((DeclaredType) factoryRawType.asElement().asType()).getTypeArguments().isEmpty()
+            ? env.getTypeUtils().getDeclaredType((TypeElement) factoryRawType.asElement())
+            : env.getTypeUtils().getDeclaredType((TypeElement) factoryRawType.asElement(), fieldType);
+
+        final TypeElement validatorElement = env.getElementUtils().getTypeElement(VALIDATOR_TYPE.canonicalName());
+        final DeclaredType validatorType = env.getTypeUtils().getDeclaredType(validatorElement, fieldType);
+
+        final ValidMeta.Constraint.Factory constraintFactory = new ValidMeta.Constraint.Factory(
+            ValidMeta.Type.ofElement(factoryDeclaredType.asElement(), factoryDeclaredType),
+            ValidMeta.Type.ofElement(validatorType.asElement(), validatorType), parameters);
+
+        final ValidMeta.Type annotationType = ValidMeta.Type.ofElement(annotation.getAnnotationType().asElement(), annotation.getAnnotationType());
+        return new ValidMeta.Constraint(annotationType, constraintFactory);
     }
 
     private static Object castParameterValue(AnnotationValue value) {
