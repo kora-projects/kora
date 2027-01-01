@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor.cassandra.udt
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
@@ -12,7 +13,7 @@ import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.generatedClassName
 
-class UserDefinedTypeStatementSetterGenerator(private val environment: SymbolProcessorEnvironment) {
+class UserDefinedTypeStatementSetterGenerator(private val environment: SymbolProcessorEnvironment, private val resolver: Resolver) {
 
     fun generate(classDeclaration: KSClassDeclaration) {
         this.generateSetter(classDeclaration)
@@ -22,7 +23,7 @@ class UserDefinedTypeStatementSetterGenerator(private val environment: SymbolPro
     private fun generateSetter(classDeclaration: KSClassDeclaration) {
         val type = classDeclaration.asType(listOf())
         val typeName = type.toTypeName().copy(false)
-        val entity = DbEntity.parseEntity(type)!!
+        val entity = DbEntity.parseEntity(type, resolver)!!
         val typeSpec = TypeSpec.classBuilder(classDeclaration.generatedClassName("CassandraParameterColumnMapper"))
             .addModifiers(KModifier.PUBLIC, KModifier.FINAL)
             .addSuperinterface(CassandraTypes.parameterColumnMapper.parameterizedBy(typeName))
@@ -53,7 +54,7 @@ class UserDefinedTypeStatementSetterGenerator(private val environment: SymbolPro
         val type = classDeclaration.asType(listOf())
         val typeName = type.toTypeName()
         val listTypeName = LIST.parameterizedBy(typeName.copy(false)).copy(false)
-        val entity = DbEntity.parseEntity(type)!!
+        val entity = DbEntity.parseEntity(type, resolver)!!
         val typeSpec = TypeSpec.classBuilder(classDeclaration.generatedClassName("List_CassandraParameterColumnMapper"))
             .addModifiers(KModifier.PUBLIC, KModifier.FINAL)
             .addSuperinterface(CassandraTypes.parameterColumnMapper.parameterizedBy(listTypeName))

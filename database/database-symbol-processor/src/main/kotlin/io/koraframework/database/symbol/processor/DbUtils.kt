@@ -3,6 +3,7 @@ package io.koraframework.database.symbol.processor
 import com.google.devtools.ksp.isOpen
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSValueParameter
@@ -15,7 +16,9 @@ import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.CommonAopUtils.overridingKeepAop
 import io.koraframework.ksp.common.FieldFactory
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.generated
+import io.koraframework.ksp.common.KspCommonUtils.parametrized
 import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
@@ -102,6 +105,14 @@ object DbUtils {
     fun KSClassDeclaration.findQueryMethods() = this.getAllFunctions()
         .filter { it.isAbstract }
         .filter { it.findAnnotation(queryAnnotation) != null }
+
+    fun KSFunctionDeclaration.expandedMemberOf(repositoryType: KSType, resolver: Resolver): KSFunction {
+        val methodType = this.asMemberOf(repositoryType)
+        return this.parametrized(
+            methodType.returnType!!.expandAlias(resolver),
+            methodType.parameterTypes.map { it!!.expandAlias(resolver) }
+        )
+    }
 
     fun parseParameterMappers(
         method: KSFunctionDeclaration,

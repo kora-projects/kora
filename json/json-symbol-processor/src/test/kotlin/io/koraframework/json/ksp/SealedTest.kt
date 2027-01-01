@@ -519,4 +519,27 @@ class SealedTest : AbstractJsonSymbolProcessorTest() {
         val graph = loadClass("TestAppGraph").toGraph()
     }
 
+    @Test
+    fun testTypealiasInTypeArgumentAndBound() {
+        compile(
+            """
+            typealias Never = Nothing
+            typealias Run = TaskRun
+
+            interface TaskRun
+
+            @Json
+            @JsonDiscriminatorField("type")
+            sealed interface TaskResult<out T : TaskRun> {
+                @Json
+                data class Success<T : Run>(val run: T) : TaskResult<T>
+
+                @Json
+                data class Failure(val error: String) : TaskResult<Never>
+            }
+            """.trimIndent()
+        )
+
+        compileResult.assertSuccess()
+    }
 }

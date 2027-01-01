@@ -4,6 +4,7 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSTypeReference
 import com.google.devtools.ksp.symbol.KSValueParameter
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
@@ -19,8 +20,8 @@ import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isMap
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.generated
-import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
 import io.koraframework.s3.client.kora.symbol.processor.S3ClientUtils
@@ -37,7 +38,7 @@ object ClientGenerator {
         val bucketsPath = S3ClientUtils.parseConfigBuckets(s3client)
         val credsRequired = s3client.getAllFunctions()
             .filter { it.isAbstract }
-            .any { S3ClientUtils.credentialsParameter(it) == null }
+            .any { S3ClientUtils.credentialsParameter(resolver, it) == null }
 
         val configType = if (credsRequired)
             S3ClassNames.configWithCreds
@@ -132,34 +133,19 @@ object ClientGenerator {
 
     private fun generateDelete(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.deleteObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.deleteObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
+        generateObjectRequest(resolver, function, operation, S3ClassNames.deleteObjectArgs, b)
         b.addStatement("this.client.deleteObject(_creds, _bucket, _key, _args)")
-        if (function.returnType?.resolve()?.toTypeName() != UNIT) {
-            throw ProcessingErrorException(unexpectedReturnTypeError(function, "@S3.Delete", "Unit", function.returnType?.resolve()?.toTypeName()), function)
+        val returnType = function.returnType?.expandedTypeName(resolver)
+        if (returnType != UNIT) {
+            throw ProcessingErrorException(unexpectedReturnTypeError(function, "@S3.Delete", "Unit", returnType), function)
         }
         return b.build()
     }
 
     private fun generatePut(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.putObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.putObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
-        val contents = function.parameters.filter { S3ClassNames.bodyTypes.contains(it.type.resolve().toTypeName()) }
+        generateObjectRequest(resolver, function, operation, S3ClassNames.putObjectArgs, b)
+        val contents = function.parameters.filter { S3ClassNames.bodyTypes.contains(it.type.expandedTypeName(resolver)) }
         if (contents.isEmpty()) {
             throw ProcessingErrorException(
                 """
@@ -182,14 +168,14 @@ object ClientGenerator {
                 function
             )
         }
-        val returnType = function.returnType!!.resolveToUnderlying().toTypeName()
+        val returnType = function.returnType!!.expandedTypeName(resolver)
         val hasReturn = when (returnType) {
             String::class.asTypeName() -> true
             UNIT -> false
             else -> throw ProcessingErrorException(unexpectedReturnTypeError(function, "@S3.Put", "String or Unit", returnType), function)
         }
         val content = contents.first()
-        val contentType = content.type.resolveToUnderlying().toTypeName()
+        val contentType = content.type.expandedTypeName(resolver)
 
         return when (contentType) {
             S3ClassNames.contentWriter -> {
@@ -299,16 +285,8 @@ object ClientGenerator {
 
     private fun generateHead(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.headObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.headObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
-        val returnType = function.returnType!!.resolveToUnderlying().toTypeName()
+        generateObjectRequest(resolver, function, operation, S3ClassNames.headObjectArgs, b)
+        val returnType = function.returnType!!.expandedTypeName(resolver)
         if (returnType.isNullable) {
             b.addStatement("val _rs = this.client.headObject(_creds, _bucket, _key, _args, false)")
             b.addStatement("if (_rs == null) return null")
@@ -325,22 +303,22 @@ object ClientGenerator {
 
     private fun generateList(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
+        generateCreds(resolver, function, b)
         generateBucket(function, b)
-        val args = function.parameters.firstOrNull { it.type.resolve().toTypeName() == S3ClassNames.listObjectsArgs }
+        val args = function.parameters.firstOrNull { it.type.expandedTypeName(resolver) == S3ClassNames.listObjectsArgs }
         if (args == null) {
             b.addStatement("val _args = %T()", S3ClassNames.listObjectsArgs)
             val prefix = operation.findValueNoDefault<String>("value")
-            if (prefix.isNullOrBlank() && keyParameters(function).isEmpty()) {
+            if (prefix.isNullOrBlank() && keyParameters(resolver, function).isEmpty()) {
                 // no prefix filter
                 b.addStatement("_args.prefix = null")
             } else {
-                b.addStatement("_args.prefix = %L", generateKey(function, operation))
+                b.addStatement("_args.prefix = %L", generateKey(resolver, function, operation))
             }
         } else {
             b.addStatement("val _args = %N", args.name!!.asString())
         }
-        return when (val returnType = function.returnType!!.resolveToUnderlying().toTypeName().copy(false)) {
+        return when (val returnType = function.returnType!!.expandedTypeName(resolver).copy(false)) {
             S3ClassNames.listBucketResult -> {
                 b.addStatement("return this.client.listObjectsV2(_creds, _bucket, _args)")
                 b.build()
@@ -390,16 +368,8 @@ object ClientGenerator {
 
     private fun generateGet(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation): FunSpec {
         val b = function.overridingKeepAop(resolver)
-        generateCreds(function, b)
-        generateBucket(function, b)
-        b.addStatement("val _key = %L", generateKey(function, operation))
-        val args = function.parameters.firstOrNull { it.type.toTypeName() == S3ClassNames.getObjectArgs }
-        if (args == null) {
-            b.addStatement("val _args = null as %T?", S3ClassNames.getObjectArgs)
-        } else {
-            b.addStatement("val _args = %N", args.name!!.asString())
-        }
-        val returnType = function.returnType!!.resolve().toTypeName()
+        generateObjectRequest(resolver, function, operation, S3ClassNames.getObjectArgs, b)
+        val returnType = function.returnType!!.expandedTypeName(resolver)
 
         if (returnType.isNullable) {
             b.addStatement("val _rs = this.client.getObject(_creds, _bucket, _key, _args, false)")
@@ -428,8 +398,20 @@ object ClientGenerator {
         return b.build()
     }
 
-    private fun generateCreds(function: KSFunctionDeclaration, b: FunSpec.Builder) {
-        val credentials = S3ClientUtils.credentialsParameter(function)
+    private fun generateObjectRequest(resolver: Resolver, function: KSFunctionDeclaration, operation: KSAnnotation, argsType: ClassName, b: FunSpec.Builder) {
+        generateCreds(resolver, function, b)
+        generateBucket(function, b)
+        b.addStatement("val _key = %L", generateKey(resolver, function, operation))
+        val args = function.parameters.firstOrNull { it.type.expandedTypeName(resolver) == argsType }
+        if (args == null) {
+            b.addStatement("val _args = null as %T?", argsType)
+        } else {
+            b.addStatement("val _args = %N", args.name!!.asString())
+        }
+    }
+
+    private fun generateCreds(resolver: Resolver, function: KSFunctionDeclaration, b: FunSpec.Builder) {
+        val credentials = S3ClientUtils.credentialsParameter(resolver, function)
         if (credentials != null) {
             b.addStatement("val _creds = %N", credentials.name?.asString()!!)
         } else {
@@ -472,18 +454,20 @@ object ClientGenerator {
         }
     }
 
-    private fun keyParameters(function: KSFunctionDeclaration) = function.parameters.filter {
-        val parameterTypeName = it.type.resolve().toTypeName()
+    private fun KSTypeReference.expandedTypeName(resolver: Resolver) = resolve().expandAlias(resolver).toTypeName()
+
+    private fun keyParameters(resolver: Resolver, function: KSFunctionDeclaration) = function.parameters.filter {
+        val parameterTypeName = it.type.expandedTypeName(resolver)
         !it.isAnnotationPresent(S3ClassNames.Annotation.bucket) && parameterTypeName != S3ClassNames.s3Credentials && !S3ClassNames.args.contains(parameterTypeName) && !S3ClassNames.bodyTypes.contains(
             parameterTypeName
         )
     }
 
-    private fun generateKey(function: KSFunctionDeclaration, annotation: KSAnnotation): CodeBlock {
+    private fun generateKey(resolver: Resolver, function: KSFunctionDeclaration, annotation: KSAnnotation): CodeBlock {
         val keyMapping = annotation.findValueNoDefault<String>("value")
-        val parameters = keyParameters(function)
+        val parameters = keyParameters(resolver, function)
         if (keyMapping != null && !keyMapping.isBlank()) {
-            val key = parseKey(function, parameters, keyMapping)
+            val key = parseKey(resolver, function, parameters, keyMapping)
             if (key.params.isEmpty() && !parameters.isEmpty()) {
                 throw ProcessingErrorException(
                     """
@@ -522,7 +506,8 @@ object ClientGenerator {
         }
 
         val firstParameter = parameters[0]
-        if (firstParameter.type.resolve().isCollection()) {
+        val firstParameterType = firstParameter.type.resolve().expandAlias(resolver)
+        if (firstParameterType.isCollection()) {
             throw ProcessingErrorException(
                 """
                 S3 operation '${functionName(function)}' expects one object key, but parameter '${firstParameter.name?.asString()}' is a collection.
@@ -532,14 +517,14 @@ object ClientGenerator {
                 """.trimIndent(),
                 function
             )
-        } else if (firstParameter.type.resolve().toTypeName() == STRING) {
+        } else if (firstParameterType.toTypeName() == STRING) {
             return CodeBlock.of("%N", firstParameter.toString())
         } else {
             return CodeBlock.of("%N.toString()", firstParameter.toString())
         }
     }
 
-    private fun parseKey(function: KSFunctionDeclaration, parameters: List<KSValueParameter>, keyTemplate: String): Key {
+    private fun parseKey(resolver: Resolver, function: KSFunctionDeclaration, parameters: List<KSValueParameter>, keyTemplate: String): Key {
         var indexStart = keyTemplate.indexOf("{")
         if (indexStart == -1) {
             return Key(CodeBlock.of("%S", keyTemplate), listOf())
@@ -582,7 +567,7 @@ object ClientGenerator {
                     function
                 )
 
-            val parameterType = parameter.type.resolve()
+            val parameterType = parameter.type.resolve().expandAlias(resolver)
             if (parameterType.isCollection() || parameterType.isMap()) {
                 throw ProcessingErrorException(
                     """

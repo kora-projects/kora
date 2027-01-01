@@ -209,4 +209,26 @@ class S3ListTest : AbstractS3ClientTest() {
         verify(s3Client).listObjectsV2(any(), eq("bucket"), assertArg { o: ListObjectsArgs -> assertThat(o.prefix).isNull() })
         reset(s3Client)
     }
+
+    @Test
+    fun testListTypealias() {
+        val client = this.compile(
+            """
+            typealias Keys<T> = kotlin.collections.List<T>
+            typealias Key = String
+            typealias Creds = S3Credentials
+
+            @S3.Client
+            interface Client {
+                @S3.List
+                fun keys(creds: Creds, @Bucket bucket: String, prefix: Key): Keys<Key>
+            }
+            """.trimIndent()
+        )
+        val creds = S3Credentials.of("test", "test")
+        val items = listOf(ListBucketResult.ListBucketItem("test", "test1", "etag", null, null, null, 1L, null, null))
+        `when`(s3Client.listObjectsV2(same(creds), eq("bucket"), any())).thenReturn(ListBucketResult(null, 1, null, items))
+
+        assertThat(client.invoke<List<String>>("keys", creds, "bucket", "prefix")).containsExactly("test1")
+    }
 }

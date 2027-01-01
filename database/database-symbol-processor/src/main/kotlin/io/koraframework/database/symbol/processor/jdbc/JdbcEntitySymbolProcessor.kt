@@ -17,7 +17,7 @@ class JdbcEntitySymbolProcessor(environment: SymbolProcessorEnvironment) : BaseS
                 kspLogger.error("@EntityJdbc only works on data classes, records and java bean like classes", annotated)
                 continue
             }
-            val entity = DbEntity.parseEntity(annotated.asStarProjectedType())
+            val entity = DbEntity.parseEntity(annotated.asStarProjectedType(), resolver)
             if (entity == null) {
                 kspLogger.error("Can't parse entity from type: $annotated", annotated)
                 continue

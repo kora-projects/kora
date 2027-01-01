@@ -22,7 +22,6 @@ import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
 import io.koraframework.ksp.common.KspCommonUtils.internalIfNeeded
-import io.koraframework.ksp.common.KspCommonUtils.isNullableThroughAliases
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 
 class JsonWriterGenerator(private val resolver: Resolver) {
@@ -164,12 +163,14 @@ class JsonWriterGenerator(private val resolver: Resolver) {
         }
 
         if (field.includeType == JsonClassWriterMeta.IncludeType.NON_EMPTY && (field.typeMeta.type.isCollection() || field.typeMeta.type.isMap())) {
-            val letAccessor = if (field.type.isNullableThroughAliases()) "?.let" else ".let"
+            val letAccessor = if (field.type.isMarkedNullable) "?.let" else ".let"
             function.controlFlow("_object.%N%L {", field.accessor, letAccessor) {
                 if (field.typeMeta.isJsonNullable) {
-                    controlFlow("it.value()?.let { _jsonNullableValue ->") {
-                        controlFlow("if (_jsonNullableValue.%M())", CommonClassNames.isNotEmpty) {
-                            add(read.build())
+                    controlFlow("if (it.isDefined())") {
+                        controlFlow("it.value()?.let { _jsonNullableValue ->") {
+                            controlFlow("if (_jsonNullableValue.%M())", CommonClassNames.isNotEmpty) {
+                                add(read.build())
+                            }
                         }
                     }
                 } else {
@@ -179,12 +180,12 @@ class JsonWriterGenerator(private val resolver: Resolver) {
                 }
             }
         } else if (field.includeType != JsonClassWriterMeta.IncludeType.ALWAYS) {
-            val letAccessor = if (field.type.isNullableThroughAliases()) "?.let" else ".let"
+            val letAccessor = if (field.type.isMarkedNullable) "?.let" else ".let"
             function.controlFlow("_object.%N%L {", field.accessor, letAccessor) {
                 add(read.build())
             }
         } else if (field.typeMeta.isJsonNullable) {
-            val letAccessor = if (field.type.isNullableThroughAliases()) "?.let" else ".let"
+            val letAccessor = if (field.type.isMarkedNullable) "?.let" else ".let"
             function.controlFlow("_object.%N%L {", field.accessor, letAccessor) {
                 add(read.build())
             }

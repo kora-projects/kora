@@ -1,5 +1,6 @@
 package io.koraframework.json.ksp
 
+import io.koraframework.json.common.JsonNullable
 import org.junit.jupiter.api.Test
 import io.koraframework.json.common.reader.ListJsonReader
 import io.koraframework.json.common.writer.ListJsonWriter
@@ -91,5 +92,28 @@ class JsonIncludeTest : AbstractJsonSymbolProcessorTest() {
         mapper.assertWrite(new("TestRecord", listOf(42)), "{\"value\":[42]}")
         mapper.assertWrite(new("TestRecord", listOf<Any>()), "{}")
         mapper.assertWrite(new("TestRecord", null), "{}")
+    }
+
+    @Test
+    fun testIncludeNonEmptyTypealias() {
+        compile("""
+            import io.koraframework.json.common.annotation.JsonInclude
+
+            typealias Items<T> = List<T>
+            typealias MaybeItems = Items<Int>?
+            typealias OptionalItems = JsonNullable<Items<Int>>
+
+            @JsonInclude(JsonInclude.IncludeType.NON_EMPTY)
+            @Json
+            data class TestRecord(val a: Items<Int>, val b: MaybeItems, val c: OptionalItems)
+            """
+            .trimIndent()
+        )
+        compileResult.assertSuccess()
+        val itemsWriter = ListJsonWriter<Int> { obj: JsonGenerator, v: Int? -> obj.writeNumber(v!!) }
+        val mapper = writer("TestRecord", itemsWriter, itemsWriter, itemsWriter)
+        mapper.assertWrite(new("TestRecord", listOf(1), listOf(2), JsonNullable.of(listOf(3))), "{\"a\":[1],\"b\":[2],\"c\":[3]}")
+        mapper.assertWrite(new("TestRecord", listOf<Int>(), listOf<Int>(), JsonNullable.of(listOf<Int>())), "{}")
+        mapper.assertWrite(new("TestRecord", listOf<Int>(), null, JsonNullable.undefined<List<Int>>()), "{}")
     }
 }

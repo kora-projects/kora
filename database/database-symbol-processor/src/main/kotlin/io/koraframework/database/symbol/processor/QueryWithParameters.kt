@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
@@ -38,7 +39,8 @@ data class QueryWithParameters(val rawQuery: String, val parameters: List<QueryP
             parameters: List<io.koraframework.database.symbol.processor.model.QueryParameter>,
             method: KSFunctionDeclaration,
             methodType: KSFunction,
-            repositoryType: KSType
+            repositoryType: KSType,
+            resolver: Resolver
         ): QueryWithParameters {
             val params = mutableListOf<QueryParameter>()
             var rawSql = rq
@@ -68,7 +70,7 @@ data class QueryWithParameters(val rawQuery: String, val parameters: List<QueryP
             }
             rawSql = rawSql.trim()
 
-            val parser = QueryMacrosParser()
+            val parser = QueryMacrosParser(resolver)
             rawSql = parser.parse(rawSql, method, methodType, repositoryType)
             validateSqlPlaceholders(rawSql, parameters, method)
 

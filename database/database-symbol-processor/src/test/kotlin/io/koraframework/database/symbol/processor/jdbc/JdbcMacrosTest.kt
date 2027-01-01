@@ -2,8 +2,11 @@ package io.koraframework.database.symbol.processor.jdbc
 
 import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper
 import io.koraframework.database.jdbc.mapper.result.JdbcResultColumnMapper
+import io.koraframework.database.symbol.processor.RepositorySymbolProcessorProvider
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
 import java.sql.PreparedStatement
 import java.sql.ResultSet
@@ -934,5 +937,68 @@ class JdbcMacrosTest : AbstractJdbcRepositoryTest() {
         repository.invoke<Any>("findByEntity", newGenerated("TestRepository\$Entity", "1", 1, "1", "1").invoke())
         Mockito.verify(executor.mockConnection)
             .prepareStatement("SELECT id, value1, value2, value3 FROM entities WHERE id = ?")
+    }
+
+    @Test
+    fun typealiasTargets() {
+        val repository = compile(
+            listOf(newGenerated("TestRowMapper")), """
+            typealias Rows<T> = List<T>
+            typealias Row = Entity
+            typealias Key = EntityId
+
+            @Repository
+            interface TestRepository : ParentRepository<Row> {
+                @Query("SELECT %{return#selects} FROM %{return#table}")
+                fun find(): Rows<Row>
+
+                @Query("INSERT INTO %{entity#inserts}")
+                fun insert(@Batch entity: Rows<Row>): UpdateCount
+            }
+            """.trimIndent(), """
+            interface ParentRepository<T> : JdbcRepository {
+                @Query("DELETE FROM %{entity#table} WHERE %{entity#where = @id}")
+                fun delete(entity: T): UpdateCount
+            }
+            """.trimIndent(), """
+            @Table("entities")
+            data class Entity(@field:Id @field:Embedded val id: Key, val value: String)
+
+            data class EntityId(val id1: String, val id2: String)
+            """.trimIndent(), """
+            class TestRowMapper : JdbcResultSetMapper<List<Entity>> {
+                override fun apply(rs: ResultSet): List<Entity> = listOf()
+            }
+            """.trimIndent()
+        )
+        val entity = newGenerated("Entity", newGenerated("EntityId", "1", "2").invoke(), "v").invoke()
+
+        repository.invoke<Any>("find")
+        Mockito.verify(executor.mockConnection).prepareStatement("SELECT id1, id2, value FROM entities")
+
+        Mockito.`when`(executor.preparedStatement.executeLargeBatch()).thenReturn(longArrayOf(1L))
+        repository.invoke<Any>("insert", listOf(entity))
+        Mockito.verify(executor.mockConnection).prepareStatement("INSERT INTO entities(id1, id2, value) VALUES (?, ?, ?)")
+
+        repository.invoke<Any>("delete", entity)
+        Mockito.verify(executor.mockConnection).prepareStatement("DELETE FROM entities WHERE id1 = ? AND id2 = ?")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Unit", "Unit?"])
+    fun unitTypealiasReturnTargetIsRejected(type: String) {
+        val result = compile0(
+            listOf(RepositorySymbolProcessorProvider()), """
+            typealias Done = $type
+
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("SELECT %{return#selects} FROM %{return#table}")
+                fun find(): Done
+            }
+            """.trimIndent()
+        )
+
+        assertThat(result.assertFailure().messages).anyMatch { it.contains("Query macro target `return` cannot be used here") }
     }
 }

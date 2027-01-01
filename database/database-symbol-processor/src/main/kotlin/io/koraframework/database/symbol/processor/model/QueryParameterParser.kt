@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor.model
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
@@ -13,28 +14,29 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.CommonClassNames.isList
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
 
 
 object QueryParameterParser {
-    fun parse(connectionType: ClassName, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction): List<QueryParameter> {
-        return parse(listOf(connectionType), parameterMapperType, method, methodType)
+    fun parse(connectionType: ClassName, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction, resolver: Resolver): List<QueryParameter> {
+        return parse(listOf(connectionType), parameterMapperType, method, methodType, resolver)
     }
 
-    fun parse(connectionType: ClassName, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction, repositoryType: KSType): List<QueryParameter> {
-        return parse(listOf(connectionType), parameterMapperType, method, methodType, repositoryType)
+    fun parse(connectionType: ClassName, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction, repositoryType: KSType, resolver: Resolver): List<QueryParameter> {
+        return parse(listOf(connectionType), parameterMapperType, method, methodType, repositoryType, resolver)
     }
 
-    fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction): List<QueryParameter> {
-        return parse(connectionTypes, parameterMapperType, method, methodType, null)
+    fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction, resolver: Resolver): List<QueryParameter> {
+        return parse(connectionTypes, parameterMapperType, method, methodType, null, resolver)
     }
 
-    fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction, repositoryType: KSType?): List<QueryParameter> {
+    fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, method: KSFunctionDeclaration, methodType: KSFunction, repositoryType: KSType?, resolver: Resolver): List<QueryParameter> {
         val result = ArrayList<QueryParameter>(method.parameters.size)
         for (i in method.parameters.indices) {
-            val type = resolveTypeParameter(methodType.parameterTypes[i]!!, repositoryType, method.parameters[i].type)
-            val parameter = this.parse(connectionTypes, parameterMapperType, method.parameters[i], type)
+            val type = resolveTypeParameter(methodType.parameterTypes[i]!!, repositoryType, method.parameters[i].type).expandAlias(resolver)
+            val parameter = this.parse(connectionTypes, parameterMapperType, method.parameters[i], type, resolver)
             result.add(parameter)
         }
         return result
@@ -73,7 +75,7 @@ object QueryParameterParser {
             .firstNotNullOfOrNull { findGenericArgument(it, targetName) }
     }
 
-    private fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, parameter: KSValueParameter, type: KSType): QueryParameter {
+    private fun parse(connectionTypes: List<ClassName>, parameterMapperType: ClassName, parameter: KSValueParameter, type: KSType, resolver: Resolver): QueryParameter {
         val name = parameter.name!!.getShortName();
         val typeName = type.toTypeName();
         if (connectionTypes.contains(typeName)) {
@@ -105,7 +107,7 @@ object QueryParameterParser {
             val param = if (mapping != null) {
                 QueryParameter.SimpleParameter(name, batchType, parameter)
             } else {
-                val entity = DbEntity.parseEntity(batchType)
+                val entity = DbEntity.parseEntity(batchType, resolver)
                 if (entity != null) {
                     QueryParameter.EntityParameter(name, batchType, parameter, entity)
                 } else {
@@ -117,7 +119,7 @@ object QueryParameterParser {
         if (mapping != null) {
             return QueryParameter.SimpleParameter(name, type, parameter)
         }
-        val entity = DbEntity.parseEntity(type);
+        val entity = DbEntity.parseEntity(type, resolver);
         if (entity != null) {
             return QueryParameter.EntityParameter(name, type, parameter, entity)
         } else {

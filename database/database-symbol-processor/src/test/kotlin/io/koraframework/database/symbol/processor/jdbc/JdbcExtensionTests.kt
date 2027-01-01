@@ -56,4 +56,36 @@ class JdbcExtensionTests : AbstractJdbcRepositoryTest() {
         )
         compileResult.assertSuccess()
     }
+
+    @Test
+    fun testGenericEntityParameterMapper() {
+        compile0(
+            listOf(KoraAppProcessorProvider(), RepositorySymbolProcessorProvider()),
+            """
+            @KoraApp
+            interface Application {
+                @Root fun root(repo: TestRepository) = ""
+
+                fun executor(): JdbcExecutor = org.mockito.Mockito.mock(JdbcExecutor::class.java)
+
+                fun rangeMapper(): JdbcParameterColumnMapper<Range<Int>> = JdbcParameterColumnMapper { _, _, _ -> }
+            }
+            """.trimIndent(),
+            """
+            typealias Period = Range<Int>
+
+            data class Range<T>(val from: T, val to: T)
+
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("DELETE FROM test WHERE period = :period")
+                fun delete(period: Period)
+
+                @Query("UPDATE test SET period = :period")
+                fun update(period: Range<Int>)
+            }
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+    }
 }

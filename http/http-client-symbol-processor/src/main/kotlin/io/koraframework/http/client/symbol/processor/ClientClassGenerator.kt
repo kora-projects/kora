@@ -44,9 +44,9 @@ import io.koraframework.ksp.common.CommonClassNames.isCompletionStage
 import io.koraframework.ksp.common.CommonClassNames.isMap
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.findRepeatableAnnotation
 import io.koraframework.ksp.common.KspCommonUtils.generated
-import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
@@ -135,14 +135,14 @@ class ClientClassGenerator(private val resolver: Resolver) {
             for (parameter in method.parameters) {
                 when (parameter) {
                     is Parameter.PathParameter -> {
-                        val parameterType = parameter.parameter.type.resolve()
+                        val parameterType = parameter.parameter.type.resolveUnaliased()
                         if (requiresConverter(parameterType)) {
                             result.put(getConverterName(method, parameter.parameter), getConverterTypeName(parameterType))
                         }
                     }
 
                     is Parameter.QueryParameter -> {
-                        var parameterType = parameter.parameter.type.resolve()
+                        var parameterType = parameter.parameter.type.resolveUnaliased()
                         if (parameterType.isMap()) {
                             parameterType = parameterType.arguments[1].type?.resolve() ?: continue
                         }
@@ -158,9 +158,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     is Parameter.HeaderParameter -> {
                         var parameterType = parameter.parameter.type.resolveUnaliased()
                         if (parameterType.isCollection()) {
-                            parameterType = parameterType.arguments[0].type?.resolveUnaliased() ?: continue
+                            parameterType = parameterType.arguments[0].type?.resolve() ?: continue
                         } else if (parameterType.isMap()) {
-                            parameterType = parameterType.arguments[1].type?.resolveUnaliased() ?: continue
+                            parameterType = parameterType.arguments[1].type?.resolve() ?: continue
                         }
 
                         if (requiresConverter(parameterType) && !parameterType.isClass(httpHeaders)) {
@@ -171,9 +171,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     is Parameter.CookieParameter -> {
                         var parameterType = parameter.parameter.type.resolveUnaliased()
                         if (parameterType.isCollection()) {
-                            parameterType = parameterType.arguments[0].type?.resolveUnaliased() ?: continue
+                            parameterType = parameterType.arguments[0].type?.resolve() ?: continue
                         } else if (parameterType.isMap()) {
-                            parameterType = parameterType.arguments[1].type?.resolveUnaliased() ?: continue
+                            parameterType = parameterType.arguments[1].type?.resolve() ?: continue
                         }
 
                         if (requiresConverter(parameterType) && !parameterType.isClass(httpCookie)) {
@@ -201,10 +201,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
     }
 
     // typealiases are expanded so that alias-typed parameters are handled like their underlying types
-    private fun KSTypeReference.resolveUnaliased(): KSType {
-        val underlying = resolveToUnderlying()
-        return if (resolve().isMarkedNullable) underlying.makeNullable() else underlying
-    }
+    private fun KSTypeReference.resolveUnaliased(): KSType = resolve().expandAlias(resolver)
 
     private fun KSType.isClass(className: ClassName) = declaration.qualifiedName?.asString() == className.canonicalName
 
@@ -258,7 +255,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
                         b.add("  .plus(%S)\n", routePart.string)
                     } else {
                         uriWithPlaceholdersStringB.append("placeholder");
-                        if (requiresConverter(routePart.parameter!!.parameter.type.resolve())) {
+                        val parameterType = routePart.parameter!!.parameter.type.resolveUnaliased()
+                        if (requiresConverter(parameterType)) {
                             val converterName = getConverterName(methodData, routePart.parameter.parameter);
                             // Replace "+" with "%20" because URLEncoder.encode, following
                             // application/x-www-form-urlencoded rules, encodes spaces as "+".
@@ -276,7 +274,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                                 "  .plus(%T.encode(%N%L, %T.UTF_8, true))\n",
                                 httpClientEncoderUtils,
                                 routePart.parameter.parameter.name?.asString(),
-                                toStringCall(routePart.parameter.parameter.type.resolve()),
+                                toStringCall(parameterType),
                                 StandardCharsets::class.asClassName()
                             );
                         }
@@ -312,7 +310,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.addStatement("val _query = %T(%L, %L)", uriQueryBuilder, !hasQMark, hasFirstParam);
 
                 methodData.parameters.filterIsInstance<Parameter.QueryParameter>().forEach {
-                    var parameterType = it.parameter.type.resolve()
+                    var parameterType = it.parameter.type.resolveUnaliased()
                     var literalName = it.parameter.name!!.asString()
                     val iterable = parameterType.isCollection()
                     val nullable = parameterType.isMarkedNullable
@@ -439,7 +437,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.addStatement("_headers.add(_e.key, _e.value)", getConverterName(methodData, it.parameter))
                 b.endControlFlow()
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
+                val keyType = parameterType.arguments[0].type?.resolve()
                 if (!keyType!!.isClass(String::class.asClassName())) {
                     throw ProcessingErrorException(mapKeyError("@Header", keyType.toString()), method)
                 }
@@ -447,7 +445,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
                     .beginControlFlow("if(!_k.isNullOrBlank())")
 
-                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
+                val argType = parameterType.arguments[1].type?.resolve()!!
                 if (argType.isMarkedNullable) {
                     b.beginControlFlow("if(_v != null)")
                 }
@@ -464,7 +462,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.endControlFlow().endControlFlow()
             } else {
                 if (iterable) {
-                    val argType = parameterType.arguments[0].type?.resolveUnaliased()
+                    val argType = parameterType.arguments[0].type?.resolve()
                     val iteratorName = literalName + "_iterator"
                     val paramName = "_" + literalName + "_element"
                     b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
@@ -507,7 +505,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             if (parameterType.isClass(httpCookie)) {
                 b.addStatement("_headers.add(\"Cookie\", %L.toValue())", literalName)
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
+                val keyType = parameterType.arguments[0].type?.resolve()
                 if (!keyType!!.isClass(String::class.asClassName())) {
                     throw ProcessingErrorException(mapKeyError("@Cookie", keyType.toString()), method)
                 }
@@ -515,7 +513,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
                     .beginControlFlow("if(!_k.isNullOrBlank())")
 
-                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
+                val argType = parameterType.arguments[1].type?.resolve()!!
                 if (argType.isMarkedNullable) {
                     b.beginControlFlow("if(_v != null)")
                 }
@@ -532,7 +530,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.endControlFlow().endControlFlow()
             } else {
                 if (iterable) {
-                    val argType = parameterType.arguments[0].type?.resolveUnaliased()
+                    val argType = parameterType.arguments[0].type?.resolve()
                     val iteratorName = literalName + "_iterator"
                     val paramName = "_" + literalName + "_element"
                     b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
@@ -579,8 +577,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
 
         b.addStatement("val _request = %T.of(%S, _uri, _uriTemplate, _headers, _body, _requestTimeout)", httpClientRequest, httpMethod);
 
-        val resolvedReturnType = method.returnType!!.resolveToUnderlying()
-        val streaming = resolvedReturnType.isStreamingResponse()
+        val streaming = methodData.returnType.isStreamingResponse()
         val returnStatement = if (streaming) "return@run " else "return "
         b.add("try {").indent().add("\n")
         if (streaming) {
@@ -592,7 +589,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
         } else {
             b.add("_client.execute(_request).%M { _response ->", MemberName("kotlin.io", "use")).indent().add("\n")
         }
-        val isNullableResult = resolvedReturnType.isMarkedNullable
+        val isNullableResult = methodData.returnType.isMarkedNullable
         if (methodData.responseMapper?.mapper != null) {
             val responseMapperName = method.simpleName.asString() + "ResponseMapper"
             b.add(returnStatement)
@@ -694,7 +691,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
     private fun KSType.isStreamingResponse(): Boolean =
         when (declaration.qualifiedName?.asString()) {
             "io.koraframework.http.common.HttpResponseEntity", "io.koraframework.common.Either" ->
-                arguments.firstOrNull()?.type?.resolveToUnderlying()?.isStreamingResponse() == true
+                arguments.firstOrNull()?.type?.resolve()?.isStreamingResponse() == true
             else -> closeable.isAssignableFrom(makeNotNullable())
         }
 
@@ -867,7 +864,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
             } else {
                 for (codeMapper in methodData.codeMappers) {
                     val responseMapperName = method.simpleName.asString() + (if (codeMapper.code > 0) codeMapper.code else "Default").toString() + "ResponseMapper"
-                    val responseMapperType = codeMapper.responseMapperType(method.returnType!!.resolve())
+                    val responseMapperType = codeMapper.responseMapperType(methodData.returnType)
                     addResponseMapper(responseMapperName, codeMapper.mapper, responseMapperType, methodData, tb, builder, mapperParameters, dependencyProperties)
                 }
             }
@@ -1025,7 +1022,7 @@ class ClientClassGenerator(private val resolver: Resolver) {
                     val parameter = Parameter.parseParameter(function, i)
                     parameters.add(parameter)
                 }
-                val returnType = function.returnType!!.resolve()
+                val returnType = function.returnType!!.resolveUnaliased()
                 val responseCodeMappers = this.parseMapperData(function)
                 val responseMapper = function.parseMappingData().getMapping(httpClientResponseMapper)
                 result.add(MethodData(function, returnType, responseMapper, responseCodeMappers, parameters))

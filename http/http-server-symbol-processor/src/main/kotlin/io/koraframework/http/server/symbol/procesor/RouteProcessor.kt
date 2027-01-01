@@ -1,11 +1,11 @@
 package io.koraframework.http.server.symbol.procesor
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
-import com.squareup.kotlinpoet.tags.TypeAliasTag
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.cookie
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.header
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.httpRoute
@@ -28,6 +28,7 @@ import io.koraframework.ksp.common.CommonClassNames.isList
 import io.koraframework.ksp.common.CommonClassNames.isSet
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.findRepeatableAnnotation
 import io.koraframework.ksp.common.TagUtils.parseTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
@@ -38,7 +39,7 @@ import java.util.Locale
 
 private val DEPRECATED = Deprecated::class.asClassName()
 
-class RouteProcessor {
+class RouteProcessor(private val resolver: Resolver) {
     data class Route(val method: String, val pathTemplate: String)
 
     internal fun buildHttpRouteFunction(declaration: KSClassDeclaration, rootPath: String, function: KSFunctionDeclaration, generatedNames: MutableSet<String>): FunSpec.Builder {
@@ -74,7 +75,7 @@ class RouteProcessor {
         }
         val requestMappingData = extractRoute(rootPath, function)
         val funName = requestMappingData.funName(function, generatedNames)
-        val returnType = function.returnType!!.resolve()
+        val returnType = function.returnType!!.resolve().expandAlias(resolver)
         val returnTypeName = returnType.toTypeName()
         if (returnTypeName.isNullable && returnTypeName.copy(nullable = false) == httpServerResponse) {
             throw ProcessingErrorException(
@@ -110,7 +111,7 @@ class RouteProcessor {
                 query -> {
                     val type = it.expandedType()
                     if (type.isCollection()) {
-                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
+                        funBuilder.addQueryParameterMapper(it, (type.toTypeName() as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addQueryParameterMapper(it)
                     }
@@ -119,7 +120,7 @@ class RouteProcessor {
                 header -> {
                     val type = it.expandedType()
                     if (type.isCollection()) {
-                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
+                        funBuilder.addHeaderParameterMapper(it, (type.toTypeName() as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addHeaderParameterMapper(it)
                     }
@@ -137,7 +138,7 @@ class RouteProcessor {
 
                 cookie -> funBuilder.addCookieParameterMapper(it)
                 else -> {
-                    val type = it.type.toTypeName()
+                    val type = it.expandedTypeName()
                     if (type != httpServerRequest) {
                         funBuilder.addRequestParameterMapper(it, requestMappers)
                         bodyParams.add(it)
@@ -158,7 +159,7 @@ class RouteProcessor {
         if (suppressions.isNotEmpty()) {
             funBuilder.addAnnotation(AnnotationSpec.builder(Suppress::class).addMember(suppressions.joinToString { "%S" }, *suppressions.toTypedArray()).build())
         }
-        funBuilder.addResponseMapper(function)
+        funBuilder.addResponseMapper(function, returnTypeName)
 
         val processLabel = if (interceptors.isEmpty()) {
             CodeBlock.of("process@")
@@ -193,7 +194,7 @@ class RouteProcessor {
             val params = function.parameters.joinToString(",") { it.name!!.asString() }
             for (param in bodyParams) {
                 val paramName = param.name!!.asString()
-                val paramType = param.type.toTypeName()
+                val paramType = param.expandedTypeName()
                 val mapperName = "_${paramName}Mapper"
                 val castedMapperName = httpServerRequestMapper.parameterizedBy(paramType.copy(true))
                 addCode("val %N = ", paramName).check400 {
@@ -233,7 +234,7 @@ class RouteProcessor {
                 cookie -> parseCookieParameter(param, annotation, requestName)
                 else -> error("Unexpected HTTP parameter annotation: $annotation")
             }
-        } else if (param.type.toTypeName() == httpServerRequest) {
+        } else if (param.expandedTypeName() == httpServerRequest) {
             addStatement("val %N = %N", param.name!!.asString(), requestName)
         }
     }
@@ -318,7 +319,7 @@ class RouteProcessor {
 
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
-        val parameterTypeName = parameter.expandedTypeName(parameterType)
+        val parameterTypeName = parameterType.toTypeName()
         val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
@@ -406,7 +407,7 @@ class RouteProcessor {
         }
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
-        val parameterTypeName = parameter.expandedTypeName(parameterType)
+        val parameterTypeName = parameterType.toTypeName()
         val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
@@ -475,36 +476,16 @@ class RouteProcessor {
     private fun FunSpec.Builder.addPathParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.path, parameter, parameter.expandedTypeName())
     private fun FunSpec.Builder.addCookieParameterMapper(parameter: KSValueParameter) = addStringParameterMapper(ExtractorFunctions.cookie, parameter, parameter.expandedTypeName())
 
-    private fun KSValueParameter.expandedTypeName(expandedType: KSType = expandedType()): TypeName {
-        var typeName = type.toTypeName()
-        var nullable = expandedType.isMarkedNullable || typeName.isNullable
-        while (true) {
-            val underlying = typeName.tag<TypeAliasTag>()?.abbreviatedType ?: break
-            typeName = underlying
-            nullable = nullable || typeName.isNullable
-        }
-        return typeName.copy(nullable = nullable)
-    }
+    private fun KSValueParameter.expandedTypeName(): TypeName = expandedType().toTypeName()
 
-    /** The parameter type with typealiases expanded; nullable if the use site or any expansion step is nullable. */
-    private fun KSValueParameter.expandedType(): KSType {
-        var type = this.type.resolve()
-        var nullable = type.isMarkedNullable
-        var declaration = type.declaration
-        while (declaration is KSTypeAlias) {
-            type = declaration.type.resolve()
-            nullable = nullable || type.isMarkedNullable
-            declaration = type.declaration
-        }
-        return if (nullable) type.makeNullable() else type
-    }
+    private fun KSValueParameter.expandedType(): KSType = type.resolve().expandAlias(resolver)
 
     private fun FunSpec.Builder.addRequestParameterMapper(
         parameter: KSValueParameter,
         requestMappers: MutableMap<Pair<TypeName, List<AnnotationSpec>>, ParameterSpec>
     ) {
         val paramName = parameter.name!!.asString()
-        val paramType = parameter.type.toTypeName()
+        val paramType = parameter.expandedTypeName()
         val mapperName = "_${paramName}Mapper"
         val mapping = parameter.parseMappingData().getMapping(httpServerRequestMapper)
         val mappingMapper = mapping?.mapper
@@ -558,8 +539,7 @@ class RouteProcessor {
     }
 
 
-    private fun FunSpec.Builder.addResponseMapper(function: KSFunctionDeclaration) {
-        val returnTypeName = function.returnType!!.toTypeName()
+    private fun FunSpec.Builder.addResponseMapper(function: KSFunctionDeclaration, returnTypeName: TypeName) {
         val mapperClassName = httpServerResponseMapper.parameterizedBy(returnTypeName)
         val mapping = function.parseMappingData().getMapping(httpServerResponseMapper)
         if (mapping != null) {

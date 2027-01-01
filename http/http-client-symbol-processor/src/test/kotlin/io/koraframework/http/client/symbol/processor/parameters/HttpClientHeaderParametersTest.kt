@@ -237,4 +237,24 @@ class HttpClientHeaderParametersTest : AbstractHttpClientTest() {
                 && !it.headers().has("h-nullable")
         })
     }
+
+    @Test
+    fun testGenericTypealiasHeaderParams() {
+        val client = compile(listOf<Any>(), """
+            typealias HeaderValues<T> = List<T>
+            typealias HeaderMap<V, K> = Map<K, V>
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "POST", path = "/test")
+              fun request(@Header("h-list") list: HeaderValues<Int>, @Header map: HeaderMap<String, String>)
+            }
+            """.trimIndent())
+
+        onRequest("POST", "http://test-url:8080/test") { rs -> rs }
+        client.invoke<Unit>("request", listOf(1, 2), mapOf("h-map" to "test"))
+        verify(httpClient).execute(argThat { it ->
+            it.headers().getAll("h-list") == listOf("1", "2") && it.headers().getFirst("h-map") == "test"
+        })
+    }
 }
