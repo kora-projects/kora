@@ -4,10 +4,11 @@ import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
 import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.DbUtils.Mapper;
-import io.koraframework.database.annotation.processor.QueryWithParameters;
 import io.koraframework.database.annotation.processor.RepositoryGenerator;
+import io.koraframework.database.annotation.processor.RepositoryQueryParser;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
 import io.koraframework.database.annotation.processor.model.QueryParameterParser;
+import io.koraframework.database.processor.common.QueryWithParameters;
 import org.jspecify.annotations.Nullable;
 
 import javax.annotation.processing.Filer;
@@ -22,7 +23,6 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.sql.Statement;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -53,7 +53,7 @@ public final class JdbcRepositoryGenerator implements RepositoryGenerator {
             var parameters = QueryParameterParser.parse(this.types, JdbcTypes.CONNECTION, JdbcTypes.PARAMETER_COLUMN_MAPPER, method, methodType);
             var queryAnnotation = AnnotationUtils.findAnnotation(method, DbUtils.QUERY_ANNOTATION);
             var queryString = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(queryAnnotation, "value");
-            var query = QueryWithParameters.parse(filer, types, queryString, parameters, repositoryType, method);
+            var query = RepositoryQueryParser.parse(filer, types, queryString, parameters, repositoryType, method);
             var resultMapper = this.parseResultMapper(method, methodType, parameters)
                 .map(rm -> DbUtils.addMapper(resultMappers, rm))
                 .orElse(null);
@@ -117,21 +117,9 @@ public final class JdbcRepositoryGenerator implements RepositoryGenerator {
         return JdbcTypes.JDBC_REPOSITORY;
     }
 
-    private record QueryReplace(int start, int end, String name) {}
-
     public MethodSpec generate(TypeElement repositoryElement, TypeSpec.Builder type, int methodNumber, ExecutableElement method, ExecutableType methodType, QueryWithParameters query, List<QueryParameter> parameters, @Nullable String resultMapperName, FieldFactory parameterMappers) {
         var batchParam = parameters.stream().filter(QueryParameter.BatchParameter.class::isInstance).findFirst().orElse(null);
-        var sql = query.rawQuery();
-        List<QueryReplace> replaceParams = query.parameters().stream()
-            .flatMap(p -> p.queryIndexes().stream().map(i -> new QueryReplace(i.start(), i.end(), p.sqlParameterName())))
-            .sorted(Comparator.comparingInt(QueryReplace::start))
-            .toList();
-        int sqlIndexDiff = 0;
-        for (var parameter : replaceParams) {
-            int queryIndexAdjusted = parameter.start() - sqlIndexDiff;
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name().length() + 1);
-            sqlIndexDiff += parameter.name().length();
-        }
+        var sql = query.sql();
 
         var mb = DbUtils.queryMethodBuilder(method, methodType);
         var returnType = methodType.getReturnType();

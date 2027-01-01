@@ -7,6 +7,7 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.database.processor.common.QueryWithParameters
 import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.DbUtils.addMapper
 import io.koraframework.database.symbol.processor.DbUtils.findQueryMethods
@@ -15,8 +16,8 @@ import io.koraframework.database.symbol.processor.DbUtils.parseExecutorTag
 import io.koraframework.database.symbol.processor.DbUtils.queryMethodBuilder
 import io.koraframework.database.symbol.processor.DbUtils.resultMapperName
 import io.koraframework.database.symbol.processor.Mapper
-import io.koraframework.database.symbol.processor.QueryWithParameters
 import io.koraframework.database.symbol.processor.RepositoryGenerator
+import io.koraframework.database.symbol.processor.RepositoryQueryParser
 import io.koraframework.database.symbol.processor.cassandra.StatementSetterGenerator.setPreparedStatementParams
 import io.koraframework.database.symbol.processor.model.QueryParameter
 import io.koraframework.database.symbol.processor.model.QueryParameterParser
@@ -46,7 +47,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
             val parameters = QueryParameterParser.parse(CassandraTypes.connection, CassandraTypes.parameterColumnMapper, method, methodType, repositoryResolvedType)
             val queryAnnotation = method.findAnnotation(DbUtils.queryAnnotation)!!
             val queryString = queryAnnotation.findValue<String>("value")!!
-            val query = QueryWithParameters.parse(queryString, parameters, method, methodType, repositoryResolvedType)
+            val query = RepositoryQueryParser.parse(queryString, parameters, method, methodType, repositoryResolvedType)
             val resultMapper = this.parseResultMapper(method, parameters, methodType)?.let { resultMappers.addMapper(it) }
             DbUtils.parseParameterMappers(method, parameters, query, CassandraTypes.parameterColumnMapper) { CassandraNativeTypes.findNativeType(it.toTypeName()) != null }
                 .forEach { parameterMappers.addMapper(it) }
@@ -58,8 +59,6 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         return typeBuilder.primaryConstructor(constructorBuilder.build()).build()
     }
 
-    private data class QueryReplace(val index: Int, val name: String)
-
     private fun generate(
         typeBuilder: TypeSpec.Builder,
         methodNumber: Int,
@@ -70,19 +69,6 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         resultMapper: String?,
         parameterMappers: FieldFactory
     ): FunSpec {
-        var sql = query.rawQuery
-
-        val replaceParams = query.parameters
-            .flatMap { p -> p.queryIndexes.map { i -> QueryReplace(i.start, p.sqlParameterName) } }
-            .sortedBy { it.index }
-            .toList()
-        var sqlIndexDiff = 0
-        for (parameter in replaceParams) {
-            val queryIndexAdjusted: Int = parameter.index - sqlIndexDiff
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name.length + 1)
-            sqlIndexDiff += parameter.name.length
-        }
-
         val b = funDeclaration.queryMethodBuilder(resolver)
 
         val queryContextFieldName = "_queryContext_$methodNumber"
@@ -95,7 +81,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
                       %S,
                       %S
                     )
-                    """.trimIndent(), DbUtils.queryContext, query.rawQuery, sql, funDeclaration.operationName()
+                    """.trimIndent(), DbUtils.queryContext, query.rawQuery, query.sql, funDeclaration.operationName()
                 )
                 .build()
         )

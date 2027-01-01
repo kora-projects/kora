@@ -2,6 +2,7 @@ apply from: "${project.rootDir}/gradle/kotlin-plugin.gradle"
 
 dependencies {
     api project(":core:symbol-processor-common")
+    api project(":database:database-processor-common")
     implementation project(":core:kora-app-symbol-processor")
 
     implementation libs.ksp.api

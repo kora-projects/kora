@@ -9,6 +9,8 @@ import io.koraframework.database.common.annotation.processor.repository.error.Un
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import javax.tools.Diagnostic;
+
 public class RepositoryErrorsTest {
     @Test
     void testParameterUsage() throws Exception {
@@ -18,6 +20,20 @@ public class RepositoryErrorsTest {
             .hasMessageContaining("param2")
             .hasMessageContaining("Problem:")
             .hasMessageContaining("Fix:");
+    }
+
+    @Test
+    void testUnusedParameterIsReportedOnTheParameter() throws Exception {
+        var error = Assertions.catchThrowableOfType(TestUtils.CompilationErrorException.class, () -> process(InvalidParameterUsage.class));
+
+        var diagnostic = error.diagnostics.stream()
+            .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
+            .findFirst()
+            .orElseThrow();
+        var source = diagnostic.getSource().getCharContent(true);
+
+        Assertions.assertThat(source.subSequence((int) diagnostic.getStartPosition(), (int) diagnostic.getEndPosition()))
+            .hasToString("String param2");
     }
 
     @Test
