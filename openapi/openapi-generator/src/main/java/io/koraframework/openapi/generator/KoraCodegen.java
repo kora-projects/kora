@@ -37,6 +37,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -2109,15 +2111,29 @@ public class KoraCodegen extends DefaultCodegen {
         if ("java".equals(FilenameUtils.getExtension(file.toString()))) {
             String command = javaPostProcessFile + " " + file;
             try {
-                Process p = Runtime.getRuntime().exec(command);
-                p.waitFor();
-                int exitValue = p.exitValue();
-                if (exitValue != 0) {
-                    LOGGER.error("Error running the command ({}). Exit value: {}", command, exitValue);
-                } else {
-                    LOGGER.info("Successfully executed: {}", command);
+                var tokenizer = new StringTokenizer(command);
+                var arguments = new ArrayList<String>();
+                while (tokenizer.hasMoreTokens()) {
+                    arguments.add(tokenizer.nextToken());
                 }
-            } catch (InterruptedException | IOException e) {
+                var output = File.createTempFile("openapi-post-process", ".log");
+                try {
+                    var p = new ProcessBuilder(arguments)
+                        .redirectErrorStream(true)
+                        .redirectOutput(output)
+                        .start();
+                    int exitValue = p.waitFor();
+                    if (exitValue != 0) {
+                        LOGGER.error("Error running the command ({}). Exit value: {}, Output:\n{}", command, exitValue, new String(Files.readAllBytes(output.toPath()), StandardCharsets.UTF_8));
+                    } else {
+                        LOGGER.info("Successfully executed: {}", command);
+                    }
+                } finally {
+                    output.delete();
+                }
+            } catch (IOException e) {
+                LOGGER.error("Error running the command ({}). Exception: {}", command, e.getMessage());
+            } catch (InterruptedException e) {
                 LOGGER.error("Error running the command ({}). Exception: {}", command, e.getMessage());
                 // Restore interrupted state
                 Thread.currentThread().interrupt();
