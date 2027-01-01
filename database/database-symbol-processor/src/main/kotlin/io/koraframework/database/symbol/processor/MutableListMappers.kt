@@ -17,15 +17,16 @@ internal object MutableListMappers {
 
     fun fromListMapper(resolver: Resolver, mapperType: KSType, lambda: String): () -> ExtensionResult {
         val mapperDeclaration = mapperType.declaration as KSClassDeclaration
-        val mutableListType = mapperType.arguments[0].type!!.resolve()
-        val listType = resolver.getClassDeclarationByName(LIST.canonicalName)!!.asType(mutableListType.arguments)
-        val listMapperType = mapperDeclaration.asType(
-            listOf(resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(listType), Variance.INVARIANT))
+        fun mapperOf(type: KSType) = mapperDeclaration.asType(
+            listOf(resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(type), Variance.INVARIANT))
         )
+        val mutableListType = mapperType.arguments[0].type!!.resolve()
+        val mutableListMapperType = mapperOf(mutableListType)
+        val listMapperType = mapperOf(resolver.getClassDeclarationByName(LIST.canonicalName)!!.asType(mutableListType.arguments))
         return {
             ExtensionResult.CodeBlockResult(
                 mapperDeclaration,
-                { listMapper -> CodeBlock.of("%L.let { _mapper: %T -> %T { $lambda } }", listMapper, listMapperType.toTypeName(), mapperType.toTypeName()) },
+                { listMapper -> CodeBlock.of("%L.let { _mapper: %T -> %T { $lambda } }", listMapper, listMapperType.toTypeName(), mutableListMapperType.toTypeName()) },
                 mapperType,
                 null,
                 listOf(listMapperType),

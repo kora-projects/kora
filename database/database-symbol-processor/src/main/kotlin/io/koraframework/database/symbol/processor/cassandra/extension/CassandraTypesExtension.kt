@@ -68,6 +68,9 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         val rowType = rowSetParam.arguments[0]
         val rowResolvedType = rowType.type!!.resolve()
         if (rowResolvedType.declaration.isAnnotationPresent(CassandraTypes.entity)) {
+            if (rowResolvedType.isMarkedNullable) {
+                return null
+            }
             if (rowSetParam.isMutableList()) {
                 return fromListMapper(resolver, rowSetKSType, "_rs -> _mapper.apply(_rs)?.toMutableList()")
             }
