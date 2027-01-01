@@ -185,11 +185,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                     observation = this.telemetry.observePoll();
                     final ConsumerRecords<K, V> records;
                     if (isFirstPoll) {
-                        records = consumer.poll(Duration.ofMillis(10));
-                        logger.atInfo()
-                            .addKeyValue("listenerName", this.listenerConfig)
-                            .log("{} first poll for '{}' records in {}",
-                                listenerLogName, records.count(), TimeUtils.tookForLogging(started));
+                        records = KafkaContainerUtils.firstPoll(logger, this.listenerConfig, listenerLogName, consumer, started);
 
                         isFirstPoll = false;
                         if (!isInitializeOnFirstAssignEmpty) {
@@ -217,19 +213,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                         observation.end();
                     }
 
-                    try {
-                        logger.atDebug()
-                            .addKeyValue("listenerName", this.listenerConfig)
-                            .log("{} backing off for {}ms...", listenerLogName, backoffTimeout.get());
-                        Thread.sleep(backoffTimeout.get());
-                    } catch (InterruptedException ie) {
-                        logger.atError()
-                            .addKeyValue("listenerName", this.listenerConfig)
-                            .log("{} error interrupting thread", listenerLogName, ie);
-                    }
-                    if (backoffTimeout.get() < 60000) {
-                        backoffTimeout.set(backoffTimeout.get() * 2);
-                    }
+                    KafkaContainerUtils.backOff(logger, this.listenerConfig, listenerLogName, backoffTimeout);
                     break;
                 }
             }
@@ -348,16 +332,7 @@ public final class KafkaAssignConsumerContainer<K, V> implements GeneratedListen
                 });
             }
 
-            if (config.initializationFailTimeout() != null) {
-                try {
-                    if (!initLatch.await(config.initializationFailTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
-                        throw new RuntimeException("KafkaListener '{}' failed to start, due to timeout in {}ms".formatted(
-                            listenerConfig, TimeUtils.durationForLogging(config.initializationFailTimeout())));
-                    }
-                } catch (InterruptedException e) {
-                    // ignore
-                }
-            }
+            KafkaContainerUtils.awaitInitialization(initLatch, this.listenerConfig, config.initializationFailTimeout());
         }
     }
 
