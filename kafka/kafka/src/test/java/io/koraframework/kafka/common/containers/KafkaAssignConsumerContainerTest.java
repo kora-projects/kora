@@ -22,12 +22,16 @@ import io.koraframework.test.kafka.KafkaParams;
 import io.koraframework.test.kafka.KafkaTestContainer;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -66,15 +70,11 @@ class KafkaAssignConsumerContainerTest {
                 new $KafkaConsumerTelemetryConfig_KafkaConsumerTracingConfig_ConfigValueMapper.KafkaConsumerTracingConfig_Defaults()
             )
         );
-        var deque = new ConcurrentLinkedDeque<>();
+        var values = new LinkedBlockingQueue<Integer>();
         var telemetry = Mockito.mock(KafkaConsumerTelemetry.class);
         var container = new KafkaAssignConsumerContainer<>("test", "test", config, new StringDeserializer(), new IntegerDeserializer(), telemetry, (observation, records, consumer, commitAllowed) -> {
             for (var record : records) {
-                try {
-                    deque.offer(record);
-                } catch (Exception e) {
-                    deque.offer(e);
-                }
+                values.add(record.value());
             }
         });
         try {
@@ -91,10 +91,7 @@ class KafkaAssignConsumerContainerTest {
                     throw new RuntimeException(e);
                 }
             });
-            Thread.sleep(2000);
-
-            assertThat(deque.size()).isEqualTo(100);
-            deque.clear();
+            assertReceived(values, 0);
 
             params.withAdmin(admin -> {
                 try {
@@ -103,12 +100,11 @@ class KafkaAssignConsumerContainerTest {
                     throw new RuntimeException(e);
                 }
             });
-            Thread.sleep(1000);
 
             params.withProducer(new IntegerSerializer(), producer -> {
                 var latch = new CountDownLatch(100);
                 for (int i = 0; i < 100; i++) {
-                    var record = new ProducerRecord<>(params.topic("test-topic"), i % 5, String.valueOf(i), i);
+                    var record = new ProducerRecord<>(params.topic("test-topic"), i % 5, String.valueOf(i), 100 + i);
                     producer.send(record, (metadata, exception) -> {
                         if (exception != null) {
                             exception.printStackTrace();
@@ -122,10 +118,20 @@ class KafkaAssignConsumerContainerTest {
                     throw new RuntimeException(e);
                 }
             });
-            Thread.sleep(2000);
-            assertThat(deque.size()).isEqualTo(100);
+            assertReceived(values, 100);
         } finally {
             container.release();
         }
+        assertThat(values).isEmpty();
+    }
+
+    private static void assertReceived(BlockingQueue<Integer> values, int from) throws InterruptedException {
+        var received = new ArrayList<Integer>();
+        for (int i = 0; i < 100; i++) {
+            var value = values.poll(30, TimeUnit.SECONDS);
+            assertThat(value).as("record %d of 100", i + 1).isNotNull();
+            received.add(value);
+        }
+        assertThat(received).containsExactlyInAnyOrderElementsOf(IntStream.range(from, from + 100).boxed().toList());
     }
 }

@@ -676,11 +676,7 @@ public abstract class HttpServerTestKit {
                 var head = raw.readHead();
 
                 // the client stops reading: the producer has to stall once socket and server buffers are full
-                Thread.sleep(250);
-                var stalledAt = produced.get();
-                Thread.sleep(250);
-                assertThat(stalledAt).isLessThan(total);
-                assertThat(produced.get() - stalledAt).isLessThanOrEqualTo(1024 * 1024);
+                assertThat(awaitStalled(produced)).isLessThan(total);
 
                 var received = raw.readBody(head);
                 assertThat(received).hasSize((int) total);
@@ -825,6 +821,19 @@ public abstract class HttpServerTestKit {
         assertThat(counter).hasValue(expected);
     }
 
+    protected static long awaitStalled(AtomicLong produced) throws InterruptedException {
+        var deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        var previous = -1L;
+        var current = produced.get();
+        while (current != previous && System.nanoTime() < deadline) {
+            Thread.sleep(250);
+            previous = current;
+            current = produced.get();
+        }
+        assertThat(current).as("bytes produced while the client does not read").isEqualTo(previous);
+        return current;
+    }
+
     private static ByteBuffer buffer(byte[] data, ResponseBodyTest.BufferKind kind) {
         return switch (kind) {
             case HEAP -> ByteBuffer.wrap(data);
@@ -888,7 +897,7 @@ public abstract class HttpServerTestKit {
             assertThat(response.code()).isEqualTo(200);
             assertThat(response.body().string()).isEqualTo("hello world");
         }
-        Thread.sleep(1000);
+        verify(this.observation, timeout(1000)).end();
         verifyResponse("GET", "/", 200, null);
     }
 
