@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 import org.xml.sax.SAXException;
 
 import javax.xml.parsers.ParserConfigurationException;
-import javax.xml.parsers.SAXParserFactory;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -20,8 +19,7 @@ public record S3Error(
 
     public static S3Error fromXml(InputStream is) throws ParserConfigurationException, SAXException, IOException {
         var handler = new S3ErrorSaxHandler();
-        SAXParserFactory.newDefaultInstance()
-            .newSAXParser()
+        SaxParsers.newParser()
             .parse(is, handler);
 
         return handler.toResult();

@@ -39,7 +39,6 @@ import org.jspecify.annotations.Nullable;
 import org.xml.sax.SAXException;
 
 import javax.xml.parsers.ParserConfigurationException;
-import javax.xml.parsers.SAXParserFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.OffsetDateTime;
@@ -89,8 +88,7 @@ public record ListPartsResult(
 
     public static ListPartsResult fromXml(InputStream is) throws ParserConfigurationException, SAXException, IOException {
         var handler = new ListPartsResultSaxHandler();
-        SAXParserFactory.newDefaultInstance()
-            .newSAXParser()
+        SaxParsers.newParser()
             .parse(is, handler);
 
         return handler.toResult();
