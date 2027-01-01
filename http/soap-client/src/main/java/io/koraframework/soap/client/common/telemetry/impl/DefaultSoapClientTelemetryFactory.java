@@ -4,10 +4,13 @@ import io.koraframework.soap.client.common.telemetry.SoapClientTelemetry;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetryConfig;
 import io.koraframework.soap.client.common.telemetry.SoapClientTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 import io.koraframework.soap.client.common.SoapMethodDescriptor;
 
 public class DefaultSoapClientTelemetryFactory implements SoapClientTelemetryFactory {
@@ -15,23 +18,18 @@ public class DefaultSoapClientTelemetryFactory implements SoapClientTelemetryFac
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("soap-client");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultSoapClientLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultSoapClientMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultSoapClientMetricsFactory, DefaultSoapClientLoggerFactory> signals;
 
     public DefaultSoapClientTelemetryFactory(@Nullable Tracer tracer,
                                              @Nullable MeterRegistry meterRegistry,
                                              @Nullable DefaultSoapClientLoggerFactory loggerFactory,
                                              @Nullable DefaultSoapClientMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultSoapClientMetricsFactory.INSTANCE), NoopSoapClientMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultSoapClientLoggerFactory.INSTANCE), NoopSoapClientLoggerFactory.INSTANCE
+        );
     }
 
     @Override
@@ -40,34 +38,16 @@ public class DefaultSoapClientTelemetryFactory implements SoapClientTelemetryFac
                                    SoapClientTelemetryConfig config,
                                    SoapMethodDescriptor descriptor,
                                    String url) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopSoapClientTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-
-        final DefaultSoapClientMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultSoapClientMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopSoapClientMetricsFactory.INSTANCE;
-        }
-
-        final DefaultSoapClientLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultSoapClientLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopSoapClientLoggerFactory.INSTANCE;
-        }
-
-        return build(clientConfigPath, clientCanonicalName, config, descriptor, url, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory);
+        return build(
+            clientConfigPath, clientCanonicalName, config, descriptor, url,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected SoapClientTelemetry build(String clientConfigPath,

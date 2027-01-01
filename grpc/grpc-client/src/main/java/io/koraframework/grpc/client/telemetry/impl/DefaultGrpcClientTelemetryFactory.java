@@ -5,67 +5,46 @@ import io.koraframework.grpc.client.telemetry.GrpcClientTelemetry;
 import io.koraframework.grpc.client.telemetry.GrpcClientTelemetryConfig;
 import io.koraframework.grpc.client.telemetry.GrpcClientTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
 
 import java.net.URI;
+import java.util.Objects;
 
 public class DefaultGrpcClientTelemetryFactory implements GrpcClientTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("grpc-client");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultGrpcClientLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultGrpcClientMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultGrpcClientMetricsFactory, DefaultGrpcClientLoggerFactory> signals;
 
     public DefaultGrpcClientTelemetryFactory(@Nullable Tracer tracer,
                                              @Nullable MeterRegistry meterRegistry,
                                              @Nullable DefaultGrpcClientLoggerFactory loggerFactory,
                                              @Nullable DefaultGrpcClientMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultGrpcClientMetricsFactory.INSTANCE), NoopGrpcClientMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultGrpcClientLoggerFactory.INSTANCE), NoopGrpcClientLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public GrpcClientTelemetry get(GrpcClientTelemetryConfig config, ServiceDescriptor service, URI uri) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopGrpcClientTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-
-        final DefaultGrpcClientMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultGrpcClientMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopGrpcClientMetricsFactory.INSTANCE;
-        }
-
-        final DefaultGrpcClientLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultGrpcClientLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopGrpcClientLoggerFactory.INSTANCE;
-        }
-
-        return build(config, service, uri, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory);
+        return build(
+            config, service, uri,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected GrpcClientTelemetry build(GrpcClientTelemetryConfig config,

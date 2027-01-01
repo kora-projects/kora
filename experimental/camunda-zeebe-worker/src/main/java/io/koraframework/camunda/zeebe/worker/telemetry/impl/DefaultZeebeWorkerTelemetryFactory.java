@@ -4,65 +4,45 @@ import io.koraframework.camunda.zeebe.worker.telemetry.ZeebeWorkerTelemetry;
 import io.koraframework.camunda.zeebe.worker.telemetry.ZeebeWorkerTelemetryConfig;
 import io.koraframework.camunda.zeebe.worker.telemetry.ZeebeWorkerTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultZeebeWorkerTelemetryFactory implements ZeebeWorkerTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("zeebe-worker");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final DefaultZeebeWorkerLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultZeebeWorkerMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultZeebeWorkerMetricsFactory, DefaultZeebeWorkerLoggerFactory> signals;
 
     public DefaultZeebeWorkerTelemetryFactory(@Nullable MeterRegistry meterRegistry,
                                               @Nullable Tracer tracer,
                                               @Nullable DefaultZeebeWorkerLoggerFactory loggerFactory,
                                               @Nullable DefaultZeebeWorkerMetricsFactory metricsFactory) {
-        this.meterRegistry = meterRegistry;
-        this.tracer = tracer;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultZeebeWorkerMetricsFactory.INSTANCE), NoopZeebeWorkerMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultZeebeWorkerLoggerFactory.INSTANCE), NoopZeebeWorkerLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public ZeebeWorkerTelemetry get(ZeebeWorkerTelemetryConfig config, String workerType) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopZeebeWorkerTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-
-        final DefaultZeebeWorkerMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultZeebeWorkerMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopZeebeWorkerMetricsFactory.INSTANCE;
-        }
-
-        final DefaultZeebeWorkerLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultZeebeWorkerLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopZeebeWorkerLoggerFactory.INSTANCE;
-        }
-
-        return build(config, workerType, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory);
+        return build(
+            config, workerType,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected ZeebeWorkerTelemetry build(ZeebeWorkerTelemetryConfig config,

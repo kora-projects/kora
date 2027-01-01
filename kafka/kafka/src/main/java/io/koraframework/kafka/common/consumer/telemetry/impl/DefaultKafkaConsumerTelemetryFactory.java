@@ -4,11 +4,13 @@ import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetry;
 import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetryConfig;
 import io.koraframework.kafka.common.consumer.telemetry.KafkaConsumerTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.Properties;
 
 public class DefaultKafkaConsumerTelemetryFactory implements KafkaConsumerTelemetryFactory {
@@ -16,53 +18,33 @@ public class DefaultKafkaConsumerTelemetryFactory implements KafkaConsumerTeleme
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("kafka-listener");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultKafkaConsumerLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultKafkaConsumerMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultKafkaConsumerMetricsFactory, DefaultKafkaConsumerLoggerFactory> signals;
 
     public DefaultKafkaConsumerTelemetryFactory(@Nullable Tracer tracer,
                                                 @Nullable MeterRegistry meterRegistry,
                                                 @Nullable DefaultKafkaConsumerLoggerFactory loggerFactory,
                                                 @Nullable DefaultKafkaConsumerMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultKafkaConsumerMetricsFactory.INSTANCE), NoopKafkaConsumerMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultKafkaConsumerLoggerFactory.INSTANCE), NoopKafkaConsumerLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public KafkaConsumerTelemetry get(String listenerConfig, String listenerCanonicalName, Properties driverProperties, KafkaConsumerTelemetryConfig config) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopKafkaConsumerTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-        final DefaultKafkaConsumerMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultKafkaConsumerMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopKafkaConsumerMetricsFactory.INSTANCE;
-        }
-
-        final DefaultKafkaConsumerLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultKafkaConsumerLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopKafkaConsumerLoggerFactory.INSTANCE;
-        }
-        return build(listenerConfig, listenerCanonicalName, config, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory, driverProperties);
+        return build(
+            listenerConfig, listenerCanonicalName, config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config),
+            driverProperties
+        );
     }
 
     protected KafkaConsumerTelemetry build(String listenerConfig,

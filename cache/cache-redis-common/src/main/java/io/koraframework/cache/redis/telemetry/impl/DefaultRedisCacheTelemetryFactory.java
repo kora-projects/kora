@@ -4,64 +4,45 @@ import io.koraframework.cache.redis.telemetry.RedisCacheTelemetry;
 import io.koraframework.cache.redis.telemetry.RedisCacheTelemetryConfig;
 import io.koraframework.cache.redis.telemetry.RedisCacheTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultRedisCacheTelemetryFactory implements RedisCacheTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("redis-lettuce");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultRedisCacheLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultRedisCacheMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultRedisCacheMetricsFactory, DefaultRedisCacheLoggerFactory> signals;
 
     public DefaultRedisCacheTelemetryFactory(@Nullable Tracer tracer,
                                              @Nullable MeterRegistry meterRegistry,
                                              @Nullable DefaultRedisCacheLoggerFactory loggerFactory,
                                              @Nullable DefaultRedisCacheMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultRedisCacheMetricsFactory.INSTANCE), NoopRedisCacheMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultRedisCacheLoggerFactory.INSTANCE), NoopRedisCacheLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public RedisCacheTelemetry get(String cacheConfigPath, Class<?> cacheImpl, RedisCacheTelemetryConfig config) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopRedisCacheTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-        final DefaultRedisCacheMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultRedisCacheMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopRedisCacheMetricsFactory.INSTANCE;
-        }
-
-        final DefaultRedisCacheLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultRedisCacheLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopRedisCacheLoggerFactory.INSTANCE;
-        }
-
-        return build(cacheConfigPath, cacheImpl, config, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory);
+        return build(
+            cacheConfigPath, cacheImpl, config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected RedisCacheTelemetry build(String cacheConfigPath,
