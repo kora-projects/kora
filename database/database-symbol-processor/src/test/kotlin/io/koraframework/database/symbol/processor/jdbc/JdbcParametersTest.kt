@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import java.sql.Connection
 import java.time.Duration
 import java.util.*
 import kotlin.reflect.full.findAnnotations
@@ -34,6 +36,26 @@ class JdbcParametersTest : AbstractJdbcRepositoryTest() {
         repository.invoke<Any>("test", executor.mockConnection)
 
         verify(executor.preparedStatement).execute()
+    }
+
+    @Test
+    fun testConnectionParameterBeforeQueryParameter() {
+        val connection = Mockito.mock(Connection::class.java)
+        whenever(connection.prepareStatement(ArgumentMatchers.anyString())).thenReturn(executor.preparedStatement)
+        val repository = compile(
+            listOf<Any>(), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                fun test(connection: Connection, value: String)
+            }
+            """.trimIndent()
+        )
+
+        repository.invoke<Any>("test", connection, "test")
+
+        verify(connection).prepareStatement("INSERT INTO test(value) VALUES (?)")
+        verify(executor.preparedStatement).setString(1, "test")
     }
 
     @Test

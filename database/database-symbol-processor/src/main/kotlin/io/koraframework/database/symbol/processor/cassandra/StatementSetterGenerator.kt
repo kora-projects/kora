@@ -3,7 +3,7 @@ package io.koraframework.database.symbol.processor.cassandra
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.QueryWithParameters
+import io.koraframework.database.processor.common.QueryWithParameters
 import io.koraframework.database.symbol.processor.model.QueryParameter
 import io.koraframework.ksp.common.FieldFactory
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow

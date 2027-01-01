@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -114,6 +115,24 @@ public class JdbcParametersTest extends AbstractJdbcRepositoryTest {
 
         verify(executor.mockConnection).prepareStatement("INSERT INTO test(test) VALUES ('test')");
         verify(executor.preparedStatement).execute();
+    }
+
+    @Test
+    void testConnectionParameterBeforeQueryParameter() throws SQLException {
+        var connection = mock(Connection.class);
+        Mockito.when(connection.prepareStatement(anyString())).thenReturn(executor.preparedStatement);
+        var repository = compileJdbc(List.of(), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                void test(Connection connection, String value);
+            }
+            """);
+
+        repository.invoke("test", connection, "test");
+
+        verify(connection).prepareStatement("INSERT INTO test(value) VALUES (?)");
+        verify(executor.preparedStatement).setString(1, "test");
     }
 
     @Test

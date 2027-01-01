@@ -45,6 +45,7 @@ include(
     'grpc:grpc-client',
     'grpc:grpc-client-annotation-processor',
     'grpc:grpc-client-symbol-processor',
+    'database:database-processor-common',
     'database:database-annotation-processor',
     'database:database-symbol-processor',
     'database:database-common',

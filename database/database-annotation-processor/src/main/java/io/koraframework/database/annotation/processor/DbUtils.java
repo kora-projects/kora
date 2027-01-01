@@ -3,6 +3,7 @@ package io.koraframework.database.annotation.processor;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
+import io.koraframework.database.processor.common.QueryWithParameters;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.ElementKind;
