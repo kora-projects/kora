@@ -67,36 +67,14 @@ class RadixPathTemplateMatcher<T> {
         }
 
         var trie = state.prefixTrie;
-        int node = 0;
-        int pathIndex = 0;
-        int candidate = -1;
-        while (pathIndex < normalizedPath.length()) {
-            int child = trie.child(node, normalizedPath.charAt(pathIndex));
-            if (child < 0) {
-                break;
-            }
-
-            int edgeLength = trie.edgeLength[child];
-            if (edgeLength > normalizedPath.length() - pathIndex
-                || (edgeLength > 1 && !normalizedPath.regionMatches(
-                pathIndex + 1, trie.edgeSource[child], trie.edgeStart[child] + 1, edgeLength - 1
-            ))) {
-                break;
-            }
-
-            pathIndex += edgeLength;
-            node = child;
-            if (trie.entries[node] != null) {
-                candidate = node;
-            }
-        }
+        int candidate = trie.deepestCandidate(normalizedPath);
 
         while (candidate >= 0) {
-            var match = this.handleStemMatch(trie.entries[candidate], normalizedPath);
+            var match = this.handleStemMatch(trie.values()[candidate], normalizedPath);
             if (match != null) {
                 return match;
             }
-            candidate = trie.fallback[candidate];
+            candidate = trie.fallback()[candidate];
         }
         return null;
     }
@@ -148,7 +126,7 @@ class RadixPathTemplateMatcher<T> {
         Map<String, Set<PathTemplateHolder<T>>> pathTemplateMap
     ) {
         var exactPaths = new HashMap<String, PathTemplateMatch<T>>(pathTemplateMap.size());
-        var prefixTrie = new PrefixRadixBuilder<T>();
+        var prefixTrie = new PrefixRadixBuilder<List<PathTemplateHolder<T>>>();
         for (var entry : pathTemplateMap.entrySet()) {
             ArrayList<PathTemplateHolder<T>> dynamic = null;
             for (var holder : entry.getValue()) {
@@ -166,7 +144,9 @@ class RadixPathTemplateMatcher<T> {
                 prefixTrie.put(entry.getKey(), List.copyOf(dynamic));
             }
         }
-        return new LookupState<>(Map.copyOf(exactPaths), prefixTrie.build());
+        @SuppressWarnings("unchecked")
+        var trie = prefixTrie.build(size -> (List<PathTemplateHolder<T>>[]) new List<?>[size]);
+        return new LookupState<>(Map.copyOf(exactPaths), trie);
     }
 
     /**
@@ -259,7 +239,7 @@ class RadixPathTemplateMatcher<T> {
     }
 
     int radixNodeCount() {
-        return this.lookupState.prefixTrie.entries.length;
+        return this.lookupState.prefixTrie.values().length;
     }
 
     private record PathTemplateHolder<T>(T value, RadixPathTemplate template) implements Comparable<PathTemplateHolder<T>> {
@@ -280,161 +260,5 @@ class RadixPathTemplateMatcher<T> {
         }
     }
 
-    private record LookupState<T>(Map<String, PathTemplateMatch<T>> exactPaths, PrefixRadix<T> prefixTrie) {}
-
-    private record PrefixRadix<T>(String[] edgeSource, int[] edgeStart, int[] edgeLength, int[] childOffset, int[] childCount, char[] childChars, int[] childNodes,
-                                  List<PathTemplateHolder<T>>[] entries, int[] fallback) {
-
-        private int child(int node, char value) {
-            int offset = this.childOffset[node];
-            int count = this.childCount[node];
-            if (count <= 4) {
-                int limit = offset + count;
-                for (int i = offset; i < limit; i++) {
-                    if (this.childChars[i] == value) {
-                        return this.childNodes[i];
-                    }
-                }
-                return -1;
-            }
-
-            int low = offset;
-            int high = offset + count - 1;
-            while (low <= high) {
-                int middle = (low + high) >>> 1;
-                char current = this.childChars[middle];
-                if (current < value) {
-                    low = middle + 1;
-                } else if (current > value) {
-                    high = middle - 1;
-                } else {
-                    return this.childNodes[middle];
-                }
-            }
-            return -1;
-        }
-
-    }
-
-    private static final class PrefixRadixBuilder<T> {
-        private final BuilderNode<T> root = new BuilderNode<>(null, 0, 0, null);
-
-        private void put(String prefix, List<PathTemplateHolder<T>> entries) {
-            var node = this.root;
-            int prefixIndex = 0;
-            while (prefixIndex < prefix.length()) {
-                char first = prefix.charAt(prefixIndex);
-                var child = node.children.get(first);
-                if (child == null) {
-                    var leaf = new BuilderNode<>(prefix, prefixIndex, prefix.length(), node);
-                    leaf.entries = entries;
-                    node.children.put(first, leaf);
-                    return;
-                }
-
-                int common = commonPrefixLength(prefix, prefixIndex, child.edgeSource, child.edgeStart, child.edgeEnd);
-                int childLength = child.edgeEnd - child.edgeStart;
-                if (common == childLength) {
-                    prefixIndex += common;
-                    node = child;
-                    continue;
-                }
-
-                var split = new BuilderNode<>(child.edgeSource, child.edgeStart, child.edgeStart + common, node);
-                node.children.put(first, split);
-
-                child.edgeStart += common;
-                child.parent = split;
-                split.children.put(child.edgeSource.charAt(child.edgeStart), child);
-
-                prefixIndex += common;
-                if (prefixIndex == prefix.length()) {
-                    split.entries = entries;
-                } else {
-                    var leaf = new BuilderNode<>(prefix, prefixIndex, prefix.length(), split);
-                    leaf.entries = entries;
-                    split.children.put(prefix.charAt(prefixIndex), leaf);
-                }
-                return;
-            }
-            node.entries = entries;
-        }
-
-        private static int commonPrefixLength(String first,
-                                              int firstStart,
-                                              String second,
-                                              int secondStart,
-                                              int secondEnd) {
-            int limit = Math.min(first.length() - firstStart, secondEnd - secondStart);
-            int common = 0;
-            while (common < limit && first.charAt(firstStart + common) == second.charAt(secondStart + common)) {
-                common++;
-            }
-            return common;
-        }
-
-        private PrefixRadix<T> build() {
-            var nodes = new ArrayList<BuilderNode<T>>();
-            this.root.id = 0;
-            nodes.add(this.root);
-            for (int i = 0; i < nodes.size(); i++) {
-                for (var child : nodes.get(i).children.values()) {
-                    child.id = nodes.size();
-                    nodes.add(child);
-                }
-            }
-
-            int size = nodes.size();
-            var edgeSource = new String[size];
-            var edgeStart = new int[size];
-            var edgeLength = new int[size];
-            var childOffset = new int[size];
-            var childCount = new int[size];
-            var childChars = new char[Math.max(0, size - 1)];
-            var childNodes = new int[Math.max(0, size - 1)];
-            @SuppressWarnings("unchecked")
-            List<PathTemplateHolder<T>>[] entries = (List<PathTemplateHolder<T>>[]) new List<?>[size];
-            var fallback = new int[size];
-
-            int childIndex = 0;
-            for (int i = 0; i < size; i++) {
-                var source = nodes.get(i);
-                edgeSource[i] = source.edgeSource;
-                edgeStart[i] = source.edgeStart;
-                edgeLength[i] = source.edgeEnd - source.edgeStart;
-                childOffset[i] = childIndex;
-                childCount[i] = source.children.size();
-                for (var child : source.children.values()) {
-                    childChars[childIndex] = child.edgeSource.charAt(child.edgeStart);
-                    childNodes[childIndex] = child.id;
-                    childIndex++;
-                }
-                entries[i] = source.entries;
-                var parent = source.parent;
-                while (parent != null && parent.entries == null) {
-                    parent = parent.parent;
-                }
-                fallback[i] = parent == null ? -1 : parent.id;
-            }
-            return new PrefixRadix<>(edgeSource, edgeStart, edgeLength, childOffset, childCount,
-                childChars, childNodes, entries, fallback);
-        }
-    }
-
-    private static final class BuilderNode<T> {
-        private final String edgeSource;
-        private int edgeStart;
-        private final int edgeEnd;
-        private BuilderNode<T> parent;
-        private final TreeMap<Character, BuilderNode<T>> children = new TreeMap<>();
-        private @Nullable List<PathTemplateHolder<T>> entries;
-        private int id;
-
-        private BuilderNode(String edgeSource, int edgeStart, int edgeEnd, BuilderNode<T> parent) {
-            this.edgeSource = edgeSource;
-            this.edgeStart = edgeStart;
-            this.edgeEnd = edgeEnd;
-            this.parent = parent;
-        }
-    }
+    private record LookupState<T>(Map<String, PathTemplateMatch<T>> exactPaths, PrefixRadix<List<PathTemplateHolder<T>>> prefixTrie) {}
 }

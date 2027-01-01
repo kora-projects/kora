@@ -16,8 +16,7 @@ import java.util.*;
  *       {@link RadixPathTemplateMatcher}.</li>
  *   <li>Choose the terminal strategy from the number and shape of candidates:
  *     <ul>
- *       <li>one candidate: store its holder directly on the radix node, avoiding collection and
- *           strategy dispatch;</li>
+ *       <li>one candidate: keep its holder alone, avoiding a collection and a candidate scan;</li>
  *       <li>fewer candidates than {@code decisionThreshold}, or a stem ending inside a segment:
  *           keep a priority-ordered linear bucket;</li>
  *       <li>otherwise: compile only the suffix after the already-matched stem into a segment
@@ -133,37 +132,14 @@ class HybridPathTemplateMatcher<T> {
         }
 
         var trie = state.prefixTrie;
-        int node = 0;
-        int pathIndex = 0;
-        int candidate = -1;
-        while (pathIndex < normalizedPath.length()) {
-            int child = trie.child(node, normalizedPath.charAt(pathIndex));
-            if (child < 0) {
-                break;
-            }
-            int edgeLength = trie.edgeLength[child];
-            if (edgeLength > normalizedPath.length() - pathIndex
-                || edgeLength > 1 && !normalizedPath.regionMatches(
-                    pathIndex + 1, trie.edgeSource[child], trie.edgeStart[child] + 1, edgeLength - 1
-                )) {
-                break;
-            }
-            pathIndex += edgeLength;
-            node = child;
-            if (trie.singles[node] != null || trie.matchers[node] != null) {
-                candidate = node;
-            }
-        }
+        int candidate = trie.deepestCandidate(normalizedPath);
 
         while (candidate >= 0) {
-            var single = trie.singles[candidate];
-            var match = single == null
-                ? trie.matchers[candidate].match(normalizedPath)
-                : matchHolder(single, normalizedPath, null);
+            var match = trie.values()[candidate].match(normalizedPath);
             if (match != null) {
                 return match;
             }
-            candidate = trie.fallback[candidate];
+            candidate = trie.fallback()[candidate];
         }
         return null;
     }
@@ -178,7 +154,7 @@ class HybridPathTemplateMatcher<T> {
         int decisionThreshold
     ) {
         var exactPaths = new HashMap<String, PathTemplateMatch<T>>(pathTemplateMap.size());
-        var prefixTrie = new PrefixRadixBuilder<T>();
+        var prefixTrie = new PrefixRadixBuilder<StemMatcher<T>>();
         int singleStems = 0;
         int linearStems = 0;
         int decisionStems = 0;
@@ -204,19 +180,21 @@ class HybridPathTemplateMatcher<T> {
 
             var holders = List.copyOf(dynamic);
             if (holders.size() == 1) {
-                prefixTrie.put(entry.getKey(), holders.get(0), null);
+                prefixTrie.put(entry.getKey(), StemMatcher.single(holders.get(0)));
                 singleStems++;
             } else if (holders.size() < decisionThreshold || !decisionCompatible(entry.getKey())) {
-                prefixTrie.put(entry.getKey(), null, StemMatcher.linear(holders));
+                prefixTrie.put(entry.getKey(), StemMatcher.linear(holders));
                 linearStems++;
             } else {
-                prefixTrie.put(entry.getKey(), null, StemMatcher.decision(entry.getKey(), holders));
+                prefixTrie.put(entry.getKey(), StemMatcher.decision(entry.getKey(), holders));
                 decisionStems++;
             }
         }
 
+        @SuppressWarnings("unchecked")
+        var trie = prefixTrie.build(size -> (StemMatcher<T>[]) new StemMatcher<?>[size]);
         return new LookupState<>(
-            Map.copyOf(exactPaths), prefixTrie.build(), singleStems, linearStems, decisionStems
+            Map.copyOf(exactPaths), trie, singleStems, linearStems, decisionStems
         );
     }
 
@@ -360,22 +338,26 @@ class HybridPathTemplateMatcher<T> {
         return size < 3 ? size + 1 : (int) (size / 0.75f) + 1;
     }
 
-    private record StemMatcher<T>(int strategy, @Nullable List<PathTemplateHolder<T>> linear, @Nullable DecisionStemMatcher<T> decision) {
+    private record StemMatcher<T>(@Nullable PathTemplateHolder<T> single, @Nullable List<PathTemplateHolder<T>> linear, @Nullable DecisionStemMatcher<T> decision) {
 
-            private static final int LINEAR = 0;
-            private static final int DECISION = 1;
+        private static <T> StemMatcher<T> single(PathTemplateHolder<T> holder) {
+                return new StemMatcher<>(holder, null, null);
+            }
 
         private static <T> StemMatcher<T> linear(List<PathTemplateHolder<T>> holders) {
-                return new StemMatcher<>(LINEAR, holders, null);
+                return new StemMatcher<>(null, holders, null);
             }
 
             private static <T> StemMatcher<T> decision(String stem, List<PathTemplateHolder<T>> holders) {
-                return new StemMatcher<>(DECISION, null, new DecisionStemMatcher<>(stem, holders));
+                return new StemMatcher<>(null, null, new DecisionStemMatcher<>(stem, holders));
             }
 
             @Nullable
             private PathTemplateMatch<T> match(String path) {
-                if (this.strategy == DECISION) {
+                if (this.single != null) {
+                    return matchHolder(this.single, path, null);
+                }
+                if (this.decision != null) {
                     return this.decision.match(path);
                 }
 
@@ -490,171 +472,10 @@ class HybridPathTemplateMatcher<T> {
     }
 
     private record LookupState<T>(Map<String, PathTemplateMatch<T>> exactPaths,
-                                  PrefixRadix<T> prefixTrie,
+                                  PrefixRadix<StemMatcher<T>> prefixTrie,
                                   int singleStems,
                                   int linearStems,
                                   int decisionStems) {}
-
-    private record PrefixRadix<T>(String[] edgeSource, int[] edgeStart, int[] edgeLength, int[] childOffset, int[] childCount, char[] childChars, int[] childNodes, PathTemplateHolder<T>[] singles,
-                                  StemMatcher<T>[] matchers, int[] fallback) {
-
-        private int child(int node, char value) {
-                int offset = this.childOffset[node];
-                int count = this.childCount[node];
-                if (count <= 4) {
-                    int limit = offset + count;
-                    for (int i = offset; i < limit; i++) {
-                        if (this.childChars[i] == value) {
-                            return this.childNodes[i];
-                        }
-                    }
-                    return -1;
-                }
-                int low = offset;
-                int high = offset + count - 1;
-                while (low <= high) {
-                    int middle = (low + high) >>> 1;
-                    char current = this.childChars[middle];
-                    if (current < value) {
-                        low = middle + 1;
-                    } else if (current > value) {
-                        high = middle - 1;
-                    } else {
-                        return this.childNodes[middle];
-                    }
-                }
-                return -1;
-            }
-
-        }
-
-    private static final class PrefixRadixBuilder<T> {
-        private final RadixBuilderNode<T> root = new RadixBuilderNode<>(null, 0, 0, null);
-
-        private void put(String prefix,
-                         @Nullable PathTemplateHolder<T> single,
-                         @Nullable StemMatcher<T> matcher) {
-            var node = this.root;
-            int prefixIndex = 0;
-            while (prefixIndex < prefix.length()) {
-                char first = prefix.charAt(prefixIndex);
-                var child = node.children.get(first);
-                if (child == null) {
-                    var leaf = new RadixBuilderNode<T>(prefix, prefixIndex, prefix.length(), node);
-                    leaf.single = single;
-                    leaf.matcher = matcher;
-                    node.children.put(first, leaf);
-                    return;
-                }
-                int common = commonPrefixLength(prefix, prefixIndex, child.edgeSource, child.edgeStart, child.edgeEnd);
-                int childLength = child.edgeEnd - child.edgeStart;
-                if (common == childLength) {
-                    prefixIndex += common;
-                    node = child;
-                    continue;
-                }
-                var split = new RadixBuilderNode<T>(child.edgeSource, child.edgeStart, child.edgeStart + common, node);
-                node.children.put(first, split);
-                child.edgeStart += common;
-                child.parent = split;
-                split.children.put(child.edgeSource.charAt(child.edgeStart), child);
-                prefixIndex += common;
-                if (prefixIndex == prefix.length()) {
-                    split.single = single;
-                    split.matcher = matcher;
-                } else {
-                    var leaf = new RadixBuilderNode<T>(prefix, prefixIndex, prefix.length(), split);
-                    leaf.single = single;
-                    leaf.matcher = matcher;
-                    split.children.put(prefix.charAt(prefixIndex), leaf);
-                }
-                return;
-            }
-            node.single = single;
-            node.matcher = matcher;
-        }
-
-        private static int commonPrefixLength(String first,
-                                              int firstStart,
-                                              String second,
-                                              int secondStart,
-                                              int secondEnd) {
-            int limit = Math.min(first.length() - firstStart, secondEnd - secondStart);
-            int common = 0;
-            while (common < limit && first.charAt(firstStart + common) == second.charAt(secondStart + common)) {
-                common++;
-            }
-            return common;
-        }
-
-        private PrefixRadix<T> build() {
-            var nodes = new ArrayList<RadixBuilderNode<T>>();
-            this.root.id = 0;
-            nodes.add(this.root);
-            for (int i = 0; i < nodes.size(); i++) {
-                for (var child : nodes.get(i).children.values()) {
-                    child.id = nodes.size();
-                    nodes.add(child);
-                }
-            }
-
-            int size = nodes.size();
-            var edgeSource = new String[size];
-            var edgeStart = new int[size];
-            var edgeLength = new int[size];
-            var childOffset = new int[size];
-            var childCount = new int[size];
-            var childChars = new char[Math.max(0, size - 1)];
-            var childNodes = new int[Math.max(0, size - 1)];
-            @SuppressWarnings("unchecked")
-            PathTemplateHolder<T>[] singles = (PathTemplateHolder<T>[]) new PathTemplateHolder<?>[size];
-            @SuppressWarnings("unchecked")
-            StemMatcher<T>[] matchers = (StemMatcher<T>[]) new StemMatcher<?>[size];
-            var fallback = new int[size];
-            int childIndex = 0;
-            for (int i = 0; i < size; i++) {
-                var source = nodes.get(i);
-                edgeSource[i] = source.edgeSource;
-                edgeStart[i] = source.edgeStart;
-                edgeLength[i] = source.edgeEnd - source.edgeStart;
-                childOffset[i] = childIndex;
-                childCount[i] = source.children.size();
-                for (var child : source.children.values()) {
-                    childChars[childIndex] = child.edgeSource.charAt(child.edgeStart);
-                    childNodes[childIndex++] = child.id;
-                }
-                singles[i] = source.single;
-                matchers[i] = source.matcher;
-                var parent = source.parent;
-                while (parent != null && parent.single == null && parent.matcher == null) {
-                    parent = parent.parent;
-                }
-                fallback[i] = parent == null ? -1 : parent.id;
-            }
-            return new PrefixRadix<>(
-                edgeSource, edgeStart, edgeLength, childOffset, childCount,
-                childChars, childNodes, singles, matchers, fallback
-            );
-        }
-    }
-
-    private static final class RadixBuilderNode<T> {
-        private final String edgeSource;
-        private int edgeStart;
-        private final int edgeEnd;
-        private RadixBuilderNode<T> parent;
-        private final TreeMap<Character, RadixBuilderNode<T>> children = new TreeMap<>();
-        private @Nullable PathTemplateHolder<T> single;
-        private @Nullable StemMatcher<T> matcher;
-        private int id;
-
-        private RadixBuilderNode(String edgeSource, int edgeStart, int edgeEnd, RadixBuilderNode<T> parent) {
-            this.edgeSource = edgeSource;
-            this.edgeStart = edgeStart;
-            this.edgeEnd = edgeEnd;
-            this.parent = parent;
-        }
-    }
 
     private record DecisionTrie<T>(int[] staticOffset, int[] staticCount, String[] staticSegments, int[] staticHashes, int[] staticChildren, int[] parameterChild,
                                    DecisionRoute<T>[] terminalWithoutSlash, DecisionRoute<T>[] terminalWithSlash, WildcardRoutes<T>[] wildcards, int[] minimumRank) {
