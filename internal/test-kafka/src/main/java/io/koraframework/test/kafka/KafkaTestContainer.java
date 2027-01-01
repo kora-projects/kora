@@ -6,6 +6,8 @@ import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.TestInstancePostProcessor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -15,6 +17,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 public class KafkaTestContainer implements AfterEachCallback, TestInstancePostProcessor, BeforeEachCallback {
+    private static final Logger logger = LoggerFactory.getLogger(KafkaTestContainer.class);
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(KafkaTestContainer.class);
     private static volatile KafkaContainer container = null;
     private static volatile KafkaParams params = null;
@@ -108,7 +111,10 @@ public class KafkaTestContainer implements AfterEachCallback, TestInstancePostPr
             getParams().withAdmin(a -> {
                 try {
                     a.deleteTopics(params.createdTopics(), new DeleteTopicsOptions().timeoutMs(1000)).all().get();
-                } catch (InterruptedException | ExecutionException e) {
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException e) {
+                    logger.warn("Failed to delete Kafka test topics {}", params.createdTopics(), e);
                 }
             });
             context.getStore(NAMESPACE).remove(context.getRequiredTestMethod(), KafkaParams.class);

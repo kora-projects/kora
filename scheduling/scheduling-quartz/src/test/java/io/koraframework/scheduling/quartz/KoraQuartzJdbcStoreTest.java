@@ -213,21 +213,13 @@ class KoraQuartzJdbcStoreTest {
             scheduler.release();
         }
         // a restart builds the triggers again, so a trigger without startAt() gets a new start time
-        Thread.sleep(1100);
-        var restarted = start(config, job(rebuild(second)));
+        var rebuilt = second.getTriggerBuilder().startAt(Date.from(before.getStartTime().toInstant().plusSeconds(1))).build();
+        var restarted = start(config, job(rebuilt));
         try {
             return new Persisted(before, restarted.value().getTrigger(TriggerKey.triggerKey(TRIGGER)));
         } finally {
             restarted.release();
         }
-    }
-
-    private static Trigger rebuild(Trigger trigger) {
-        var builder = trigger.getTriggerBuilder().startNow();
-        if (trigger.getStartTime() != null && trigger.getStartTime().after(new Date())) {
-            builder.startAt(trigger.getStartTime());
-        }
-        return builder.build();
     }
 
     private KoraQuartzScheduler start(QuartzConfig config, TestJob job) {
