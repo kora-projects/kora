@@ -4,6 +4,11 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.MUTABLE_COLLECTION
+import com.squareup.kotlinpoet.MUTABLE_ITERABLE
+import com.squareup.kotlinpoet.MUTABLE_LIST
+import com.squareup.kotlinpoet.MUTABLE_MAP
+import com.squareup.kotlinpoet.MUTABLE_SET
 import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.asClassName
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -78,7 +83,7 @@ object CommonClassNames {
                 this.toString()
         }
         return className == List::class.qualifiedName
-            || className == MutableList::class.qualifiedName
+            || className == MUTABLE_LIST.canonicalName
             || className == ArrayList::class.qualifiedName
             || className == LinkedList::class.qualifiedName
     }
@@ -91,7 +96,7 @@ object CommonClassNames {
                 this.toString()
         }
         return className == Set::class.qualifiedName
-            || className == MutableSet::class.qualifiedName
+            || className == MUTABLE_SET.canonicalName
             || className == HashSet::class.qualifiedName
             || className == TreeSet::class.qualifiedName
             || className == SortedSet::class.qualifiedName
@@ -119,7 +124,7 @@ object CommonClassNames {
                 this.toString()
         }
         return className == Collection::class.qualifiedName
-            || className == MutableCollection::class.qualifiedName
+            || className == MUTABLE_COLLECTION.canonicalName
             || isList()
             || isSet()
             || isQueue()
@@ -133,7 +138,7 @@ object CommonClassNames {
                 this.toString()
         }
         return className == Map::class.qualifiedName
-            || className == MutableMap::class.qualifiedName
+            || className == MUTABLE_MAP.canonicalName
             || className == HashMap::class.qualifiedName
             || className == TreeMap::class.qualifiedName
             || className == ConcurrentMap::class.qualifiedName
@@ -155,7 +160,7 @@ object CommonClassNames {
                 this.toString()
         }
         return className == Iterable::class.qualifiedName
-            || className == MutableIterable::class.qualifiedName
+            || className == MUTABLE_ITERABLE.canonicalName
             || isCollection()
             || isMap()
     }

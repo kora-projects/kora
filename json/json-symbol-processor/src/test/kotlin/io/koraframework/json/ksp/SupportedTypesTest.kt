@@ -321,6 +321,21 @@ class SupportedTypesTest : AbstractJsonSymbolProcessorTest() {
     }
 
     @Test
+    fun testNullElementInNonNullMutableCollections() {
+        compile("""
+            @Json
+            data class TestRecord(val list: MutableList<String>?, val set: MutableSet<String>?, val map: MutableMap<String, Int>?)
+            """.trimIndent())
+        val reader = reader("TestRecord", ListJsonReader(stringReader), SetJsonReader(stringReader), MapJsonReader(intReader))
+        reader.assertRead("""{"list":["x"],"set":["y"],"map":{"a":1}}""", new("TestRecord", mutableListOf("x"), mutableSetOf("y"), mutableMapOf("a" to 1)))
+        for ((field, json) in mapOf("list" to "[null]", "set" to "[null]", "map" to """{"a":null}""")) {
+            Assertions.assertThatThrownBy { reader.read("""{"$field":$json}""") }
+                .isInstanceOf(StreamReadException::class.java)
+                .hasMessageContaining("TestRecord.$field")
+        }
+    }
+
+    @Test
     fun testGenericCollectionAlias() {
         compile("""
             typealias Items<T> = List<T>

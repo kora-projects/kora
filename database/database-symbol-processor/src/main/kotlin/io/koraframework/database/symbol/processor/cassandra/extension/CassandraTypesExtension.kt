@@ -8,6 +8,8 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
+import io.koraframework.database.symbol.processor.MutableListMappers.fromListMapper
+import io.koraframework.database.symbol.processor.MutableListMappers.isMutableList
 import io.koraframework.database.symbol.processor.cassandra.CassandraEntityGenerator
 import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
@@ -47,6 +49,9 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         val rowSetParam = rowSetKSType.arguments[0].type!!.resolve()
         if (rowSetParam.isMarkedNullable) {
             return null
+        }
+        if (rowSetParam.isMutableList()) {
+            return fromListMapper(resolver, rowSetKSType, "_rs -> _mapper.apply(_rs)?.toMutableList()")
         }
         if (!rowSetParam.isList()) {
             if (rowSetParam.declaration.isAnnotationPresent(CassandraTypes.entity)) {
@@ -103,7 +108,7 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
             return null
         }
         val resultClassDecl = resultType.declaration as KSClassDeclaration
-        if (resultClassDecl.qualifiedName?.asString() == "kotlin.collections.List") {
+        if (resultClassDecl.qualifiedName?.asString() == "kotlin.collections.List" || resultType.isMutableList()) {
             val rowType = resultType.arguments[0].type!!.resolve()
             if (rowType.isMarkedNullable) {
                 return null
@@ -159,13 +164,16 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         if (ksClassDeclaration.findAnnotation(CassandraTypes.udt) != null) {
             return generatedByProcessor(resolver, ksClassDeclaration, "CassandraParameterColumnMapper")
         }
-        if (ksClassDeclaration.qualifiedName?.asString() == "kotlin.collections.List") {
+        if (ksClassDeclaration.qualifiedName?.asString() == "kotlin.collections.List" || entityType.isMutableList()) {
             val t = entityType.arguments[0].type!!.resolve()
             if (t.isMarkedNullable) {
                 return null
             }
             val listElementClassDeclaration = t.declaration as KSClassDeclaration
             if (listElementClassDeclaration.findAnnotation(CassandraTypes.udt) != null) {
+                if (entityType.isMutableList()) {
+                    return fromListMapper(resolver, type, "_stmt, _index, _value -> _mapper.apply(_stmt, _index, _value)")
+                }
                 return generatedByProcessor(resolver, listElementClassDeclaration, "List_CassandraParameterColumnMapper")
             }
         }
@@ -181,13 +189,16 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         if (ksClassDeclaration.findAnnotation(CassandraTypes.udt) != null) {
             return generatedByProcessor(resolver, ksClassDeclaration, "CassandraRowColumnMapper")
         }
-        if (ksClassDeclaration.qualifiedName?.asString() == "kotlin.collections.List") {
+        if (ksClassDeclaration.qualifiedName?.asString() == "kotlin.collections.List" || entityType.isMutableList()) {
             val t = entityType.arguments[0].type!!.resolve()
             if (t.isMarkedNullable) {
                 return null
             }
             val listKsClassDeclaration = t.declaration as KSClassDeclaration
             if (listKsClassDeclaration.findAnnotation(CassandraTypes.udt) != null) {
+                if (entityType.isMutableList()) {
+                    return fromListMapper(resolver, type, "_row, _index -> _mapper.apply(_row, _index)?.toMutableList()")
+                }
                 return generatedByProcessor(resolver, listKsClassDeclaration, "List_CassandraRowColumnMapper")
             }
         }

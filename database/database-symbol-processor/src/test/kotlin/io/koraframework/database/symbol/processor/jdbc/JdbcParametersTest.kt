@@ -12,6 +12,7 @@ import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import java.time.Duration
 import java.util.*
@@ -474,5 +475,23 @@ class JdbcParametersTest : AbstractJdbcRepositoryTest() {
         verify(executor.preparedStatement).setNull(2, java.sql.Types.VARCHAR)
         verify(executor.preparedStatement).setString(3, "m")
         verify(executor.preparedStatement).setString(4, "i")
+    }
+
+    @Test
+    fun testMutableListBatch() {
+        val repository = compile(
+            listOf<Any>(), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("INSERT INTO test(value) VALUES (:value)")
+                fun insertBatch(@Batch value: MutableList<String>)
+            }
+            """.trimIndent()
+        )
+
+        repository.invoke<Any>("insertBatch", mutableListOf("a", "b"))
+        verify(executor.preparedStatement).setString(1, "a")
+        verify(executor.preparedStatement).setString(1, "b")
+        verify(executor.preparedStatement, times(2)).addBatch()
     }
 }

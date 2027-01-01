@@ -1,5 +1,7 @@
 package io.koraframework.json.ksp
 
+import io.koraframework.json.common.writer.MapJsonWriter
+import io.koraframework.json.common.JsonWriter
 import org.junit.jupiter.api.Test
 import io.koraframework.json.common.reader.ListJsonReader
 import io.koraframework.json.common.writer.ListJsonWriter
@@ -91,5 +93,21 @@ class JsonIncludeTest : AbstractJsonSymbolProcessorTest() {
         mapper.assertWrite(new("TestRecord", listOf(42)), "{\"value\":[42]}")
         mapper.assertWrite(new("TestRecord", listOf<Any>()), "{}")
         mapper.assertWrite(new("TestRecord", null), "{}")
+    }
+
+    @Test
+    fun testIncludeNonEmptyMutableCollections() {
+        compile("""
+            @JsonInclude(JsonInclude.IncludeType.NON_EMPTY)
+            @Json
+            data class TestRecord(val list: MutableList<Int>, val map: MutableMap<String, Int>)
+            """
+            .trimIndent()
+        )
+        compileResult.assertSuccess()
+        val intWriter = JsonWriter<Int> { gen, v -> gen.writeNumber(v!!) }
+        val writer = writer("TestRecord", ListJsonWriter(intWriter), MapJsonWriter(intWriter))
+        writer.assertWrite(new("TestRecord", mutableListOf(42), mutableMapOf("a" to 1)), "{\"list\":[42],\"map\":{\"a\":1}}")
+        writer.assertWrite(new("TestRecord", mutableListOf<Int>(), mutableMapOf<String, Int>()), "{}")
     }
 }

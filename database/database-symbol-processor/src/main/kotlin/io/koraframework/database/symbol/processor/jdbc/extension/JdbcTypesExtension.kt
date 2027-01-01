@@ -6,6 +6,8 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
+import io.koraframework.database.symbol.processor.MutableListMappers.fromListMapper
+import io.koraframework.database.symbol.processor.MutableListMappers.isMutableList
 import io.koraframework.database.symbol.processor.jdbc.JdbcTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
@@ -36,6 +38,9 @@ class JdbcTypesExtension() : KoraExtension {
             val resultType = type.arguments[0].type!!.resolve()
             if (resultType.isMarkedNullable) {
                 return null
+            }
+            if (resultType.isMutableList()) {
+                return fromListMapper(resolver, type, "_rs -> _mapper.apply(_rs)?.toMutableList()")
             }
             if (resultType.isList()) {
                 val rowType = resultType.arguments[0].type!!.resolve()

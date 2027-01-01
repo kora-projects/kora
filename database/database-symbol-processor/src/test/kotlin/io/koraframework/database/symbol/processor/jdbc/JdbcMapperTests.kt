@@ -2,6 +2,8 @@ package io.koraframework.database.symbol.processor.jdbc
 
 import io.koraframework.database.jdbc.mapper.result.JdbcResultSetMapper
 import io.koraframework.database.jdbc.mapper.result.JdbcRowMapper
+import io.koraframework.kora.app.ksp.KoraAppProcessorProvider
+import io.koraframework.ksp.common.GraphUtil.toGraph
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -85,6 +87,52 @@ class JdbcMapperTests : AbstractJdbcRepositoryTest() {
         assertThatThrownBy { mapper.apply(rs) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessage("ResultSet was expected to return zero or one root entity but got two or more")
+    }
+
+    @Test
+    fun testMutableListResultSetMappers() {
+        compile0(
+            listOf(KoraAppProcessorProvider(), JdbcEntitySymbolProcessorProvider()),
+            """
+            @KoraApp
+            interface Application : JdbcMapperModule {
+                fun nameMapper(): JdbcRowMapper<StringBuilder> = JdbcRowMapper { rs -> StringBuilder(rs.getString(1)) }
+
+                @Root
+                fun mappers(views: JdbcResultSetMapper<MutableList<UserOrdersView>>, names: JdbcResultSetMapper<MutableList<StringBuilder>>) = Mappers(views, names)
+            }
+
+            class Mappers(val views: JdbcResultSetMapper<MutableList<UserOrdersView>>, val names: JdbcResultSetMapper<MutableList<StringBuilder>>)
+
+            @EntityJdbc
+            data class UserOrdersView(@field:Embedded("u_") val user: User, @field:Embedded("o_") val orders: MutableList<Order>)
+
+            @Table("users")
+            data class User(@field:Id val id: String, val name: String)
+
+            @Table("orders")
+            data class Order(@field:Id val id: Long, @field:Column("user_id") val userId: String, val number: String)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mappers = loadClass("ApplicationGraph").toGraph().findByType(loadClass("Mappers"))!!
+        val viewsMapper = mappers.javaClass.getMethod("getViews").invoke(mappers) as JdbcResultSetMapper<MutableList<Any>>
+        val namesMapper = mappers.javaClass.getMethod("getNames").invoke(mappers) as JdbcResultSetMapper<MutableList<Any>>
+
+        val views = viewsMapper.apply(userOrdersResultSet("u1", "u1"))!!
+        assertThat(views).hasSize(1)
+        val orders = views[0].javaClass.getMethod("getOrders").invoke(views[0]) as MutableList<Any>
+        assertThat(orders).hasSize(2)
+        orders.removeAt(0)
+        assertThat(orders).hasSize(1)
+        assertThat(namesMapper.apply(userOrdersResultSet("u1", "u2"))!!.map { it.toString() }).containsExactly("u1", "u2")
+
+        for (mapper in listOf(viewsMapper, namesMapper)) {
+            val empty = mapper.apply(mock<ResultSet>())!!
+            empty.add("added")
+            assertThat(empty).containsExactly("added")
+        }
     }
 
     private fun compileUserOrdersView() {
