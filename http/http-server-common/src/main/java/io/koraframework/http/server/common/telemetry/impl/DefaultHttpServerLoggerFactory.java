@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
 import org.slf4j.spi.LoggingEventBuilder;
+import tools.jackson.core.JsonGenerator;
 
 import java.nio.ByteBuffer;
 import java.util.Locale;
@@ -101,16 +102,11 @@ public class DefaultHttpServerLoggerFactory {
                 : null;
             var arg = (StructuredArgumentWriter) gen -> {
                 gen.writeStartObject();
-                gen.writeStringProperty("serverName", this.context.name());
-                gen.writeNumberProperty("serverPort", this.context.port());
-                gen.writeStringProperty("authority", request.host());
-                gen.writeStringProperty("operation", operation);
+                writeServerAndOperation(gen, request, operation);
                 if (finalQuery != null && !finalQuery.isEmpty()) {
                     gen.writeStringProperty("queryParams", MaskingUtils.toMaskedString(maskedQueryParams, maskingStrategy, finalQuery));
                 }
-                if (finalHeaders != null && !finalHeaders.isEmpty()) {
-                    gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, finalHeaders));
-                }
+                writeHeaders(gen, finalHeaders);
                 if (finalBody != null) {
                     gen.writeStringProperty("body", finalBody);
                 }
@@ -153,16 +149,11 @@ public class DefaultHttpServerLoggerFactory {
 
             var w = (StructuredArgumentWriter) gen -> {
                 gen.writeStartObject();
-                gen.writeStringProperty("serverName", this.context.name());
-                gen.writeNumberProperty("serverPort", this.context.port());
-                gen.writeStringProperty("authority", request.host());
-                gen.writeStringProperty("operation", operation);
+                writeServerAndOperation(gen, request, operation);
                 gen.writeStringProperty("resultCode", resultCode.string());
                 gen.writeNumberProperty("processingTime", processingTime / 1_000_000);
                 gen.writeNumberProperty("statusCode", statusCode);
-                if (finalHeaders != null && !finalHeaders.isEmpty()) {
-                    gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, finalHeaders));
-                }
+                writeHeaders(gen, finalHeaders);
                 if (exception != null) {
                     var exceptionType = exception.getClass().getCanonicalName();
                     gen.writeStringProperty("exceptionType", exceptionType);
@@ -200,6 +191,19 @@ public class DefaultHttpServerLoggerFactory {
                            @Nullable HttpHeaders headers,
                            @Nullable Throwable exception) {
             this.logResponse(request, HttpServerResponse.of(statusCode, headers), resultCode, processingTime, null, null, exception);
+        }
+
+        private void writeServerAndOperation(JsonGenerator gen, HttpServerRequest request, String operation) {
+            gen.writeStringProperty("serverName", this.context.name());
+            gen.writeNumberProperty("serverPort", this.context.port());
+            gen.writeStringProperty("authority", request.host());
+            gen.writeStringProperty("operation", operation);
+        }
+
+        private void writeHeaders(JsonGenerator gen, @Nullable HttpHeaders headers) {
+            if (headers != null && !headers.isEmpty()) {
+                gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, headers));
+            }
         }
 
         protected boolean shouldWritePathFull(Logger logger) {
