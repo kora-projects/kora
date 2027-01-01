@@ -66,6 +66,27 @@ abstract class AbstractKotlinGenerator<C : Any> : AbstractGenerator<C, FileSpec>
         .addMember("path = %S", operation.path)
         .build()
 
+    protected fun buildOperationParameters(ctx: OperationsMap, operation: CodegenOperation): List<ParameterSpec> {
+        val parameters = declaredParameters(operation).map { buildParameter(ctx, operation, it) }
+        return if (operation.hasFormParams) parameters + buildFormParameter(ctx, operation) else parameters
+    }
+
+    protected fun buildFormParameter(ctx: OperationsMap, operation: CodegenOperation): ParameterSpec {
+        val isClient = params.codegenMode.isClient
+        val classname = ctx["classname"].toString()
+        val type = ClassName(apiPackage, if (isClient) classname else "${classname}Controller", capitalize(operation.operationId) + "FormParam")
+        val mapper = ClassName(
+            apiPackage, classname + (if (isClient) "ClientRequestMappers" else "ServerRequestMappers"), capitalize(operation.operationId) + "FormParamRequestMapper"
+        )
+        return ParameterSpec.builder("form", type)
+            .addAnnotation(
+                AnnotationSpec.builder(Classes.mapping.asKt())
+                    .addMember("value = %T::class", mapper)
+                    .build()
+            )
+            .build()
+    }
+
     protected fun buildFormParamsRecord(ctx: OperationsMap, operation: CodegenOperation, validate: Boolean = false): TypeSpec {
         val t = TypeSpec.classBuilder(StringUtils.capitalize(operation.operationId) + "FormParam")
             .addModifiers(KModifier.DATA)

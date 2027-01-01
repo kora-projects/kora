@@ -90,13 +90,7 @@ public class ServerApiGenerator extends AbstractJavaGenerator<OperationsMap> {
             b.addParameter(Classes.httpHeaders, "_headers");
             hasParams = true;
         }
-        for (var param : operation.allParams) {
-            if (param.isFormParam) {
-                continue; // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch(h -> h.paramName.equals(param.paramName))) {
-                continue;
-            }
+        for (var param : declaredParameters(operation)) {
             b.addParameter(this.buildParameter(ctx, operation, param));
             if (hasParams) {
                 b.addCode(", ");
@@ -105,18 +99,7 @@ public class ServerApiGenerator extends AbstractJavaGenerator<OperationsMap> {
             hasParams = true;
         }
         if (operation.getHasFormParams()) {
-            var className = ClassName.get(
-                apiPackage, ctx.get("classname") + "Controller", StringUtils.capitalize(operation.operationId) + "FormParam"
-            );
-            var mapper = ClassName.get(
-                apiPackage, ctx.get("classname") + "ServerRequestMappers", StringUtils.capitalize(operation.operationId) + "FormParamRequestMapper"
-            );
-            var parameter = ParameterSpec.builder(className, "form")
-                .addAnnotation(AnnotationSpec.builder(Classes.mapping)
-                    .addMember("value", "$T.class", mapper)
-                    .build()
-                )
-                .build();
+            var parameter = buildFormParameter(ctx, operation);
             if (params.enableValidation) {
                 parameter = parameter.toBuilder().addAnnotation(Classes.valid).build();
             }

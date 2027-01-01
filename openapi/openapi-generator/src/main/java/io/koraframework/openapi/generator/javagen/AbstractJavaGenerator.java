@@ -24,6 +24,32 @@ public abstract class AbstractJavaGenerator<C> extends AbstractGenerator<C, Java
         return AnnotationSpec.builder(Classes.generated).addMember("value", "$S", this.getClass().getCanonicalName()).build();
     }
 
+    protected List<ParameterSpec> buildOperationParameters(OperationsMap ctx, CodegenOperation operation) {
+        var parameters = new ArrayList<ParameterSpec>();
+        for (var param : declaredParameters(operation)) {
+            parameters.add(this.buildParameter(ctx, operation, param));
+        }
+        if (operation.getHasFormParams()) {
+            parameters.add(this.buildFormParameter(ctx, operation));
+        }
+        return parameters;
+    }
+
+    protected ParameterSpec buildFormParameter(OperationsMap ctx, CodegenOperation operation) {
+        var isClient = params.codegenMode.isClient();
+        var classname = ctx.get("classname").toString();
+        var type = ClassName.get(apiPackage, isClient ? classname : classname + "Controller", capitalize(operation.operationId) + "FormParam");
+        var mapper = ClassName.get(
+            apiPackage, classname + (isClient ? "ClientRequestMappers" : "ServerRequestMappers"), capitalize(operation.operationId) + "FormParamRequestMapper"
+        );
+        return ParameterSpec.builder(type, "form")
+            .addAnnotation(AnnotationSpec.builder(Classes.mapping)
+                .addMember("value", "$T.class", mapper)
+                .build()
+            )
+            .build();
+    }
+
     protected TypeSpec buildFormParamsRecord(OperationsMap ctx, CodegenOperation operation) {
         return buildFormParamsRecord(ctx, operation, false);
     }

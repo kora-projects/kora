@@ -40,31 +40,7 @@ class ServerApiDelegateGenerator : AbstractKotlinGenerator<OperationsMap>() {
         if (hasRawBodyHeaders(operation)) {
             b.addParameter("_headers", Classes.httpHeaders.asKt())
         }
-        for (param in operation.allParams) {
-            if (param.isFormParam) {
-                continue  // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch({ h -> h.paramName.equals(param.paramName) })) {
-                continue
-            }
-            b.addParameter(this.buildParameter(ctx, operation, param))
-        }
-        if (operation.hasFormParams) {
-            val className = ClassName(
-                apiPackage, "${ctx.get("classname")}Controller", capitalize(operation.operationId) + "FormParam"
-            )
-            val mapper = ClassName(
-                apiPackage, "${ctx.get("classname")}ServerRequestMappers", capitalize(operation.operationId) + "FormParamRequestMapper"
-            )
-            val parameter = ParameterSpec.builder("form", className)
-                .addAnnotation(
-                    AnnotationSpec.builder(Classes.mapping.asKt())
-                        .addMember("value = %T::class", mapper)
-                        .build()
-                )
-                .build()
-            b.addParameter(parameter)
-        }
+        b.addParameters(buildOperationParameters(ctx, operation))
         b.returns(ClassName(apiPackage, ctx.get("classname").toString() + "Responses", capitalize(operation.operationId) + "ApiResponse"))
         return b.build()
     }
