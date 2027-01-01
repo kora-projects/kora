@@ -1,25 +1,20 @@
 package io.koraframework.database.symbol.processor.cassandra
 
 import com.google.devtools.ksp.processing.Resolver
-import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
-import io.koraframework.database.symbol.processor.DbUtils
-import io.koraframework.database.symbol.processor.DbUtils.addMapper
-import io.koraframework.database.symbol.processor.DbUtils.findQueryMethods
-import io.koraframework.database.symbol.processor.DbUtils.operationName
-import io.koraframework.database.symbol.processor.DbUtils.parseExecutorTag
+import io.koraframework.database.symbol.processor.AbstractRepositoryGenerator
 import io.koraframework.database.symbol.processor.DbUtils.queryMethodBuilder
 import io.koraframework.database.symbol.processor.DbUtils.resultMapperName
 import io.koraframework.database.symbol.processor.Mapper
 import io.koraframework.database.symbol.processor.QueryWithParameters
-import io.koraframework.database.symbol.processor.RepositoryGenerator
+import io.koraframework.database.symbol.processor.addQueryContext
 import io.koraframework.database.symbol.processor.cassandra.StatementSetterGenerator.setPreparedStatementParams
 import io.koraframework.database.symbol.processor.model.QueryParameter
-import io.koraframework.database.symbol.processor.model.QueryParameterParser
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.CommonClassNames.isFlow
@@ -31,79 +26,29 @@ import io.koraframework.ksp.common.KotlinPoetUtils.observe
 import io.koraframework.ksp.common.parseMappingData
 
 
-class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryGenerator {
-    private val repositoryInterface = resolver.getClassDeclarationByName(resolver.getKSNameFromString(CassandraTypes.repository.canonicalName))?.asStarProjectedType()
+class CassandraRepositoryGenerator(resolver: Resolver) : AbstractRepositoryGenerator(
+    resolver, CassandraTypes.repository, CassandraTypes.connection, CassandraTypes.connectionFactory, CassandraTypes.parameterColumnMapper, "_cassandraSession", "_parameter_mapper"
+) {
+    override fun isNativeType(type: KSType) = CassandraNativeTypes.findNativeType(type.toTypeName()) != null
 
-    override fun generate(repositoryType: KSClassDeclaration, typeBuilder: TypeSpec.Builder, constructorBuilder: FunSpec.Builder): TypeSpec {
-        this.enrichWithExecutor(repositoryType, typeBuilder, constructorBuilder)
-        val repositoryResolvedType = repositoryType.asStarProjectedType()
-        val resultMappers = FieldFactory(typeBuilder, constructorBuilder, "_result_mapper_")
-        val parameterMappers = FieldFactory(typeBuilder, constructorBuilder, "_parameter_mapper")
-
-        var methodCounter = 1
-        for (method in repositoryType.findQueryMethods()) {
-            val methodType = method.asMemberOf(repositoryResolvedType)
-            val parameters = QueryParameterParser.parse(CassandraTypes.connection, CassandraTypes.parameterColumnMapper, method, methodType, repositoryResolvedType)
-            val queryAnnotation = method.findAnnotation(DbUtils.queryAnnotation)!!
-            val queryString = queryAnnotation.findValue<String>("value")!!
-            val query = QueryWithParameters.parse(queryString, parameters, method, methodType, repositoryResolvedType)
-            val resultMapper = this.parseResultMapper(method, parameters, methodType)?.let { resultMappers.addMapper(it) }
-            DbUtils.parseParameterMappers(method, parameters, query, CassandraTypes.parameterColumnMapper) { CassandraNativeTypes.findNativeType(it.toTypeName()) != null }
-                .forEach { parameterMappers.addMapper(it) }
-            val methodSpec = this.generate(typeBuilder, methodCounter, method, methodType, query, parameters, resultMapper, parameterMappers)
-            typeBuilder.addFunction(methodSpec)
-            methodCounter++
-        }
-
-        return typeBuilder.primaryConstructor(constructorBuilder.build()).build()
-    }
-
-    private data class QueryReplace(val index: Int, val name: String)
-
-    private fun generate(
+    override fun generate(
         typeBuilder: TypeSpec.Builder,
         methodNumber: Int,
-        funDeclaration: KSFunctionDeclaration,
-        function: KSFunction,
+        method: KSFunctionDeclaration,
+        methodType: KSFunction,
         query: QueryWithParameters,
         parameters: List<QueryParameter>,
         resultMapper: String?,
         parameterMappers: FieldFactory
     ): FunSpec {
-        var sql = query.rawQuery
+        val b = method.queryMethodBuilder(resolver)
 
-        val replaceParams = query.parameters
-            .flatMap { p -> p.queryIndexes.map { i -> QueryReplace(i.start, p.sqlParameterName) } }
-            .sortedBy { it.index }
-            .toList()
-        var sqlIndexDiff = 0
-        for (parameter in replaceParams) {
-            val queryIndexAdjusted: Int = parameter.index - sqlIndexDiff
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name.length + 1)
-            sqlIndexDiff += parameter.name.length
-        }
-
-        val b = funDeclaration.queryMethodBuilder(resolver)
-
-        val queryContextFieldName = "_queryContext_$methodNumber"
-        typeBuilder.addProperty(
-            PropertySpec.builder(queryContextFieldName, DbUtils.queryContext, KModifier.PRIVATE)
-                .initializer(
-                    """
-                    %T(
-                      %S,
-                      %S,
-                      %S
-                    )
-                    """.trimIndent(), DbUtils.queryContext, query.rawQuery, sql, funDeclaration.operationName()
-                )
-                .build()
-        )
+        val queryContextFieldName = typeBuilder.addQueryContext(query, methodNumber, method)
         b.addStatement("val _query = %L", queryContextFieldName)
 
         val batchParam = parameters.firstOrNull { it is QueryParameter.BatchParameter }
-        val profile = funDeclaration.findAnnotation(CassandraTypes.cassandraProfileAnnotation)?.findValue<String>("value")
-        val returnType = function.returnType!!
+        val profile = method.findAnnotation(CassandraTypes.cassandraProfileAnnotation)?.findValue<String>("value")
+        val returnType = methodType.returnType!!
 
         b.addStatement("val _observation = this._cassandraSession.telemetry().observe(_query)")
         b.addStatement("val _session = this._cassandraSession.currentSession()")
@@ -122,7 +67,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
                 } else {
                     addStatement("val _result = %N.apply(_rs)", resultMapper!!)
                     add("_result")
-                    if (!function.returnType!!.isMarkedNullable) {
+                    if (!methodType.returnType!!.isMarkedNullable) {
                         add("!!")
                     }
                     add("\n")
@@ -139,7 +84,7 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         return b.build()
     }
 
-    private fun parseResultMapper(method: KSFunctionDeclaration, parameters: List<QueryParameter>, methodType: KSFunction): Mapper? {
+    override fun parseResultMapper(method: KSFunctionDeclaration, parameters: List<QueryParameter>, methodType: KSFunction): Mapper? {
         for (parameter in parameters) {
             if (parameter is QueryParameter.BatchParameter) {
                 return null
@@ -179,29 +124,4 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
         }
         return Mapper(CassandraTypes.resultSetMapper.parameterizedBy(returnType.toTypeName().copy(false)), mapperName)
     }
-
-    override fun repositoryInterface() = repositoryInterface
-
-
-    private fun enrichWithExecutor(repositoryElement: KSClassDeclaration, builder: TypeSpec.Builder, constructorBuilder: FunSpec.Builder) {
-        builder.addProperty("_cassandraSession", CassandraTypes.connectionFactory, KModifier.PRIVATE)
-        builder.addSuperinterface(CassandraTypes.repository)
-        builder.addFunction(
-            FunSpec.builder("executor")
-                .addModifiers(KModifier.OVERRIDE)
-                .returns(CassandraTypes.connectionFactory)
-                .addStatement("return this._cassandraSession")
-                .build()
-        )
-        val executorTag = repositoryElement.parseExecutorTag()
-        if (executorTag != null) {
-            constructorBuilder.addParameter(
-                ParameterSpec.builder("_cassandraSession", CassandraTypes.connectionFactory).addAnnotation(executorTag).build()
-            )
-        } else {
-            constructorBuilder.addParameter("_cassandraSession", CassandraTypes.connectionFactory)
-        }
-        constructorBuilder.addStatement("this._cassandraSession = _cassandraSession")
-    }
-
 }
