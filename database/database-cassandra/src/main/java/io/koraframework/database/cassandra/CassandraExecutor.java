@@ -4,7 +4,6 @@ import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.cql.BoundStatement;
 import com.datastax.oss.driver.api.core.cql.PreparedStatement;
 import io.koraframework.common.telemetry.Observation;
-import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.database.cassandra.mapper.result.CassandraResultSetMapper;
 import io.koraframework.database.cassandra.mapper.result.CassandraRowMapper;
 import io.koraframework.database.common.QueryContext;
@@ -32,8 +31,7 @@ public interface CassandraExecutor {
 
     default <T> T query(QueryContext queryContext, Function<PreparedStatement, T> callback) {
         var observation = this.telemetry().observe(queryContext);
-        return ScopedValue.where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeConnection();
                 var stmt = this.currentSession().prepare(queryContext.sql());
@@ -53,8 +51,7 @@ public interface CassandraExecutor {
     default <T> T query(CassandraQuery query, Function<BoundStatement, T> callback) {
         var queryContext = new QueryContext(query.sourceCql(), query.cql());
         var observation = this.telemetry().observe(queryContext);
-        return ScopedValue.where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeConnection();
                 var stmt = query.prepare(this.currentSession());
