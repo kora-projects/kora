@@ -86,7 +86,7 @@ public class RequestHandlerGenerator {
 
         methodBuilder.addCode("return $T.of($S, $S, (_request) -> {$>\n$L\n$<});",
             HttpServerClassNames.httpServerRequestHandlerImpl,
-            requestMappingData.httpMethod().toUpperCase(),
+            requestMappingData.httpMethod().toUpperCase(Locale.ROOT),
             requestMappingData.route(),
             handlerCode
         );

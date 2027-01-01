@@ -105,18 +105,18 @@ public class LogAspect implements KoraAspect {
             }
 
             if (isVoid || logResultLevel == null) {
-                b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
+                b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), MESSAGE_OUT);
             } else if (logOutLevel.equals(logResultLevel)) {
                 ifLogLevelEnabled(b, loggerFieldName, logOutLevel, () -> {
                     b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
+                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), DATA_OUT_VAR_NAME, MESSAGE_OUT);
                 }).add("\n");
             } else {
                 ifLogLevelEnabled(b, loggerFieldName, logResultLevel, () -> {
                     b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
+                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), DATA_OUT_VAR_NAME, MESSAGE_OUT);
                     b.add("$<\n} else {$>\n");
-                    b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
+                    b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), MESSAGE_OUT);
                 });
             }
         }
@@ -188,18 +188,18 @@ public class LogAspect implements KoraAspect {
 
             b.beginControlFlow("if($L == null)", ERROR_VAR_NAME);
             if (isVoid || logResultLevel == null) {
-                b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
+                b.addStatement("$N.$L($S)", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), MESSAGE_OUT);
             } else if (logOutLevel.equals(logResultLevel)) {
                 ifLogLevelEnabled(b, loggerFieldName, logOutLevel, () -> {
                     b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
+                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), DATA_OUT_VAR_NAME, MESSAGE_OUT);
                 }).add("\n");
             } else {
                 ifLogLevelEnabled(b, loggerFieldName, logResultLevel, () -> {
                     b.add("var $N = $T.marker($S, $L);\n", DATA_OUT_VAR_NAME, structuredArgument, "data", resultWriter);
-                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(), DATA_OUT_VAR_NAME, MESSAGE_OUT);
+                    b.add("$N.$L($N, $S);", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), DATA_OUT_VAR_NAME, MESSAGE_OUT);
                     b.add("$<\n} else {$>\n");
-                    b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(), MESSAGE_OUT);
+                    b.add("$N.$L($S);", loggerFieldName, logOutLevel.toLowerCase(Locale.ROOT), MESSAGE_OUT);
                 });
             }
             b.nextControlFlow("else");
@@ -237,18 +237,18 @@ public class LogAspect implements KoraAspect {
             if (LEVELS.indexOf(logMarkerCode.minLogLevel()) <= methodLevelIdx) {
                 ifLogLevelEnabled(b, loggerFieldName, logInLevel, () -> {
                     b.add(logMarkerCode.codeBlock());
-                    b.add("$N.$L($N, $S);", loggerFieldName, logInLevel.toLowerCase(), DATA_IN_VAR_NAME, MESSAGE_IN);
+                    b.add("$N.$L($N, $S);", loggerFieldName, logInLevel.toLowerCase(Locale.ROOT), DATA_IN_VAR_NAME, MESSAGE_IN);
                 }).add("\n");
             } else {
                 ifLogLevelEnabled(b, loggerFieldName, logMarkerCode.minLogLevel(), () -> {
                     b.add(logMarkerCode.codeBlock());
-                    b.add("$N.$L($N, $S);", loggerFieldName, logInLevel.toLowerCase(), DATA_IN_VAR_NAME, MESSAGE_IN);
+                    b.add("$N.$L($N, $S);", loggerFieldName, logInLevel.toLowerCase(Locale.ROOT), DATA_IN_VAR_NAME, MESSAGE_IN);
                     b.add("$<\n} else {$>\n");
-                    b.add("$N.$L($S);", loggerFieldName, logInLevel.toLowerCase(), MESSAGE_IN);
+                    b.add("$N.$L($S);", loggerFieldName, logInLevel.toLowerCase(Locale.ROOT), MESSAGE_IN);
                 }).add("\n");
             }
         } else {
-            b.add("$N.$L($S);\n", loggerFieldName, logInLevel.toLowerCase(), MESSAGE_IN);
+            b.add("$N.$L($S);\n", loggerFieldName, logInLevel.toLowerCase(Locale.ROOT), MESSAGE_IN);
         }
         return b.build();
     }
@@ -296,7 +296,7 @@ public class LogAspect implements KoraAspect {
                 continue;
             }
             if (i > minLevelIdx) {
-                b.beginControlFlow("if ($N.$N())", loggerField, "is" + CommonUtils.capitalize(level.toLowerCase()) + "Enabled");
+                b.beginControlFlow("if ($N.$N())", loggerField, "is" + CommonUtils.capitalize(level.toLowerCase(Locale.ROOT)) + "Enabled");
             }
             for (var param : paramsForLevel) {
                 var mapper = this.structuredArgumentMapperField(aspectContext, param, TypeName.get(param.asType()).box());
@@ -317,7 +317,7 @@ public class LogAspect implements KoraAspect {
     }
 
     private CodeBlock.Builder ifLogLevelEnabled(CodeBlock.Builder cb, String loggerFieldName, String logLevel, Runnable r) {
-        cb.add("if ($N.$N()) {$>\n", loggerFieldName, "is" + CommonUtils.capitalize(logLevel.toLowerCase()) + "Enabled");
+        cb.add("if ($N.$N()) {$>\n", loggerFieldName, "is" + CommonUtils.capitalize(logLevel.toLowerCase(Locale.ROOT)) + "Enabled");
         r.run();
         cb.add("$<\n}\n");
         return cb;

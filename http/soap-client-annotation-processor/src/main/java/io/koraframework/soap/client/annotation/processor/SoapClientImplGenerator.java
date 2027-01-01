@@ -12,6 +12,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 
 public class SoapClientImplGenerator {
@@ -48,7 +49,7 @@ public class SoapClientImplGenerator {
         var extractorClass = ParameterizedTypeName.get(CommonClassNames.configValueMapper, SOAP_CONFIG);
         var elementType = ClassName.get(element.asType());
 
-        var methodPrefix = serviceName.substring(0, 1).toLowerCase() + serviceName.substring(1);
+        var methodPrefix = serviceName.substring(0, 1).toLowerCase(Locale.ROOT) + serviceName.substring(1);
         var type = TypeSpec.interfaceBuilder(moduleName)
             .addOriginatingElement(element)
             .addAnnotation(AnnotationUtils.generated(WebServiceClientAnnotationProcessor.class))

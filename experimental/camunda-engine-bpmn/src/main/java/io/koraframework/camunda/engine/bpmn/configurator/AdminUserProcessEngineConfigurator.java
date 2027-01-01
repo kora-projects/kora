@@ -14,6 +14,8 @@ import org.camunda.bpm.engine.impl.persistence.entity.AuthorizationEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Locale;
+
 import static org.camunda.bpm.engine.authorization.Authorization.ANY;
 import static org.camunda.bpm.engine.authorization.Authorization.AUTH_TYPE_GRANT;
 import static org.camunda.bpm.engine.authorization.Groups.CAMUNDA_ADMIN;
@@ -70,8 +72,8 @@ public final class AdminUserProcessEngineConfigurator implements ProcessEngineCo
     private void createUser(IdentityService identityService) {
         User newUser = identityService.newUser(adminConfig.id());
         newUser.setPassword(adminConfig.password());
-        newUser.setFirstName(adminConfig.firstname() == null ? adminConfig.id().toUpperCase() : adminConfig.firstname());
-        newUser.setLastName(adminConfig.lastname() == null ? adminConfig.id().toUpperCase() : adminConfig.lastname());
+        newUser.setFirstName(adminConfig.firstname() == null ? adminConfig.id().toUpperCase(Locale.ROOT) : adminConfig.firstname());
+        newUser.setLastName(adminConfig.lastname() == null ? adminConfig.id().toUpperCase(Locale.ROOT) : adminConfig.lastname());
         newUser.setEmail(adminConfig.email() == null ? adminConfig.id() + "@localhost" : adminConfig.email());
 
         identityService.saveUser(newUser);

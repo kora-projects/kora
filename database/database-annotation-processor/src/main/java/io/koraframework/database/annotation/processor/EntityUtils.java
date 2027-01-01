@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.*;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -16,7 +17,7 @@ public class EntityUtils {
     public final static CommonUtils.NameConverter SNAKE_CASE_NAME_CONVERTER = originalName -> {
         var splitted = originalName.split("(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|( +)");
         return Stream.of(splitted)
-            .map(String::toLowerCase)
+            .map(s -> s.toLowerCase(Locale.ROOT))
             .collect(Collectors.joining("_"));
     };
 

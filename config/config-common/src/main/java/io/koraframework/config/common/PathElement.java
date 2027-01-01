@@ -3,6 +3,7 @@ package io.koraframework.config.common;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
 public sealed interface PathElement {
 
@@ -63,34 +64,34 @@ public sealed interface PathElement {
                     var prev = fieldName.charAt(i - 1);
                     if (isAlphabetic && isUppercase) {
                         if (!Character.isAlphabetic(prev)) {
-                            parts.add(fieldName.substring(prevI, i).toLowerCase());
+                            parts.add(fieldName.substring(prevI, i).toLowerCase(Locale.ROOT));
                             prevI = i;
                         } else if (Character.isLowerCase(prev)) {
-                            parts.add(fieldName.substring(prevI, i).toLowerCase());
+                            parts.add(fieldName.substring(prevI, i).toLowerCase(Locale.ROOT));
                             prevI = i;
                         } else if (Character.isUpperCase(prev) && hasNext && Character.isLowerCase(fieldName.charAt(i + 1))) {
-                            parts.add(fieldName.substring(prevI, i).toLowerCase());
+                            parts.add(fieldName.substring(prevI, i).toLowerCase(Locale.ROOT));
                             prevI = i;
                         }
                     } else if (isAlphabetic && isLowercase) {
                         if (!Character.isAlphabetic(prev)) {
-                            parts.add(fieldName.substring(prevI, i).toLowerCase());
+                            parts.add(fieldName.substring(prevI, i).toLowerCase(Locale.ROOT));
                             prevI = i;
                         }
                     } else if (isDigit) {
                         if (!Character.isDigit(prev)) {
-                            parts.add(fieldName.substring(prevI, i).toLowerCase());
+                            parts.add(fieldName.substring(prevI, i).toLowerCase(Locale.ROOT));
                             prevI = i;
                         }
                     } else if (!isAlphabetic) {
                         if (Character.isLetterOrDigit(prev)) {
-                            parts.add(fieldName.substring(prevI, i).toLowerCase());
+                            parts.add(fieldName.substring(prevI, i).toLowerCase(Locale.ROOT));
                             prevI = i;
                         }
                     }
                 }
                 if (!hasNext) {
-                    parts.add(fieldName.substring(prevI, i + 1).toLowerCase());
+                    parts.add(fieldName.substring(prevI, i + 1).toLowerCase(Locale.ROOT));
                 }
             }
 
