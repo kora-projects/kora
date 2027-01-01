@@ -1,5 +1,6 @@
 package io.koraframework.common.naming;
 
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -16,7 +17,7 @@ public final class SnakeCaseUpperNameConverter implements NameConverter {
     public String convert(String originalName) {
         final String[] splitted = originalName.split("(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|( +)");
         return Stream.of(splitted)
-            .map(String::toUpperCase)
+            .map(s -> s.toUpperCase(Locale.ROOT))
             .collect(Collectors.joining("_"));
     }
 }

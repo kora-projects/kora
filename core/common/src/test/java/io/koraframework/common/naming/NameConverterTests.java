@@ -1,6 +1,8 @@
 package io.koraframework.common.naming;
 
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.util.DefaultLocale;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -38,5 +40,14 @@ final class NameConverterTests {
     @ParameterizedTest
     void testConversion(NameConverter converter, String input, String expected) {
         Assertions.assertEquals(expected, converter.convert(input));
+    }
+
+    @Test
+    @DefaultLocale("tr")
+    void testConversionDoesNotDependOnDefaultLocale() {
+        Assertions.assertEquals("my_item_id", new SnakeCaseNameConverter().convert("MyItemID"));
+        Assertions.assertEquals("MY_ITEM_ID", new SnakeCaseUpperNameConverter().convert("myItemId"));
+        Assertions.assertEquals("itemId", new CamelCaseNameConverter().convert("ITEM ID"));
+        Assertions.assertEquals("MyMini", new PascalCaseNameConverter().convert("MY MINI"));
     }
 }

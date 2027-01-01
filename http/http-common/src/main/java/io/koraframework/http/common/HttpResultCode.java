@@ -1,5 +1,7 @@
 package io.koraframework.http.common;
 
+import java.util.Locale;
+
 public enum HttpResultCode {
     /**
      * success - всё завершилось успешно
@@ -32,7 +34,7 @@ public enum HttpResultCode {
     CONNECTION_ERROR,
     ;
 
-    private final String string = name().toLowerCase();
+    private final String string = name().toLowerCase(Locale.ROOT);
 
     public static HttpResultCode fromStatusCode(int code) {
         if (code >= 200 && code < 300) {

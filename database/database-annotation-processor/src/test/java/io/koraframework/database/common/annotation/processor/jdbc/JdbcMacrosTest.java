@@ -4,6 +4,7 @@ import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper
 import io.koraframework.database.jdbc.mapper.result.JdbcResultColumnMapper;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.util.DefaultLocale;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -722,5 +723,24 @@ final class JdbcMacrosTest extends AbstractJdbcRepositoryTest {
 
         repository.invoke("findByEntity", newGeneratedObject("TestRepository$Entity", "1", 1, "1", "1").get());
         verify(executor.mockConnection).prepareStatement("SELECT id, value1, value2, value3 FROM entities WHERE id = ?");
+    }
+
+    @Test
+    @DefaultLocale("tr")
+    void columnNamesDoNotDependOnDefaultLocale() throws SQLException {
+        var repository = compileJdbc(List.of(), """
+            @Repository
+            public interface TestRepository extends JdbcRepository {
+
+                @Query("INSERT INTO %{entity#inserts}")
+                UpdateCount insert(Entity entity);
+            }
+            """, """
+                @Table("entities")
+                record Entity(@Id String userID, String itemInfo) {}
+            """);
+
+        repository.invoke("insert", newGeneratedObject("Entity", "1", "1").get());
+        verify(executor.mockConnection).prepareStatement("INSERT INTO entities(user_id, item_info) VALUES (?, ?)");
     }
 }

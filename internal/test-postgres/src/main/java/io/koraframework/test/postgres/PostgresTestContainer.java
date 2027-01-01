@@ -8,6 +8,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.lang.reflect.Method;
 import java.sql.SQLException;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -111,7 +112,7 @@ public final class PostgresTestContainer implements TestExecutionListener, Param
             } catch (InterruptedException e) {
                 throw new RuntimeException(e);
             }
-            return params.withDb(dbName.toLowerCase());
+            return params.withDb(dbName.toLowerCase(Locale.ROOT));
         }, PostgresParams.class);
     }
 

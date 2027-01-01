@@ -9,6 +9,7 @@ import javax.lang.model.util.Elements;
 import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 /**
@@ -183,7 +184,7 @@ public final class DependencySourceFormatter {
                 }
             }
             case TYPEVAR -> ((TypeVariable) type).asElement().getSimpleName().toString();
-            case BOOLEAN, BYTE, SHORT, INT, LONG, CHAR, FLOAT, DOUBLE, VOID -> type.getKind().name().toLowerCase();
+            case BOOLEAN, BYTE, SHORT, INT, LONG, CHAR, FLOAT, DOUBLE, VOID -> type.getKind().name().toLowerCase(Locale.ROOT);
             default -> type.toString();
         };
     }

@@ -1,5 +1,7 @@
 package io.koraframework.common.naming;
 
+import java.util.Locale;
+
 /**
  * Пример / Example:
  * <br>
@@ -15,7 +17,7 @@ public final class PascalCaseNameConverter implements NameConverter {
 
         final StringBuilder builder = new StringBuilder();
         for (String s : splitted) {
-            var word = s.toLowerCase();
+            var word = s.toLowerCase(Locale.ROOT);
             var wordWithUpper = Character.toUpperCase(word.charAt(0)) + word.substring(1);
             builder.append(wordWithUpper);
         }

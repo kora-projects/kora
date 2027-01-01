@@ -6,6 +6,7 @@ import io.koraframework.validation.common.Validator;
 import io.koraframework.validation.common.Violation;
 import io.koraframework.validation.common.ViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.util.DefaultLocale;
 
 import java.util.List;
 import java.util.Map;
@@ -156,5 +157,21 @@ public class ValidationTypeUseTest extends AbstractValidationAnnotationProcessor
 
     private static List<String> paths(List<Violation> violations) {
         return violations.stream().map(v -> v.path().full()).toList();
+    }
+
+    @Test
+    @DefaultLocale("tr")
+    public void validatorReadsGetterWithAnyDefaultLocale() {
+        compile(List.of(new ValidAnnotationProcessor()), """
+            @Valid
+            public class TestBean {
+                @NotBlank
+                private String id;
+
+                public String getId() { return id; }
+            }
+            """);
+
+        compileResult.assertSuccess();
     }
 }

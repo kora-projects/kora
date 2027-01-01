@@ -1,6 +1,7 @@
 package io.koraframework.logging.aspect;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.util.DefaultLocale;
 import org.mockito.Mockito;
 import io.koraframework.aop.annotation.processor.AopAnnotationProcessor;
 import io.koraframework.json.annotation.processor.JsonAnnotationProcessor;
@@ -830,4 +831,24 @@ public class LogAspectTest extends AbstractLogAspectTest {
         }
     }
 
+    @Test
+    @DefaultLocale("tr")
+    public void testLogCompilesWithAnyDefaultLocale() {
+        var aopProxy = compile("""
+            public class Target {
+              @Log
+              public void test() {}
+            }
+            """);
+
+        verify(factory).getLogger(testPackage() + ".Target.test");
+        var log = Objects.requireNonNull(loggers.get(testPackage() + ".Target.test"));
+
+        reset(log, INFO);
+        aopProxy.invoke("test");
+        var o = Mockito.inOrder(log);
+        o.verify(log).info(">");
+        o.verify(log).info("<");
+        o.verifyNoMoreInteractions();
+    }
 }

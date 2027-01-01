@@ -13,6 +13,7 @@ import javax.lang.model.type.TypeMirror;
 import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -116,7 +117,7 @@ public record ValidMeta(Type source, TypeElement sourceElement, List<Field> fiel
         public String accessor() {
             return (isRecordOrInterface)
                 ? name + "()"
-                : "get" + name.substring(0, 1).toUpperCase() + name.substring(1) + "()";
+                : "get" + name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1) + "()";
         }
 
         public String valueAccessor() {
