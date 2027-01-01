@@ -187,15 +187,13 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             var constraintField = aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
             var constraintResultField = "_returnConstResult_" + i;
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", constraintResultField, constraintField, resultAccessor);
+            builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
             if (isFailFast) {
-                builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
                 builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                builder.endControlFlow();
             } else {
-                builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField)
-                    .addStatement("_returnViolations.addAll($N)", constraintResultField)
-                    .endControlFlow();
+                builder.addStatement("_returnViolations.addAll($N)", constraintResultField);
             }
+            builder.endControlFlow();
             if (i + 1 < constraints.size()) {
                 builder.add("\n");
             }
@@ -206,15 +204,13 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             var validatorField = validatorField(validated, aspectContext);
             var validatedResultField = "_returnValidatorResult_" + i;
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", validatedResultField, validatorField, resultAccessor);
+            builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField);
             if (isFailFast) {
-                builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField);
                 builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                builder.endControlFlow();
             } else {
-                builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField)
-                    .addStatement("_returnViolations.addAll($N)", validatedResultField)
-                    .endControlFlow();
+                builder.addStatement("_returnViolations.addAll($N)", validatedResultField);
             }
+            builder.endControlFlow();
             if (i + 1 < validates.size()) {
                 builder.add("\n");
             }

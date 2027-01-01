@@ -38,11 +38,9 @@ final class StripedApproxKoraCircuitBreaker implements CircuitBreaker {
     private static final int OUTCOME_SUCCESS = 1;
     private static final int OUTCOME_FAILURE = 2;
     private static final int OUTCOME_IGNORED = 3;
-    private static final int OUTCOME_SLOW = 4;
 
     private static final long COUNTER_MASK = 0xFFFFL;
     private static final int FAILURE_SHIFT = 16;
-    private static final int SLOW_SHIFT = 32;
     private static final int IGNORED_SHIFT = 48;
 
     private final AtomicLong state = new AtomicLong(CLOSED_STATE);
@@ -94,16 +92,14 @@ final class StripedApproxKoraCircuitBreaker implements CircuitBreaker {
     Snapshot snapshot() {
         long total = 0;
         long failures = 0;
-        long slowCalls = 0;
         long ignored = 0;
         for (Stripe localStripe : this.stripes) {
             var counters = localStripe.counters.get();
             total += total(counters);
             failures += failures(counters);
-            slowCalls += slowCalls(counters);
             ignored += ignored(counters);
         }
-        return new Snapshot(total, failures, slowCalls, ignored);
+        return new Snapshot(total, failures, ignored);
     }
 
     @Override
@@ -447,7 +443,6 @@ final class StripedApproxKoraCircuitBreaker implements CircuitBreaker {
             case OUTCOME_SUCCESS -> 1L;
             case OUTCOME_FAILURE -> 1L | (1L << FAILURE_SHIFT);
             case OUTCOME_IGNORED -> 1L << IGNORED_SHIFT;
-            case OUTCOME_SLOW -> 1L | (1L << SLOW_SHIFT);
             default -> 0L;
         };
     }
@@ -458,10 +453,6 @@ final class StripedApproxKoraCircuitBreaker implements CircuitBreaker {
 
     private static long failures(long counters) {
         return (counters >>> FAILURE_SHIFT) & COUNTER_MASK;
-    }
-
-    private static long slowCalls(long counters) {
-        return (counters >>> SLOW_SHIFT) & COUNTER_MASK;
     }
 
     private static long ignored(long counters) {
@@ -481,7 +472,7 @@ final class StripedApproxKoraCircuitBreaker implements CircuitBreaker {
         }
     }
 
-    record Snapshot(long total, long failures, long slowCalls, long ignored) {}
+    record Snapshot(long total, long failures, long ignored) {}
 
     private static final class Stripe {
 

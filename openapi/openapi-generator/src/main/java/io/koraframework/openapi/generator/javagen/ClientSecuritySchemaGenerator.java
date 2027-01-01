@@ -189,8 +189,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
             if (securityRequirement.isEmpty()) {
                 continue;
             }
-            for (var entry : securityRequirement.entrySet()) {
-                var securitySchemaName = entry.getKey();
+            for (var securitySchemaName : securityRequirement.keySet()) {
                 if (securitySchemaSeen.add(securitySchemaName)) {
                     var varName = securitySchemeVarName(securitySchemaName);
                     intercept.addStatement("var $N = this.$N.getToken(request)", varName, varName);

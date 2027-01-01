@@ -435,7 +435,6 @@ class GraphTest {
     void valueOfRefreshLeadsToRefresh() {
         var graph = ReferenceGraph.graph();
 
-        graph.graph.valueOf(graph.node1());
         var oldObject1 = graph.object1();
 
         graph.graph.refresh(graph.node1());

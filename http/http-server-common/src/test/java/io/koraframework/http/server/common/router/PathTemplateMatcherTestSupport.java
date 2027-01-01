@@ -10,34 +10,6 @@ final class PathTemplateMatcherTestSupport {
 
     private PathTemplateMatcherTestSupport() {}
 
-    enum Implementation {
-        HYBRID {
-            @Override
-            TestBuilder builder() {
-                return new HybridBuilder();
-            }
-        };
-
-        abstract TestBuilder builder();
-    }
-
-    interface TestBuilder {
-
-        @Nullable
-        Previous add(String template, String value);
-
-        void addAll(TestBuilder source);
-
-        void remove(String template);
-
-        @Nullable
-        String get(String template);
-
-        Set<String> templates();
-
-        TestMatcher build();
-    }
-
     interface TestMatcher {
 
         @Nullable
@@ -48,41 +20,37 @@ final class PathTemplateMatcherTestSupport {
 
     record Match(String template, Map<String, String> parameters, String value) {}
 
-    private static final class HybridBuilder implements TestBuilder {
+    static final class TestBuilder {
         private final HybridPathTemplateMatcher.Builder<String> delegate = HybridPathTemplateMatcher.builder();
 
-        @Override
-        public @Nullable Previous add(String template, String value) {
+        @Nullable
+        Previous add(String template, String value) {
             var previous = this.delegate.add(template, value);
             return previous == null
                 ? null
                 : new Previous(previous.getKey().templateString(), previous.getValue());
         }
 
-        @Override
-        public void addAll(TestBuilder source) {
-            this.delegate.addAll(((HybridBuilder) source).delegate);
+        void addAll(TestBuilder source) {
+            this.delegate.addAll(source.delegate);
         }
 
-        @Override
-        public void remove(String template) {
+        void remove(String template) {
             this.delegate.remove(template);
         }
 
-        @Override
-        public @Nullable String get(String template) {
+        @Nullable
+        String get(String template) {
             return this.delegate.get(template);
         }
 
-        @Override
-        public Set<String> templates() {
+        Set<String> templates() {
             return this.delegate.getPathTemplates().stream()
                 .map(HybridPathTemplate::templateString)
                 .collect(Collectors.toSet());
         }
 
-        @Override
-        public TestMatcher build() {
+        TestMatcher build() {
             var matcher = this.delegate.build();
             return path -> {
                 var match = matcher.match(path);

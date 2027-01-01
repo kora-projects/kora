@@ -118,20 +118,20 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
 
     @Nullable
     Map<String, String> matchSingleParameter(String path) {
-        return this.delegate.matchSingleParameter(path, true);
+        return this.delegate.matchSingleParameter(path);
     }
 
     @Nullable
     Map<String, String> matchTwoParameters(String path) {
-        return this.delegate.matchTwoParameters(path, true);
+        return this.delegate.matchTwoParameters(path);
     }
 
     boolean matches(String path, Map<String, String> pathParameters) {
-        return this.delegate.matches(path, pathParameters, true);
+        return this.delegate.matches(path, pathParameters);
     }
 
     boolean matches(String path, Map<String, String> pathParameters, UnroutedHttpRequest.PathParameterExtractor extractor) {
-        return this.delegate.matches(path, pathParameters, true, extractor);
+        return this.delegate.matches(path, pathParameters, extractor);
     }
 
     @Nullable
@@ -166,10 +166,6 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
         return this.delegate.base();
     }
 
-    Set<String> parameterNames() {
-        return this.delegate.parameterNames();
-    }
-
     boolean trailingSlash() {
         return this.trailingSlash;
     }
@@ -177,11 +173,6 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
     @Nullable
     String wildcardPrefix() {
         return this.delegate.wildcardPrefix();
-    }
-
-    @Nullable
-    String wildcardSuffix() {
-        return this.delegate.wildcardSuffix();
     }
 
     int parameterCount() {

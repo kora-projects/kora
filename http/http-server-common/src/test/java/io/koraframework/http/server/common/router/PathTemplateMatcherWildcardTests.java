@@ -1,22 +1,20 @@
 package io.koraframework.http.server.common.router;
 
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 
-import static io.koraframework.http.server.common.router.PathTemplateMatcherTestSupport.Implementation;
 import static io.koraframework.http.server.common.router.PathTemplateMatcherTestSupport.Match;
+import static io.koraframework.http.server.common.router.PathTemplateMatcherTestSupport.TestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 class PathTemplateMatcherWildcardTests {
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void finalWildcardWithLiteralPrefixSkipsRejectedCandidate(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void finalWildcardWithLiteralPrefixSkipsRejectedCandidate() {
+        var builder = new TestBuilder();
         builder.add("/foo/{id}/aaa*", "aaa");
         builder.add("/foo/{id}/bbb*", "bbb");
         var matcher = builder.build();
@@ -30,10 +28,9 @@ class PathTemplateMatcherWildcardTests {
         assertThat(matcher.match("/foo/value/ccc-tail")).isNull();
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void finalWildcardWorksWithAndWithoutParameters(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void finalWildcardWorksWithAndWithoutParameters() {
+        var builder = new TestBuilder();
         builder.add("/assets*", "assets");
         builder.add("/tenant/{id}/*", "tenant");
         var matcher = builder.build();
@@ -54,9 +51,8 @@ class PathTemplateMatcherWildcardTests {
             ));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void wildcardMustBeUniqueAndInsideFinalSegment(Implementation implementation) {
+    @Test
+    void wildcardMustBeUniqueAndInsideFinalSegment() {
         var invalidTemplates = List.of(
             "/foo/*/bar",
             "/foo/**",
@@ -70,17 +66,16 @@ class PathTemplateMatcherWildcardTests {
 
         for (var template : invalidTemplates) {
             assertThatIllegalArgumentException()
-                .as("%s must reject %s", implementation, template)
-                .isThrownBy(() -> implementation.builder().add(template, "value"))
+                .as("must reject %s", template)
+                .isThrownBy(() -> new TestBuilder().add(template, "value"))
                 .withMessageContaining("Wildcard '*' is only allowed once and in the final path segment")
                 .withMessageContaining("Valid examples: /files/* and /files/*.js");
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void wildcardSuffixMatchesAndCapturesWithoutSuffix(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void wildcardSuffixMatchesAndCapturesWithoutSuffix() {
+        var builder = new TestBuilder();
         assertThat(builder.add("/api/files/*.js", "js")).isNull();
         assertThat(builder.add("/api/files/*.txt", "txt")).isNull();
         assertThat(builder.add("/downloads/archive-*.tar.gz", "archive")).isNull();
@@ -108,10 +103,9 @@ class PathTemplateMatcherWildcardTests {
         assertThat(matcher.match("/foovaluebaz")).isNull();
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void wildcardSuffixWorksAfterParameters(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void wildcardSuffixWorksAfterParameters() {
+        var builder = new TestBuilder();
         builder.add("/tenant/{tenant}/report-*.json", "report");
         var matcher = builder.build();
 
@@ -130,11 +124,10 @@ class PathTemplateMatcherWildcardTests {
         assertThat(matcher.match("/tenant/acme/report-summary.txt")).isNull();
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void suffixWildcardPrecedesBareCatchAll(Implementation implementation) {
+    @Test
+    void suffixWildcardPrecedesBareCatchAll() {
         for (boolean suffixesFirst : List.of(false, true)) {
-            var builder = implementation.builder();
+            var builder = new TestBuilder();
             if (suffixesFirst) {
                 builder.add("/api/files/*.js", "js");
                 builder.add("/api/files/*.txt", "txt");
@@ -147,7 +140,7 @@ class PathTemplateMatcherWildcardTests {
             var matcher = builder.build();
 
             assertThat(matcher.match("/api/files/app.js"))
-                .as("%s, suffixesFirst=%s", implementation, suffixesFirst)
+                .as("suffixesFirst=%s", suffixesFirst)
                 .isEqualTo(new Match("/api/files/*.js", Map.of("*", "app"), "js"));
             assertThat(matcher.match("/api/files/readme.txt"))
                 .isEqualTo(new Match("/api/files/*.txt", Map.of("*", "readme"), "txt"));
@@ -156,11 +149,10 @@ class PathTemplateMatcherWildcardTests {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void moreSpecificWildcardSuffixWinsRegardlessOfInsertionOrder(Implementation implementation) {
+    @Test
+    void moreSpecificWildcardSuffixWinsRegardlessOfInsertionOrder() {
         for (boolean mostSpecificFirst : List.of(false, true)) {
-            var builder = implementation.builder();
+            var builder = new TestBuilder();
             if (mostSpecificFirst) {
                 builder.add("/api/files/report-*.tar.gz", "prefixed-tar");
                 builder.add("/api/files/*.tar.gz", "tar");
@@ -173,7 +165,7 @@ class PathTemplateMatcherWildcardTests {
             var matcher = builder.build();
 
             assertThat(matcher.match("/api/files/report-release.tar.gz"))
-                .as("%s, mostSpecificFirst=%s", implementation, mostSpecificFirst)
+                .as("mostSpecificFirst=%s", mostSpecificFirst)
                 .isEqualTo(new Match(
                     "/api/files/report-*.tar.gz",
                     Map.of("*", "release"),
@@ -188,10 +180,9 @@ class PathTemplateMatcherWildcardTests {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void largeWildcardSuffixGroupPreservesPriorityAndFallback(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void largeWildcardSuffixGroupPreservesPriorityAndFallback() {
+        var builder = new TestBuilder();
         builder.add("/api/files/*", "all");
         builder.add("/api/files/*.gz", "gz");
         builder.add("/api/files/*.tar.gz", "tar");
@@ -202,7 +193,7 @@ class PathTemplateMatcherWildcardTests {
 
         for (int i = 0; i < 16; i++) {
             assertThat(matcher.match("/api/files/archive.ext%02d".formatted(i)))
-                .as("%s extension %s", implementation, i)
+                .as("extension %s", i)
                 .isEqualTo(new Match(
                     "/api/files/*.ext%02d".formatted(i),
                     Map.of("*", "archive"),
@@ -219,10 +210,9 @@ class PathTemplateMatcherWildcardTests {
             ));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void suffixWildcardTemplatesRemainDistinctBuilderEntries(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void suffixWildcardTemplatesRemainDistinctBuilderEntries() {
+        var builder = new TestBuilder();
         assertThat(builder.add("/api/files/*.js", "js")).isNull();
         assertThat(builder.add("/api/files/*.txt", "txt")).isNull();
         assertThat(builder.get("/api/files/*.js")).isEqualTo("js");

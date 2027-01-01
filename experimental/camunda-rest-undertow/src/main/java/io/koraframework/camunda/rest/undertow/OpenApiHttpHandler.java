@@ -19,7 +19,6 @@ import io.undertow.server.HttpServerExchange;
 import io.undertow.util.HeaderMap;
 import io.undertow.util.Headers;
 import io.undertow.util.HttpString;
-import org.jspecify.annotations.Nullable;
 import org.xnio.IoUtils;
 
 import java.io.IOException;
@@ -209,7 +208,7 @@ final class OpenApiHttpHandler implements HttpHandler {
                               HttpServerResponse httpResponse) {
         var headers = httpResponse.headers();
         exchange.setStatusCode(httpResponse.code());
-        setHeaders(exchange.getResponseHeaders(), headers, null);
+        setHeaders(exchange.getResponseHeaders(), headers);
         var body = httpResponse.body();
         if (body == null) {
             exchange.endExchange();
@@ -229,13 +228,10 @@ final class OpenApiHttpHandler implements HttpHandler {
         }
     }
 
-    private void setHeaders(HeaderMap responseHeaders, HttpHeaders headers, @Nullable String contentType) {
+    private void setHeaders(HeaderMap responseHeaders, HttpHeaders headers) {
         for (var header : headers) {
             var key = header.getKey();
             if (key.equals("server")) {
-                continue;
-            }
-            if (key.equals("content-type") && contentType != null) {
                 continue;
             }
             if (key.equals("content-length")) {
@@ -248,9 +244,8 @@ final class OpenApiHttpHandler implements HttpHandler {
         }
     }
 
-    private void sendBody(HttpServerExchange exchange,
-                          @Nullable ByteBuffer body) {
-        if (body == null || body.remaining() == 0) {
+    private void sendBody(HttpServerExchange exchange, ByteBuffer body) {
+        if (body.remaining() == 0) {
             exchange.setResponseContentLength(0);
             exchange.endExchange();
         } else {
