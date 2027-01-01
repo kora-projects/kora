@@ -26,8 +26,9 @@ import java.util.Set;
  *
  * <h2>Matching and allocation</h2>
  * <p>Single-route and explicitly linear buckets use the radix delegate's match methods. Decision
- * buckets use segment metadata for structural selection, then this class creates substrings and a compact one- or two-entry parameter map only for the winning route. Routes with
- * more than two captures fall back to the radix generic matcher after structural selection.</p>
+ * buckets use segment metadata for structural selection, then this class creates substrings and a
+ * compact one- or two-entry parameter map only for the winning route. Routes with more than two
+ * captures fall back to the radix generic matcher after structural selection.</p>
  *
  * <h2>Wildcard grammar</h2>
  * <p>{@link RadixPathTemplate#create(String)} accepts at most one {@code *}, only inside the final
