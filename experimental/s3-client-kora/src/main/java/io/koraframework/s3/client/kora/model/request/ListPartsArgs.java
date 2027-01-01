@@ -6,6 +6,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
+
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.appendQueryParameter;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.sseCustomerHeaders;
 
 /**
  * @see <a href="ListParts">https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListParts.html</a>
@@ -60,56 +65,24 @@ public class ListPartsArgs {
     public Integer partNumberMarker;
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.sseCustomerAlgorithm != null) {
-            headers.add("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.add("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.add("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
+        this.forEachHeader(headers::add);
     }
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.sseCustomerAlgorithm != null) {
-            headers.put("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.put("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.put("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
+        this.forEachHeader(headers::put);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        sseCustomerHeaders(headers, this.sseCustomerAlgorithm, this.sseCustomerKey, this.sseCustomerKeyMD5);
+        header(headers, "x-amz-request-payer", this.requestPayer);
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
     }
 
 
     public StringBuilder toQueryString() {
         var sb = new StringBuilder();
-        if (this.maxParts != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("max-parts=").append(this.maxParts);
-        }
-        if (this.partNumberMarker != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("part-number-marker=").append(this.partNumberMarker);
-        }
+        appendQueryParameter(sb, "max-parts=", this.maxParts);
+        appendQueryParameter(sb, "part-number-marker=", this.partNumberMarker);
         return sb;
     }
 

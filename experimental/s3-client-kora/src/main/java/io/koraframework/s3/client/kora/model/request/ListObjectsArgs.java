@@ -8,6 +8,10 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
+
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.appendQueryParameter;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
 
 /**
  * @see <a href="https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html">ListObjectsV2</a>
@@ -76,40 +80,18 @@ public class ListObjectsArgs implements Cloneable {
     public StringBuilder toQueryString() {
         var sb = new StringBuilder();
         if (this.continuationToken != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("continuation-token=").append(S3RequestSigner.uriEncode(this.continuationToken));
+            appendQueryParameter(sb, "continuation-token=", S3RequestSigner.uriEncode(this.continuationToken));
         }
         if (this.delimiter != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("delimiter=").append(S3RequestSigner.uriEncode(this.delimiter));
+            appendQueryParameter(sb, "delimiter=", S3RequestSigner.uriEncode(this.delimiter));
         }
-        if (this.fetchOwner != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("fetch-owner=").append(this.fetchOwner);
-        }
-        if (this.maxKeys != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("max-keys=").append(this.maxKeys);
-        }
+        appendQueryParameter(sb, "fetch-owner=", this.fetchOwner);
+        appendQueryParameter(sb, "max-keys=", this.maxKeys);
         if (this.prefix != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("prefix=").append(S3RequestSigner.uriEncode(this.prefix));
+            appendQueryParameter(sb, "prefix=", S3RequestSigner.uriEncode(this.prefix));
         }
         if (this.startAfter != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("start-after=").append(S3RequestSigner.uriEncode(this.startAfter));
+            appendQueryParameter(sb, "start-after=", S3RequestSigner.uriEncode(this.startAfter));
         }
         return sb;
     }
@@ -138,27 +120,17 @@ public class ListObjectsArgs implements Cloneable {
     }
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.optionalObjectAttributes != null) {
-            headers.put("x-amz-optional-object-attributes", this.optionalObjectAttributes);
-        }
+        this.forEachHeader(headers::put);
     }
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.optionalObjectAttributes != null) {
-            headers.add("x-amz-optional-object-attributes", this.optionalObjectAttributes);
-        }
+        this.forEachHeader(headers::add);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        header(headers, "x-amz-request-payer", this.requestPayer);
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
+        header(headers, "x-amz-optional-object-attributes", this.optionalObjectAttributes);
     }
 
     public ListObjectsArgs setContinuationToken(@Nullable String continuationToken) {

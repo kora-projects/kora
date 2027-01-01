@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.appendQueryParameter;
+
 /**
  * @see <a href="ListMultipartUploads">https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html</a>
  */
@@ -86,36 +88,11 @@ public class ListMultipartUploadsArgs {
 
     public StringBuilder toQueryString() {
         var sb = new StringBuilder();
-        if (this.delimiter != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("delimiter=").append(this.delimiter);
-        }
-        if (this.keyMarker != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("key-marker").append(this.keyMarker);
-        }
-        if (this.maxUploads != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("max-uploads").append(this.maxUploads);
-        }
-        if (this.prefix != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("prefix").append(this.prefix);
-        }
-        if (this.uploadIdMarker != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("upload-id-marker").append(this.uploadIdMarker);
-        }
+        appendQueryParameter(sb, "delimiter=", this.delimiter);
+        appendQueryParameter(sb, "key-marker", this.keyMarker);
+        appendQueryParameter(sb, "max-uploads", this.maxUploads);
+        appendQueryParameter(sb, "prefix", this.prefix);
+        appendQueryParameter(sb, "upload-id-marker", this.uploadIdMarker);
         return sb;
     }
 

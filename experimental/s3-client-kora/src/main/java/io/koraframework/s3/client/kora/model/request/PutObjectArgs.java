@@ -4,6 +4,10 @@ import io.koraframework.http.common.header.MutableHttpHeaders;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
+import java.util.function.BiConsumer;
+
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.sseCustomerHeaders;
 
 /**
  * @see <a href="https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html">PutObject</a>
@@ -196,178 +200,40 @@ public class PutObjectArgs {
 
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.acl != null) {
-            headers.put("x-amz-acl", this.acl);
-        }
-        if (this.cacheControl != null) {
-            headers.put("cache-control", this.cacheControl);
-        }
-        if (this.contentDisposition != null) {
-            headers.put("content-disposition", this.contentDisposition);
-        }
-        if (this.contentEncoding != null) {
-            headers.put("content-encoding", this.contentEncoding);
-        }
-        if (this.contentLanguage != null) {
-            headers.put("content-language", this.contentLanguage);
-        }
-        if (this.contentType != null) {
-            headers.put("content-type", this.contentType);
-        }
-        if (this.expires != null) {
-            headers.put("expires", this.expires);
-        }
-        if (this.ifMatch != null) {
-            headers.put("if-match", this.ifMatch);
-        }
-        if (this.ifNoneMatch != null) {
-            headers.put("if-none-match", this.ifNoneMatch);
-        }
-        if (this.grantFullControl != null) {
-            headers.put("x-amz-grant-full-control", this.grantFullControl);
-        }
-        if (this.grantRead != null) {
-            headers.put("x-amz-grant-read", this.grantRead);
-        }
-        if (this.grantReadAcp != null) {
-            headers.put("x-amz-grant-read-acp", this.grantReadAcp);
-        }
-        if (this.grantWriteAcp != null) {
-            headers.put("x-amz-grant-write-acp", this.grantWriteAcp);
-        }
-        if (this.serverSideEncryption != null) {
-            headers.put("x-amz-server-side-encryption", this.serverSideEncryption);
-        }
-        if (this.storageClass != null) {
-            headers.put("x-amz-storage-class", this.storageClass);
-        }
-        if (this.websiteRedirectLocation != null) {
-            headers.put("x-amz-website-redirect-location", this.websiteRedirectLocation);
-        }
-        if (this.sseCustomerAlgorithm != null) {
-            headers.put("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.put("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.put("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
-        if (this.sseKmsKeyId != null) {
-            headers.put("x-amz-server-side-encryption-aws-kms-key-id", this.sseKmsKeyId);
-        }
-        if (this.sseKmsEncryptionContext != null) {
-            headers.put("x-amz-server-side-encryption-context", this.sseKmsEncryptionContext);
-        }
-        if (this.bucketKeyEnabled != null) {
-            headers.put("x-amz-server-side-encryption-bucket-key-enabled", this.bucketKeyEnabled);
-        }
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.tagging != null) {
-            headers.put("x-amz-tagging", this.tagging);
-        }
-        if (this.objectLockMode != null) {
-            headers.put("x-amz-object-lock-mode", this.objectLockMode);
-        }
-        if (this.objectLockRetainUntilDate != null) {
-            headers.put("x-amz-object-lock-retain-until-date", this.objectLockRetainUntilDate);
-        }
-        if (this.objectLockLegalHoldStatus != null) {
-            headers.put("x-amz-object-lock-legal-hold", this.objectLockLegalHoldStatus);
-
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
+        this.forEachHeader(headers::put);
     }
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.acl != null) {
-            headers.add("x-amz-acl", this.acl);
-        }
-        if (this.cacheControl != null) {
-            headers.add("cache-control", this.cacheControl);
-        }
-        if (this.contentDisposition != null) {
-            headers.add("content-disposition", this.contentDisposition);
-        }
-        if (this.contentEncoding != null) {
-            headers.add("content-encoding", this.contentEncoding);
-        }
-        if (this.contentLanguage != null) {
-            headers.add("content-language", this.contentLanguage);
-        }
-        if (this.contentType != null) {
-            headers.add("content-type", this.contentType);
-        }
-        if (this.expires != null) {
-            headers.add("expires", this.expires);
-        }
-        if (this.ifMatch != null) {
-            headers.add("if-match", this.ifMatch);
-        }
-        if (this.ifNoneMatch != null) {
-            headers.add("if-none-match", this.ifNoneMatch);
-        }
-        if (this.grantFullControl != null) {
-            headers.add("x-amz-grant-full-control", this.grantFullControl);
-        }
-        if (this.grantRead != null) {
-            headers.add("x-amz-grant-read", this.grantRead);
-        }
-        if (this.grantReadAcp != null) {
-            headers.add("x-amz-grant-read-acp", this.grantReadAcp);
-        }
-        if (this.grantWriteAcp != null) {
-            headers.add("x-amz-grant-write-acp", this.grantWriteAcp);
-        }
-        if (this.serverSideEncryption != null) {
-            headers.add("x-amz-server-side-encryption", this.serverSideEncryption);
-        }
-        if (this.storageClass != null) {
-            headers.add("x-amz-storage-class", this.storageClass);
-        }
-        if (this.websiteRedirectLocation != null) {
-            headers.add("x-amz-website-redirect-location", this.websiteRedirectLocation);
-        }
-        if (this.sseCustomerAlgorithm != null) {
-            headers.add("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.add("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.add("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
-        if (this.sseKmsKeyId != null) {
-            headers.add("x-amz-server-side-encryption-aws-kms-key-id", this.sseKmsKeyId);
-        }
-        if (this.sseKmsEncryptionContext != null) {
-            headers.add("x-amz-server-side-encryption-context", this.sseKmsEncryptionContext);
-        }
-        if (this.bucketKeyEnabled != null) {
-            headers.add("x-amz-server-side-encryption-bucket-key-enabled", this.bucketKeyEnabled);
-        }
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.tagging != null) {
-            headers.add("x-amz-tagging", this.tagging);
-        }
-        if (this.objectLockMode != null) {
-            headers.add("x-amz-object-lock-mode", this.objectLockMode);
-        }
-        if (this.objectLockRetainUntilDate != null) {
-            headers.add("x-amz-object-lock-retain-until-date", this.objectLockRetainUntilDate);
-        }
-        if (this.objectLockLegalHoldStatus != null) {
-            headers.add("x-amz-object-lock-legal-hold", this.objectLockLegalHoldStatus);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
+        this.forEachHeader(headers::add);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        header(headers, "x-amz-acl", this.acl);
+        header(headers, "cache-control", this.cacheControl);
+        header(headers, "content-disposition", this.contentDisposition);
+        header(headers, "content-encoding", this.contentEncoding);
+        header(headers, "content-language", this.contentLanguage);
+        header(headers, "content-type", this.contentType);
+        header(headers, "expires", this.expires);
+        header(headers, "if-match", this.ifMatch);
+        header(headers, "if-none-match", this.ifNoneMatch);
+        header(headers, "x-amz-grant-full-control", this.grantFullControl);
+        header(headers, "x-amz-grant-read", this.grantRead);
+        header(headers, "x-amz-grant-read-acp", this.grantReadAcp);
+        header(headers, "x-amz-grant-write-acp", this.grantWriteAcp);
+        header(headers, "x-amz-server-side-encryption", this.serverSideEncryption);
+        header(headers, "x-amz-storage-class", this.storageClass);
+        header(headers, "x-amz-website-redirect-location", this.websiteRedirectLocation);
+        sseCustomerHeaders(headers, this.sseCustomerAlgorithm, this.sseCustomerKey, this.sseCustomerKeyMD5);
+        header(headers, "x-amz-server-side-encryption-aws-kms-key-id", this.sseKmsKeyId);
+        header(headers, "x-amz-server-side-encryption-context", this.sseKmsEncryptionContext);
+        header(headers, "x-amz-server-side-encryption-bucket-key-enabled", this.bucketKeyEnabled);
+        header(headers, "x-amz-request-payer", this.requestPayer);
+        header(headers, "x-amz-tagging", this.tagging);
+        header(headers, "x-amz-object-lock-mode", this.objectLockMode);
+        header(headers, "x-amz-object-lock-retain-until-date", this.objectLockRetainUntilDate);
+        header(headers, "x-amz-object-lock-legal-hold", this.objectLockLegalHoldStatus);
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
     }
     /*
 x-amz-acl: ACL

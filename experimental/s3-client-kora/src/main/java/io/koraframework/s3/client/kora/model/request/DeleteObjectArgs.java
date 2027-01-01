@@ -6,6 +6,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
+
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
 
 /**
  * @see <a href="DeleteObject">https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html</a>
@@ -73,51 +76,23 @@ public class DeleteObjectArgs {
 
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.mfa != null) {
-            headers.add("x-amz-mfa", this.mfa);
-        }
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.bypassGovernanceRetention != null) {
-            headers.add("x-amz-bypass-governance-retention", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.ifMatch != null) {
-            headers.add("if-match", this.ifMatch);
-        }
-        if (this.ifMatchLastModifiedTime != null) {
-            headers.add("x-amz-if-match-last-modified-time", this.ifMatchLastModifiedTime);
-        }
-        if (this.ifMatchSize != null) {
-            headers.add("x-amz-if-match-size", this.ifMatchSize);
-        }
+        this.forEachHeader(headers::add);
     }
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.mfa != null) {
-            headers.put("x-amz-mfa", this.mfa);
-        }
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
+        this.forEachHeader(headers::put);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        header(headers, "x-amz-mfa", this.mfa);
+        header(headers, "x-amz-request-payer", this.requestPayer);
         if (this.bypassGovernanceRetention != null) {
-            headers.put("x-amz-bypass-governance-retention", this.requestPayer);
+            headers.accept("x-amz-bypass-governance-retention", this.requestPayer);
         }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.ifMatch != null) {
-            headers.put("if-match", this.ifMatch);
-        }
-        if (this.ifMatchLastModifiedTime != null) {
-            headers.put("x-amz-if-match-last-modified-time", this.ifMatchLastModifiedTime);
-        }
-        if (this.ifMatchSize != null) {
-            headers.put("x-amz-if-match-size", this.ifMatchSize);
-        }
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
+        header(headers, "if-match", this.ifMatch);
+        header(headers, "x-amz-if-match-last-modified-time", this.ifMatchLastModifiedTime);
+        header(headers, "x-amz-if-match-size", this.ifMatchSize);
     }
 
     public CharSequence toQueryString() {
