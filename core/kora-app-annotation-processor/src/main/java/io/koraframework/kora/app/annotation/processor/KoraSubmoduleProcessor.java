@@ -1,16 +1,17 @@
 package io.koraframework.kora.app.annotation.processor;
 
 import com.palantir.javapoet.*;
-import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.*;
 import io.koraframework.kora.app.annotation.processor.exception.DependencySourceFormatter;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -113,10 +114,7 @@ public class KoraSubmoduleProcessor extends AbstractKoraProcessor {
                 .addModifiers(Modifier.PUBLIC);
             var componentNumber = 0;
             for (var component : this.components) {
-                var constructor = this.findSinglePublicConstructor(component);
-                if (constructor == null) {
-                    return;
-                }
+                var constructor = CommonUtils.findSinglePublicConstructor(component, constructors -> notSinglePublicConstructorError(component, constructors));
                 // generated AOP proxy is registered with the type it proxies, same as KoraAppProcessor does for @Component classes
                 var componentType = AnnotationUtils.isAnnotationPresent(component, CommonClassNames.aopProxy)
                     ? component.getSuperclass()
@@ -133,29 +131,7 @@ public class KoraSubmoduleProcessor extends AbstractKoraProcessor {
                     }
                     mb.addCode("return new $T<>(", ClassName.get(component));
                 }
-                for (int i = 0; i < constructor.getParameters().size(); i++) {
-                    var parameter = constructor.getParameters().get(i);
-                    var type = TypeName.get(parameter.asType());
-                    var name = parameter.getSimpleName().toString();
-                    if (CommonUtils.isNullable(parameter)) {
-                        type = type.annotated(CommonClassNames.nullableAnnotation);
-                    }
-                    var pb = ParameterSpec.builder(type, name)
-                        .addModifiers(parameter.getModifiers());
-                    var tag = TagUtils.parseTagValue(parameter);
-                    if (tag != null) {
-                        pb.addAnnotation(TagUtils.makeAnnotationSpec(tag));
-                    }
-                    mb.addParameter(pb.build());
-                    if (i > 0) {
-                        mb.addCode(", ");
-                    }
-                    mb.addCode("$L", parameter);
-                }
-                var tag = TagUtils.parseTagValue(component);
-                if (tag != null) {
-                    mb.addAnnotation(TagUtils.makeAnnotationSpec(tag));
-                }
+                addParametersAndTag(mb, component, constructor.getParameters());
                 var root = AnnotationUtils.isAnnotationPresent(component, CommonClassNames.root);
                 if (root) {
                     mb.addAnnotation(CommonClassNames.root);
@@ -185,29 +161,7 @@ public class KoraSubmoduleProcessor extends AbstractKoraProcessor {
                         mb.addTypeVariable(TypeVariableName.get(tp));
                     }
                     mb.addCode("return $L.$L(", moduleName, method.getSimpleName());
-                    for (int i = 0; i < method.getParameters().size(); i++) {
-                        var parameter = method.getParameters().get(i);
-                        var type = TypeName.get(parameter.asType());
-                        var name = parameter.getSimpleName().toString();
-                        if (CommonUtils.isNullable(parameter)) {
-                            type = type.annotated(CommonClassNames.nullableAnnotation);
-                        }
-                        var pb = ParameterSpec.builder(type, name)
-                            .addModifiers(parameter.getModifiers());
-                        var tag = TagUtils.parseTagValue(parameter);
-                        if (tag != null) {
-                            pb.addAnnotation(TagUtils.makeAnnotationSpec(tag));
-                        }
-                        mb.addParameter(pb.build());
-                        if (i > 0) {
-                            mb.addCode(", ");
-                        }
-                        mb.addCode("$L", parameter);
-                    }
-                    var tag = TagUtils.parseTagValue(method);
-                    if (tag != null) {
-                        mb.addAnnotation(TagUtils.makeAnnotationSpec(tag));
-                    }
+                    addParametersAndTag(mb, method, method.getParameters());
                     if (AnnotationUtils.findAnnotation(method, CommonClassNames.defaultComponent) != null) {
                         mb.addAnnotation(CommonClassNames.defaultComponent);
                     }
@@ -227,15 +181,35 @@ public class KoraSubmoduleProcessor extends AbstractKoraProcessor {
         }
     }
 
-    @Nullable
-    private ExecutableElement findSinglePublicConstructor(TypeElement element) {
-        var constructors = element.getEnclosedElements().stream()
-            .filter(e -> e.getKind() == ElementKind.CONSTRUCTOR)
-            .filter(e -> e.getModifiers().contains(Modifier.PUBLIC))
-            .map(ExecutableElement.class::cast)
-            .toList();
+    private static void addParametersAndTag(MethodSpec.Builder mb, Element component, List<? extends VariableElement> parameters) {
+        for (int i = 0; i < parameters.size(); i++) {
+            var parameter = parameters.get(i);
+            var type = TypeName.get(parameter.asType());
+            var name = parameter.getSimpleName().toString();
+            if (CommonUtils.isNullable(parameter)) {
+                type = type.annotated(CommonClassNames.nullableAnnotation);
+            }
+            var pb = ParameterSpec.builder(type, name)
+                .addModifiers(parameter.getModifiers());
+            var tag = TagUtils.parseTagValue(parameter);
+            if (tag != null) {
+                pb.addAnnotation(TagUtils.makeAnnotationSpec(tag));
+            }
+            mb.addParameter(pb.build());
+            if (i > 0) {
+                mb.addCode(", ");
+            }
+            mb.addCode("$L", parameter);
+        }
+        var tag = TagUtils.parseTagValue(component);
+        if (tag != null) {
+            mb.addAnnotation(TagUtils.makeAnnotationSpec(tag));
+        }
+    }
+
+    private static ProcessingErrorException notSinglePublicConstructorError(TypeElement element, List<ExecutableElement> constructors) {
         if (constructors.isEmpty()) {
-            throw new ProcessingErrorException(
+            return new ProcessingErrorException(
                 """
                     @Component type has no public constructors:
                       class: %s
@@ -246,19 +220,16 @@ public class KoraSubmoduleProcessor extends AbstractKoraProcessor {
                     """.formatted(element.getQualifiedName()).stripTrailing(), element
             );
         }
-        if (constructors.size() > 1) {
-            throw new ProcessingErrorException(
-                """
-                    @Component type has more than one public constructor:
-                      class: %s
-                      found: %s
+        return new ProcessingErrorException(
+            """
+                @Component type has more than one public constructor:
+                  class: %s
+                  found: %s
 
-                    Fix:
-                      - Keep exactly one public constructor.
-                      - Make extra constructors non-public.
-                    """.formatted(element.getQualifiedName(), DependencySourceFormatter.constructors(constructors)).stripTrailing(), element
-            );
-        }
-        return constructors.get(0);
+                Fix:
+                  - Keep exactly one public constructor.
+                  - Make extra constructors non-public.
+                """.formatted(element.getQualifiedName(), DependencySourceFormatter.constructors(constructors)).stripTrailing(), element
+        );
     }
 }
