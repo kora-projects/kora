@@ -4,27 +4,20 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
-import io.koraframework.annotation.processor.common.GenericTypeResolver;
 import io.koraframework.annotation.processor.common.NameUtils;
+import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.jdbc.JdbcTypes;
-import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 import org.jspecify.annotations.Nullable;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 // JdbcRowMapper<T>
@@ -72,36 +65,14 @@ public class JdbcTypesExtension implements KoraExtension {
                 if (rowTypeElement != null && AnnotationUtils.isAnnotationPresent(rowTypeElement, JdbcTypes.JDBC_ENTITY)) {
                     return KoraExtensionDependencyGenerator.generatedFromWithName(elements, rowTypeElement, NameUtils.generatedType(rowTypeElement, "ListJdbcResultSetMapper"));
                 }
-                return () -> {
-                    var listResultSetMapper = this.elements.getTypeElement(JdbcTypes.RESULT_SET_MAPPER.canonicalName()).getEnclosedElements()
-                        .stream()
-                        .filter(e -> e.getKind() == ElementKind.METHOD && e.getModifiers().contains(Modifier.STATIC))
-                        .map(ExecutableElement.class::cast)
-                        .filter(m -> m.getSimpleName().contentEquals("listResultSetMapper"))
-                        .findFirst()
-                        .orElseThrow();
-                    var tp = (TypeVariable) listResultSetMapper.getTypeParameters().get(0).asType();
-                    var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, rowTypeMirror), listResultSetMapper.asType());
-                    return ExtensionResult.fromExecutable(listResultSetMapper, executableType);
-                };
+                return () -> DbUtils.rowMapperBasedResultSetMapper(this.types, this.elements, JdbcTypes.RESULT_SET_MAPPER, "listResultSetMapper", rowTypeMirror);
             } else {
                 var resultTypeElement = (TypeElement) types.asElement(resultTypeMirror);
                 if (resultTypeElement != null && AnnotationUtils.isAnnotationPresent(resultTypeElement, JdbcTypes.JDBC_ENTITY)) {
                     return KoraExtensionDependencyGenerator.generatedFrom(elements, resultTypeElement, JdbcTypes.RESULT_SET_MAPPER);
                 }
 
-                return () -> {
-                    var singleResultSetMapper = this.elements.getTypeElement(JdbcTypes.RESULT_SET_MAPPER.canonicalName()).getEnclosedElements()
-                        .stream()
-                        .filter(e -> e.getKind() == ElementKind.METHOD && e.getModifiers().contains(Modifier.STATIC))
-                        .map(ExecutableElement.class::cast)
-                        .filter(m -> m.getSimpleName().contentEquals("singleResultSetMapper"))
-                        .findFirst()
-                        .orElseThrow();
-                    var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
-                    var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, resultTypeMirror), singleResultSetMapper.asType());
-                    return ExtensionResult.fromExecutable(singleResultSetMapper, executableType);
-                };
+                return () -> DbUtils.rowMapperBasedResultSetMapper(this.types, this.elements, JdbcTypes.RESULT_SET_MAPPER, "singleResultSetMapper", resultTypeMirror);
             }
         }
         return null;

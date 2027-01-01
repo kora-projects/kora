@@ -1,21 +1,29 @@
 package io.koraframework.database.symbol.processor
 
+import com.google.devtools.ksp.getClassDeclarationByName
+import com.google.devtools.ksp.getFunctionDeclarationsByName
 import com.google.devtools.ksp.isOpen
+import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSValueParameter
+import com.google.devtools.ksp.symbol.Variance
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import com.squareup.kotlinpoet.ksp.writeTo
+import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.database.symbol.processor.model.QueryParameter
+import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.CommonAopUtils.overridingKeepAop
 import io.koraframework.ksp.common.FieldFactory
 import io.koraframework.ksp.common.KspCommonUtils.generated
+import io.koraframework.ksp.common.KspCommonUtils.parametrized
 import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.TagUtils.addTag
 import io.koraframework.ksp.common.TagUtils.toTagAnnotation
@@ -173,6 +181,39 @@ object DbUtils {
         return mappers
     }
 
+
+    internal fun rowMapperBasedResultSetMapper(
+        resolver: Resolver,
+        resultSetMapper: ClassName,
+        rowMapper: ClassName,
+        factoryMethod: String,
+        resultType: KSType,
+        rowType: KSType
+    ): () -> ExtensionResult {
+        fun mapperType(mapper: ClassName, type: KSType) = resolver.getClassDeclarationByName(mapper.canonicalName)!!
+            .asType(listOf(resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(type), Variance.INVARIANT)))
+
+        val functionDecl = resolver.getFunctionDeclarationsByName(resultSetMapper.canonicalName + "." + factoryMethod).first()
+        val functionType = functionDecl.parametrized(mapperType(resultSetMapper, resultType), listOf(mapperType(rowMapper, rowType)))
+        return {
+            ExtensionResult.fromExecutable(functionDecl, functionType)
+        }
+    }
+
+    internal fun writeMapper(
+        codeGenerator: CodeGenerator,
+        mapperName: ClassName,
+        entity: DbEntity,
+        type: TypeSpec.Builder,
+        constructor: FunSpec.Builder,
+        apply: FunSpec.Builder,
+        aggregating: Boolean
+    ) {
+        type.primaryConstructor(constructor.build())
+        type.addFunction(apply.build())
+
+        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
+    }
 
     fun hasDefaultConstructor(type: KSType): Boolean {
         val typeDeclaration = type.declaration as KSClassDeclaration

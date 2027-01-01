@@ -1,10 +1,10 @@
 package io.koraframework.database.annotation.processor.cassandra;
 
 import com.palantir.javapoet.*;
-import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.database.annotation.processor.DbEntityReadHelper;
+import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.cassandra.extension.CassandraTypesExtension;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
@@ -53,7 +53,7 @@ public class CassandraEntityGenerator {
     public void generateRowMapper(DbEntity entity) throws IOException {
         var mapperName = rowMapperName(entity.typeElement());
 
-        var type = mapperBuilder(mapperName, entity, CassandraTypes.ROW_MAPPER, TypeName.get(entity.typeMirror()));
+        var type = DbUtils.mapperBuilder(mapperName, entity, CassandraTypes.ROW_MAPPER, TypeName.get(entity.typeMirror()), CassandraTypesExtension.class);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = applyBuilder(TypeName.get(entity.typeMirror()))
@@ -66,7 +66,7 @@ public class CassandraEntityGenerator {
         apply.addCode(read.block());
         apply.addCode("return _result;\n");
 
-        this.writeMapper(mapperName, type, constructor, apply);
+        DbUtils.writeMapper(this.filer, mapperName, type, constructor, apply);
     }
 
     public void generateResultSetMapper(DbEntity entity) throws IOException {
@@ -74,7 +74,7 @@ public class CassandraEntityGenerator {
         var mapperName = this.resultSetMapperName(rowTypeElement);
         var rowTypeName = TypeName.get(entity.typeMirror());
 
-        var type = mapperBuilder(mapperName, entity, CassandraTypes.RESULT_SET_MAPPER, rowTypeName);
+        var type = DbUtils.mapperBuilder(mapperName, entity, CassandraTypes.RESULT_SET_MAPPER, rowTypeName, CassandraTypesExtension.class);
         var constructor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC);
         var apply = applyBuilder(rowTypeName.annotated(CommonClassNames.nullableAnnotation))
@@ -93,7 +93,7 @@ public class CassandraEntityGenerator {
         // TODO in 2.0 we should check next and throw exception if result set has more then one result
         apply.addCode("return _result;\n");
 
-        this.writeMapper(mapperName, type, constructor, apply);
+        DbUtils.writeMapper(this.filer, mapperName, type, constructor, apply);
     }
 
     public void generateListResultSetMapper(DbEntity entity) throws IOException {
@@ -101,7 +101,7 @@ public class CassandraEntityGenerator {
         var mapperName = this.listResultSetMapperName(rowTypeElement);
         var listType = ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror()));
 
-        var type = mapperBuilder(mapperName, entity, CassandraTypes.RESULT_SET_MAPPER, listType);
+        var type = DbUtils.mapperBuilder(mapperName, entity, CassandraTypes.RESULT_SET_MAPPER, listType, CassandraTypesExtension.class);
         var constructor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC);
         var apply = applyBuilder(listType)
@@ -118,15 +118,7 @@ public class CassandraEntityGenerator {
         apply.endControlFlow();
         apply.addCode("return _result;\n");
 
-        this.writeMapper(mapperName, type, constructor, apply);
-    }
-
-    private static TypeSpec.Builder mapperBuilder(ClassName mapperName, DbEntity entity, ClassName mapperInterface, TypeName mappedType) {
-        return TypeSpec.classBuilder(mapperName)
-            .addOriginatingElement(entity.typeElement())
-            .addAnnotation(AnnotationUtils.generated(CassandraTypesExtension.class))
-            .addSuperinterface(ParameterizedTypeName.get(mapperInterface, mappedType))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        DbUtils.writeMapper(this.filer, mapperName, type, constructor, apply);
     }
 
     private static MethodSpec.Builder applyBuilder(TypeName returnType) {
@@ -134,12 +126,6 @@ public class CassandraEntityGenerator {
             .addAnnotation(Override.class)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .returns(returnType);
-    }
-
-    private void writeMapper(ClassName mapperName, TypeSpec.Builder type, MethodSpec.Builder constructor, MethodSpec.Builder apply) throws IOException {
-        type.addMethod(constructor.build());
-        type.addMethod(apply.build());
-        JavaFile.builder(mapperName.packageName(), type.build()).build().writeTo(this.filer);
     }
 
     public ClassName rowMapperName(Element rowTypeElement) {

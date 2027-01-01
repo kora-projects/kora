@@ -5,8 +5,8 @@ import com.google.devtools.ksp.symbol.KSDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
-import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.database.symbol.processor.DbEntityReader
+import io.koraframework.database.symbol.processor.DbUtils.writeMapper
 import io.koraframework.database.symbol.processor.jdbc.extension.JdbcTypesExtension
 import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
@@ -78,7 +78,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         )
         apply.addStatement("return _result")
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     private fun generateAggregatingListResultSetMapper(entity: DbEntity, aggregating: Boolean) {
@@ -149,7 +149,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         )
         apply.addCode(returnResult)
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateResultSetMapper(entity: DbEntity, aggregating: Boolean) {
@@ -190,7 +190,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         }
         apply.addStatement("return _result")
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateRowMapper(entity: DbEntity, aggregating: Boolean) {
@@ -212,7 +212,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         apply.addCode(read.block)
         apply.addStatement("return _result")
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     private fun mapperBuilder(mapperName: ClassName, entity: DbEntity, mapperInterface: ClassName, mappedType: TypeName) = TypeSpec.classBuilder(mapperName)
@@ -224,13 +224,6 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         .addModifiers(KModifier.OVERRIDE)
         .addParameter("_rs", JdbcTypes.resultSet)
         .returns(returnType)
-
-    private fun writeMapper(mapperName: ClassName, entity: DbEntity, type: TypeSpec.Builder, constructor: FunSpec.Builder, apply: FunSpec.Builder, aggregating: Boolean) {
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.type.declaration.containingFile))
-    }
 
     private fun parseIndexes(entity: DbEntity, rsName: String): CodeBlock {
         val cb = CodeBlock.builder()

@@ -5,8 +5,8 @@ import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
-import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.database.symbol.processor.DbEntityReader
+import io.koraframework.database.symbol.processor.DbUtils.writeMapper
 import io.koraframework.database.symbol.processor.cassandra.extension.CassandraTypesExtension
 import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
@@ -51,7 +51,7 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
         // todo throw exception on more than one row
         apply.addStatement("return _result")
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateListResultSetMapper(entity: DbEntity, aggregating: Boolean) {
@@ -79,7 +79,7 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
 
         apply.addCode("return _result\n")
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateRowMapper(entity: DbEntity, aggregating: Boolean) {
@@ -96,7 +96,7 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
         apply.addCode(read.block)
         apply.addCode("return _result\n")
 
-        writeMapper(mapperName, entity, type, constructor, apply, aggregating)
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     private fun mapperBuilder(mapperName: ClassName, mapperInterface: ClassName, mappedType: TypeName) = TypeSpec.classBuilder(mapperName)
@@ -106,13 +106,6 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
     private fun applyBuilder(returnType: TypeName) = FunSpec.builder("apply")
         .addModifiers(KModifier.OVERRIDE)
         .returns(returnType)
-
-    private fun writeMapper(mapperName: ClassName, entity: DbEntity, type: TypeSpec.Builder, constructor: FunSpec.Builder, apply: FunSpec.Builder, aggregating: Boolean) {
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.classDeclaration.containingFile))
-    }
 
     private fun parseIndexes(entity: DbEntity, rsName: String): CodeBlock {
         val cb = CodeBlock.builder()

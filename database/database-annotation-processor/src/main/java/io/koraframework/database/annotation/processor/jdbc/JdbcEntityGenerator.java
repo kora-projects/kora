@@ -1,12 +1,12 @@
 package io.koraframework.database.annotation.processor.jdbc;
 
 import com.palantir.javapoet.*;
-import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.database.annotation.processor.DbEntityReadHelper;
+import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
 import javax.annotation.processing.Filer;
@@ -94,7 +94,7 @@ public class JdbcEntityGenerator {
         var mapperClassName = listJdbcResultSetMapperName(entity.typeElement());
 
         var resultType = ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(entity.typeMirror()));
-        var type = mapperBuilder(mapperClassName, entity, JdbcTypes.RESULT_SET_MAPPER, resultType);
+        var type = DbUtils.mapperBuilder(mapperClassName, entity, JdbcTypes.RESULT_SET_MAPPER, resultType, JdbcEntityGenerator.class);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = applyBuilder(resultType);
@@ -109,7 +109,7 @@ public class JdbcEntityGenerator {
         apply.addCode("$<\n} while (_rs.next());\n");
         apply.addCode("return _result;\n");
 
-        this.writeMapper(mapperClassName, type, constructor, apply);
+        DbUtils.writeMapper(this.filer, mapperClassName, type, constructor, apply);
     }
 
     private void generateAggregatingListResultSetMapper(DbEntity entity) throws IOException {
@@ -135,7 +135,7 @@ public class JdbcEntityGenerator {
         var collection = collections.get(0);
         var collectionName = collection.parent().element().getSimpleName();
 
-        var type = mapperBuilder(mapperClassName, entity, JdbcTypes.RESULT_SET_MAPPER, resultType);
+        var type = DbUtils.mapperBuilder(mapperClassName, entity, JdbcTypes.RESULT_SET_MAPPER, resultType, JdbcEntityGenerator.class);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = applyBuilder(returnType);
@@ -184,12 +184,12 @@ public class JdbcEntityGenerator {
         apply.addCode("$<\n}\n");
         apply.addCode(returnResult);
 
-        this.writeMapper(mapperClassName, type, constructor, apply);
+        DbUtils.writeMapper(this.filer, mapperClassName, type, constructor, apply);
     }
 
     public void generateRowMapper(DbEntity entity) throws IOException {
         var mapperName = rowMapperName(entity.typeElement());
-        var type = mapperBuilder(mapperName, entity, JdbcTypes.ROW_MAPPER, TypeName.get(entity.typeMirror()));
+        var type = DbUtils.mapperBuilder(mapperName, entity, JdbcTypes.ROW_MAPPER, TypeName.get(entity.typeMirror()), JdbcEntityGenerator.class);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = applyBuilder(TypeName.get(entity.typeMirror()));
@@ -199,7 +199,7 @@ public class JdbcEntityGenerator {
         apply.addCode(read.block());
         apply.addCode("return _result;\n");
 
-        this.writeMapper(mapperName, type, constructor, apply);
+        DbUtils.writeMapper(this.filer, mapperName, type, constructor, apply);
     }
 
 
@@ -222,7 +222,7 @@ public class JdbcEntityGenerator {
             );
             return;
         }
-        var type = mapperBuilder(mapperName, entity, JdbcTypes.RESULT_SET_MAPPER, TypeName.get(entity.typeMirror()));
+        var type = DbUtils.mapperBuilder(mapperName, entity, JdbcTypes.RESULT_SET_MAPPER, TypeName.get(entity.typeMirror()), JdbcEntityGenerator.class);
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
 
         var apply = applyBuilder(TypeName.get(entity.typeMirror()).annotated(CommonClassNames.nullableAnnotation));
@@ -234,15 +234,7 @@ public class JdbcEntityGenerator {
         apply.addCode("if (_rs.next()) {\n  throw new IllegalStateException($S);\n}\n", "ResultSet was expected to return zero or one row but got two or more");
         apply.addCode("return _result;\n");
 
-        this.writeMapper(mapperName, type, constructor, apply);
-    }
-
-    private static TypeSpec.Builder mapperBuilder(ClassName mapperName, DbEntity entity, ClassName mapperInterface, TypeName mappedType) {
-        return TypeSpec.classBuilder(mapperName)
-            .addOriginatingElement(entity.typeElement())
-            .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
-            .addSuperinterface(ParameterizedTypeName.get(mapperInterface, mappedType))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+        DbUtils.writeMapper(this.filer, mapperName, type, constructor, apply);
     }
 
     private static MethodSpec.Builder applyBuilder(TypeName returnType) {
@@ -251,12 +243,6 @@ public class JdbcEntityGenerator {
             .addParameter(TypeName.get(ResultSet.class), "_rs")
             .addException(TypeName.get(SQLException.class))
             .returns(returnType);
-    }
-
-    private void writeMapper(ClassName mapperName, TypeSpec.Builder type, MethodSpec.Builder constructor, MethodSpec.Builder apply) throws IOException {
-        type.addMethod(constructor.build());
-        type.addMethod(apply.build());
-        JavaFile.builder(mapperName.packageName(), type.build()).build().writeTo(this.filer);
     }
 
     private static String embeddedCollectionCountError(DbEntity entity, int collectionCount) {

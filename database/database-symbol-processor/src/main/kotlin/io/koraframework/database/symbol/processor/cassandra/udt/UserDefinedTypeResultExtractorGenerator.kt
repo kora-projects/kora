@@ -5,7 +5,7 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
-import com.squareup.kotlinpoet.ksp.writeTo
+import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.cassandra.CassandraNativeTypes
 import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
 import io.koraframework.database.symbol.processor.model.DbEntity
@@ -24,19 +24,9 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
     private fun generateRowColumnMapper(classDeclaration: KSClassDeclaration) {
         val type = classDeclaration.asType(listOf())
         val typeName = type.toTypeName().copy(false)
-        val typeSpec = TypeSpec.classBuilder(classDeclaration.generatedClassName("CassandraRowColumnMapper"))
-            .addModifiers(KModifier.PUBLIC, KModifier.FINAL)
-            .addSuperinterface(CassandraTypes.rowColumnMapper.parameterizedBy(typeName))
-            .addOriginatingKSFile(classDeclaration)
-        val constructor = FunSpec.constructorBuilder()
         val entity = DbEntity.parseEntity(type)!!
-        this.addMappers(typeSpec, constructor, entity)
 
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_row", CassandraTypes.gettableByName)
-            .addParameter("_index", Int::class.javaPrimitiveType!!.asTypeName())
-            .returns(typeName.copy(true))
+        val apply = applyBuilder(typeName)
         apply.addStatement("val _type = _row.getType(_index) as %T", CassandraTypes.userDefinedType)
         apply.addStatement("val _object = _row.getUdtValue(_index)")
         apply.controlFlow("if (_object == null)") {
@@ -46,29 +36,17 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
         this.readIndexes(apply, entity)
         this.readFields(apply, entity)
         apply.addCode("return %L\n", buildEntity(entity))
-        typeSpec.addFunction(apply.build())
-        typeSpec.primaryConstructor(constructor.build())
 
-        FileSpec.get(classDeclaration.packageName.asString(), typeSpec.build()).writeTo(environment.codeGenerator, false, listOfNotNull(classDeclaration.containingFile))
+        this.writeMapper(classDeclaration, "CassandraRowColumnMapper", typeName, entity, apply)
     }
 
     private fun generateListRowColumnMapper(classDeclaration: KSClassDeclaration) {
         val type = classDeclaration.asType(listOf())
         val typeName = type.toTypeName().copy(false)
         val listTypeName = LIST.parameterizedBy(typeName).copy(false)
-        val typeSpec = TypeSpec.classBuilder(classDeclaration.generatedClassName("List_CassandraRowColumnMapper"))
-            .addModifiers(KModifier.PUBLIC, KModifier.FINAL)
-            .addSuperinterface(CassandraTypes.rowColumnMapper.parameterizedBy(listTypeName))
-            .addOriginatingKSFile(classDeclaration)
-        val constructor = FunSpec.constructorBuilder()
         val entity = DbEntity.parseEntity(type)!!
-        this.addMappers(typeSpec, constructor, entity)
 
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_row", CassandraTypes.gettableByName)
-            .addParameter("_index", Int::class.javaPrimitiveType!!.asTypeName())
-            .returns(listTypeName.copy(true))
+        val apply = applyBuilder(listTypeName)
         apply.addStatement("val _listType = _row.getType(_index) as %T", CassandraTypes.listType)
         apply.addStatement("val _type = _listType.getElementType() as %T", CassandraTypes.userDefinedType)
         apply.addStatement("val _list = _row.getList(_index, %T::class.java)", CassandraTypes.udtValue)
@@ -82,10 +60,25 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
             apply.addCode("%L\n", buildEntity(entity))
         }
 
-        typeSpec.addFunction(apply.build())
-        typeSpec.primaryConstructor(constructor.build())
+        this.writeMapper(classDeclaration, "List_CassandraRowColumnMapper", listTypeName, entity, apply)
+    }
 
-        FileSpec.get(classDeclaration.packageName.asString(), typeSpec.build()).writeTo(environment.codeGenerator, false, listOfNotNull(classDeclaration.containingFile))
+    private fun applyBuilder(resultType: TypeName) = FunSpec.builder("apply")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter("_row", CassandraTypes.gettableByName)
+        .addParameter("_index", Int::class.javaPrimitiveType!!.asTypeName())
+        .returns(resultType.copy(true))
+
+    private fun writeMapper(classDeclaration: KSClassDeclaration, suffix: String, mappedType: TypeName, entity: DbEntity, apply: FunSpec.Builder) {
+        val mapperName = ClassName(classDeclaration.packageName.asString(), classDeclaration.generatedClassName(suffix))
+        val typeSpec = TypeSpec.classBuilder(mapperName)
+            .addModifiers(KModifier.PUBLIC, KModifier.FINAL)
+            .addSuperinterface(CassandraTypes.rowColumnMapper.parameterizedBy(mappedType))
+            .addOriginatingKSFile(classDeclaration)
+        val constructor = FunSpec.constructorBuilder()
+        this.addMappers(typeSpec, constructor, entity)
+
+        DbUtils.writeMapper(environment.codeGenerator, mapperName, entity, typeSpec, constructor, apply, false)
     }
 
     private fun readIndexes(apply: FunSpec.Builder, entity: DbEntity) {
