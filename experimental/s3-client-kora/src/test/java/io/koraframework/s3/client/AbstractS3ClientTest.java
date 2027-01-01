@@ -556,7 +556,7 @@ abstract class AbstractS3ClientTest {
                     List.of(part1, part2),
                     null
                 );
-                assertThat(etag).isNotNull();
+                assertThat(etag).isNotEmpty().isEqualTo(s3Client().headObject(credentials, "test", key).etag());
 
                 try (var object = s3Client().getObject(credentials, "test", key);
                      var body = object.body();
