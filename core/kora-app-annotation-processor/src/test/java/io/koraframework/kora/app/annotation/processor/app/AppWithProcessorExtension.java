@@ -68,7 +68,7 @@ public interface AppWithProcessorExtension {
                 .map(roundEnv::getElementsAnnotatedWith)
                 .flatMap(Collection::stream)
                 .collect(Collectors.toSet());
-            for (var element : elements) {
+            for (var _ : elements) {
                 var packageName = this.processingEnv.getElementUtils().getPackageOf(this.interfaceElement).getQualifiedName().toString();
                 var typeName = "AppWithExtensionInterface1Impl";
 
@@ -98,10 +98,8 @@ public interface AppWithProcessorExtension {
         private final Types types;
         private final TypeElement interfaceElement;
         private final Elements elements;
-        private final ProcessingEnvironment processingEnvironment;
 
         public TestExtension(ProcessingEnvironment processingEnvironment) {
-            this.processingEnvironment = processingEnvironment;
             this.interfaceElement = processingEnvironment.getElementUtils().getTypeElement(Interface1.class.getCanonicalName());
             this.interfaceType = processingEnvironment.getElementUtils().getTypeElement(Interface1.class.getCanonicalName()).asType();
             this.types = processingEnvironment.getTypeUtils();

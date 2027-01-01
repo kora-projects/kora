@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 class QueryParametersTest : AbstractJdbcRepositoryTest() {
     @Test
     fun testDifferentPatterns() {
-        val repository = compile(
+        compile(
             listOf<Any>(), """
             @Repository
             interface TestRepository : JdbcRepository {

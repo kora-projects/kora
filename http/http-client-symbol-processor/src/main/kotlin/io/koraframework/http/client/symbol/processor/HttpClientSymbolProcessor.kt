@@ -29,7 +29,7 @@ class HttpClientSymbolProcessor(val environment: SymbolProcessorEnvironment) : B
             if (annotated.validateAll()) {
                 if (annotated is KSClassDeclaration && annotated.classKind == ClassKind.INTERFACE) {
                     try {
-                        generateClient(annotated, resolver)
+                        generateClient(annotated)
                     } catch (e: ProcessingErrorException) {
                         e.printError(kspLogger)
                     }
@@ -43,7 +43,7 @@ class HttpClientSymbolProcessor(val environment: SymbolProcessorEnvironment) : B
         return deferred
     }
 
-    private fun generateClient(declaration: KSClassDeclaration, resolver: Resolver) {
+    private fun generateClient(declaration: KSClassDeclaration) {
         val packageName = declaration.packageName.asString()
         val client = clientGenerator.generate(declaration)
         val config = configGenerator.generate(declaration)

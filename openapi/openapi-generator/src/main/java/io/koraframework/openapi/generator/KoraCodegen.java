@@ -40,7 +40,6 @@ import java.io.IOException;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -2006,25 +2005,6 @@ public class KoraCodegen extends DefaultCodegen {
     @Override
     public String escapeUnsafeCharacters(String input) {
         return input.replace("*/", "*_/").replace("/*", "/_*");
-    }
-
-    /*
-     * Derive invoker package name based on the input
-     * e.g. foo.bar.model => foo.bar
-     *
-     * @param input API package/model name
-     * @return Derived invoker package name based on API package/model name
-     */
-    private String deriveInvokerPackageName(String input) {
-        String[] parts = input.split(Pattern.quote(".")); // Split on period.
-
-        StringBuilder sb = new StringBuilder();
-        String delim = "";
-        for (String p : Arrays.copyOf(parts, parts.length - 1)) {
-            sb.append(delim).append(p);
-            delim = ".";
-        }
-        return sb.toString();
     }
 
     @Override

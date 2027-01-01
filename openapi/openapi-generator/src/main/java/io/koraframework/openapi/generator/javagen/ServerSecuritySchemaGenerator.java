@@ -167,7 +167,6 @@ public class ServerSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
             }
             for (var entry : securityRequirement.entrySet()) {
                 var securitySchemaName = entry.getKey();
-                var scopes = entry.getValue();
                 if (securitySchemaSeen.add(securitySchemaName)) {
                     var securitySchema = authMethods.stream().filter(s -> s.name.equals(securitySchemaName)).findFirst().get();
                     if (securitySchema.isApiKey) {

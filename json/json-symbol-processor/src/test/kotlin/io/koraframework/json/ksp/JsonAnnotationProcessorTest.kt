@@ -73,8 +73,8 @@ internal class JsonAnnotationProcessorTest {
     @Test
     fun testDtoWithTypeAlias() {
         val cl = jsonClassLoader(DtoWithParametrizedTypeAlias::class)
-        val readerClass = cl.loadReader(DtoWithParametrizedTypeAlias::class.java)
-        val writerClass = cl.loadWriter(DtoWithParametrizedTypeAlias::class.java)
+        cl.loadReader(DtoWithParametrizedTypeAlias::class.java)
+        cl.loadWriter(DtoWithParametrizedTypeAlias::class.java)
     }
 
     private fun <T : Any> jsonClassLoader(kClass: KClass<T>): JsonClassLoader {

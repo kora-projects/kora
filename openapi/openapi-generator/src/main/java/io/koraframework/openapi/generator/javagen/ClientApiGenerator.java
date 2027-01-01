@@ -38,7 +38,7 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
                 .toList();
             if (!optionalParams.isEmpty()) {
                 writeJavaClientApiOptionalParams(ctx, operation, optionalParams);
-                b.addMethod(buildRequiredArgsCall(ctx, operation, optionalParams));
+                b.addMethod(buildRequiredArgsCall(ctx, operation));
                 b.addMethod(buildRequiredArgsWithArgsCall(ctx, operation, optionalParams));
             }
         }
@@ -49,7 +49,7 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
         return JavaFile.builder(apiPackage, b.build()).build();
     }
 
-    private MethodSpec buildRequiredArgsCall(OperationsMap ctx, CodegenOperation operation, List<CodegenParameter> optionalParams) {
+    private MethodSpec buildRequiredArgsCall(OperationsMap ctx, CodegenOperation operation) {
         var returnType = clientReturnType(ctx, operation);
         var b = MethodSpec.methodBuilder(operation.operationId)
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)

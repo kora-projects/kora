@@ -248,7 +248,7 @@ class AopAnnotationProcessorTest : AbstractSymbolProcessorTest() {
             
             """.trimIndent())
         compileResult.assertSuccess()
-        val aopTarget = loadClass("AopTarget")
+        loadClass("AopTarget")
         val aopProxy = loadClass("\$AopTarget__AopProxy")
 
         assertThat(aopProxy.annotations).anyMatch { it.annotationClass == Component::class }
@@ -416,7 +416,7 @@ class AopAnnotationProcessorTest : AbstractSymbolProcessorTest() {
             """.trimIndent())
         compileResult.assertSuccess()
 
-        val aopTarget = loadClass("AopTarget")
+        loadClass("AopTarget")
 
         Assertions.assertThatThrownBy { loadClass("\$AopTarget__AopProxy") }
             .isInstanceOf(ClassNotFoundException::class.java)

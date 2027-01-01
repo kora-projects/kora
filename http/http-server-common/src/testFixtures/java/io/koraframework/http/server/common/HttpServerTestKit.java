@@ -883,7 +883,6 @@ public abstract class HttpServerTestKit {
             .get()
             .build();
 
-        var start = now();
         try (var response = client.newCall(request).execute()) {
             assertThat(response.code()).isEqualTo(200);
             assertThat(response.body().string()).isEqualTo("hello world");
@@ -1073,7 +1072,6 @@ public abstract class HttpServerTestKit {
             .get()
             .build();
         var newClient = client.newBuilder().callTimeout(100, TimeUnit.MILLISECONDS).build();
-        var start = now();
 
         assertThatThrownBy(() -> {
             try (var response = newClient.newCall(request).execute()) {
@@ -1082,7 +1080,6 @@ public abstract class HttpServerTestKit {
             }
         })
             .isInstanceOf(IOException.class);
-        var duration = Duration.between(start, now()).toNanos();
         verifyResponse("GET", "/", 200, ArgumentMatchers::notNull, timeout(10000));
     }
 
@@ -1097,7 +1094,6 @@ public abstract class HttpServerTestKit {
         var request = request("/")
             .get()
             .build();
-        var start = now();
 
         try (var response = client.newCall(request).execute()) {
             assertThat(response.code()).isEqualTo(500);
@@ -1144,7 +1140,6 @@ public abstract class HttpServerTestKit {
         var request = request("/")
             .get()
             .build();
-        var start = now();
 
         assertThatThrownBy(() -> {
             try (var response = client.newCall(request).execute()) {
@@ -1169,7 +1164,6 @@ public abstract class HttpServerTestKit {
         var request = request("/")
             .get()
             .build();
-        var start = now();
 
         try (var response = client.newCall(request).execute()) {
             assertThat(response.code()).isEqualTo(500);
@@ -1185,7 +1179,6 @@ public abstract class HttpServerTestKit {
         });
         this.startServer(handler);
 
-        var start = now();
         var request = request("/")
             .get()
             .build();

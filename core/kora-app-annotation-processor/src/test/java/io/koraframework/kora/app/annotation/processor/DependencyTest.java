@@ -364,7 +364,7 @@ public class DependencyTest extends AbstractKoraAppTest {
             @Override
             public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
                 for (var annotation : annotations) {
-                    for (var element : roundEnv.getElementsAnnotatedWith(annotation)) {
+                    for (var _ : roundEnv.getElementsAnnotatedWith(annotation)) {
                         var type = TypeSpec.interfaceBuilder("TestModule")
                             .addAnnotation(Module.class)
                             .addMethod(MethodSpec.methodBuilder("test")

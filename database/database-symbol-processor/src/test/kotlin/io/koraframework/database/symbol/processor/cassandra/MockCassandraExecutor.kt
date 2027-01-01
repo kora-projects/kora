@@ -4,7 +4,6 @@ import com.datastax.dse.driver.api.core.cql.reactive.ReactiveResultSet
 import com.datastax.oss.driver.api.core.CqlSession
 import com.datastax.oss.driver.api.core.cql.*
 import io.koraframework.database.cassandra.CassandraExecutor
-import io.koraframework.database.common.QueryContext
 import io.koraframework.database.common.telemetry.DatabaseTelemetry
 import io.koraframework.database.common.telemetry.impl.NoopDatabaseObservation
 import org.mockito.ArgumentMatchers
@@ -13,7 +12,6 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
-import java.util.function.Function
 
 class MockCassandraExecutor : CassandraExecutor {
     val resultSet: ResultSet = Mockito.mock(
@@ -63,14 +61,6 @@ class MockCassandraExecutor : CassandraExecutor {
 
     override fun telemetry(): DatabaseTelemetry {
         return telemetry
-    }
-
-    fun <T : Any?> query(query: QueryContext?, profile: String?, statementSetter: Function<BoundStatementBuilder, Statement<*>>, resultExtractor: Function<ResultSet, T>?): T {
-        Mockito.clearInvocations(resultSet, boundStatementBuilder, batchStatementBuilder, boundStatement)
-        val sb = mockSession.prepare(query!!.sql()).boundStatementBuilder()
-        val statement: Statement<out Statement<*>?> = statementSetter.apply(sb)
-        whenever(mockSession.execute(statement)).thenReturn(resultSet)
-        return resultExtractor!!.apply(resultSet)
     }
 
     class MockAsyncResultSet(private val rows: List<Row>) : AsyncResultSet {

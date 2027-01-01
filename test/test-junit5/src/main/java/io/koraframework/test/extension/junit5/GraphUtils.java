@@ -25,46 +25,6 @@ final class GraphUtils {
         return condition != null && condition.apply(graph) instanceof GraphCondition.ConditionResult.Failed;
     }
 
-    static <T> Set<Node<T>> findNodeByType(ApplicationGraphDraw graph, GraphCandidate candidate) {
-        return findNodeByType(graph, candidate.type(), candidate.tag());
-    }
-
-    @SuppressWarnings("unchecked")
-    static <T> Set<Node<T>> findNodeByType(ApplicationGraphDraw graph, Type type, @Nullable Class<?> tag) {
-        if (tag == null || Objects.equals(Tag.Any.class, tag)) {
-            final Set<Node<T>> nodes = new HashSet<>();
-            for (var graphNode : graph.getNodes()) {
-                if (graphNode.tag() == null) {
-                    if (graphNode.type().equals(type)) {
-                        nodes.add((Node<T>) graphNode);
-                    } else {
-                        final Type unwrappedType = unwrap(graphNode.type());
-                        if (unwrappedType.equals(type)) {
-                            nodes.add((Node<T>) graphNode);
-                        }
-                    }
-                }
-            }
-
-            return nodes;
-        } else {
-            for (var graphNode : graph.getNodes()) {
-                if (Objects.equals(tag, graphNode.tag())) {
-                    if (graphNode.type().equals(type)) {
-                        return Set.of((Node<T>) graphNode);
-                    } else {
-                        final Type unwrappedType = unwrap(graphNode.type());
-                        if (unwrappedType.equals(type)) {
-                            return Set.of((Node<T>) graphNode);
-                        }
-                    }
-                }
-            }
-        }
-
-        return Set.of();
-    }
-
     static Set<Node<?>> findNodeByTypeOrAssignable(ApplicationGraphDraw graph, GraphCandidate candidate) {
         return findNodeByTypeOrAssignable(graph, candidate.type(), candidate.tag());
     }
@@ -168,35 +128,6 @@ final class GraphUtils {
     static boolean isWrapped(Type type) {
         Type unwrapped = unwrap(type);
         return type != unwrapped;
-    }
-
-    static boolean doesImplement(Class<?> aClass, ParameterizedType parameterizedType) {
-        for (var genericInterface : aClass.getGenericInterfaces()) {
-            if (genericInterface.equals(parameterizedType)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    static boolean doesImplementOrExtend(Class<?> aClass, ParameterizedType parameterizedType) {
-        if (doesImplement(aClass, parameterizedType)) {
-            return true;
-        }
-        var superclass = aClass.getGenericSuperclass();
-        if (superclass == null) {
-            return false;
-        }
-        if (superclass.equals(parameterizedType)) {
-            return true;
-        }
-        if (superclass instanceof Class<?> clazz) {
-            return doesImplementOrExtend(clazz, parameterizedType);
-        }
-        if (superclass instanceof ParameterizedType clazz) {
-            return doesImplementOrExtend((Class<?>) clazz.getRawType(), parameterizedType);
-        }
-        return false;
     }
 
     static Type unwrap(Type type) {

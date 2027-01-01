@@ -137,12 +137,12 @@ public class UuidJsonCodec implements JsonReader<UUID>, JsonWriter<UUID> {
             }
         }
         if (c1 > 127 || HEX_DIGITS[c1] < 0) {
-            return _badChar(str, index, ctxt, c1);
+            return _badChar(str, ctxt, c1);
         }
-        return _badChar(str, index + 1, ctxt, c2);
+        return _badChar(str, ctxt, c2);
     }
 
-    private int _badChar(String uuidStr, int index, JsonParser ctxt, char c) throws StreamReadException {
+    private int _badChar(String uuidStr, JsonParser ctxt, char c) throws StreamReadException {
         // 15-May-2016, tatu: Ideally should not throw, but call `handleWeirdStringValue`...
         //   however, control flow is gnarly here, so for now just throw
         throw new StreamReadException(ctxt, String.format(

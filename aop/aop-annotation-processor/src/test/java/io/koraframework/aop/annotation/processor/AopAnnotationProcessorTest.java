@@ -344,7 +344,7 @@ class AopAnnotationProcessorTest extends AbstractAnnotationProcessorTest {
             """);
         assertSuccess();
 
-        var aopTarget = loadClass("AopTarget");
+        loadClass("AopTarget");
 
         assertThatThrownBy(() -> loadClass("$AopTarget__AopProxy"))
             .isInstanceOf(IllegalStateException.class)

@@ -43,7 +43,7 @@ class KoraAppProcessorTest {
     @Test
     void testGenericCase() throws Throwable {
         var graphDraw = testClass(AppWithComponents.class);
-        var graph = graphDraw.init();
+        graphDraw.init();
         Assertions.assertThat(graphDraw.getNodes()).hasSize(5);
     }
 
@@ -85,9 +85,9 @@ class KoraAppProcessorTest {
         var node2 = graphDraw.getNodes().get(1);
         var node3 = graphDraw.getNodes().get(2);
         var graph = graphDraw.init();
-        var value1 = graph.get(node1);
-        var value2 = graph.get(node2);
-        var value3 = graph.get(node3);
+        graph.get(node1);
+        graph.get(node2);
+        graph.get(node3);
     }
 
     @Test

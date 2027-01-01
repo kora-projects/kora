@@ -116,13 +116,13 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
             // both are declared: the request content-type picks the body format
             apply.addStatement("val _contentType = rq.headers().getFirst(%S)", "content-type")
             apply.beginControlFlow("if (_contentType != null && _contentType.lowercase().startsWith(%S))", "multipart/form-data")
-            apply.addCode(mapMultipart(ctx, op, formParamClass))
+            apply.addCode(mapMultipart(op, formParamClass))
             apply.endControlFlow()
-            apply.addCode(mapUrlEncoded(ctx, op, formParamClass))
+            apply.addCode(mapUrlEncoded(op, formParamClass))
         } else if (urlEncodedForm) {
-            apply.addCode(mapUrlEncoded(ctx, op, formParamClass))
+            apply.addCode(mapUrlEncoded(op, formParamClass))
         } else if (multipartForm) {
-            apply.addCode(mapMultipart(ctx, op, formParamClass))
+            apply.addCode(mapMultipart(op, formParamClass))
         } else {
             throw IllegalArgumentException(missingFormContentTypeError(op))
         }
@@ -142,7 +142,7 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
         """.trimIndent()
     }
 
-    private fun mapMultipart(ctx: OperationsMap, op: CodegenOperation, formParamClass: ClassName): CodeBlock {
+    private fun mapMultipart(op: CodegenOperation, formParamClass: ClassName): CodeBlock {
         val b = CodeBlock.builder()
         for (formParam in op.formParams) {
             if (formParam.isFile && formParam.isArray) {
@@ -272,7 +272,7 @@ class ServerRequestMappersGenerator : AbstractKotlinGenerator<OperationsMap>() {
         return b.build()
     }
 
-    private fun mapUrlEncoded(ctx: OperationsMap, op: CodegenOperation, formParamClass: ClassName): CodeBlock {
+    private fun mapUrlEncoded(op: CodegenOperation, formParamClass: ClassName): CodeBlock {
         val b = CodeBlock.builder()
         b.beginControlFlow("rq.body().use { _body ->")
         b.beginControlFlow("_body.asInputStream().use { _is ->")

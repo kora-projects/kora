@@ -31,7 +31,6 @@ public class LogAspect implements KoraAspect {
     private static final String DATA_ERROR_VAR_NAME = "__dataError";
     private static final String MESSAGE_IN = ">";
     private static final String MESSAGE_OUT = "<";
-    private static final String MESSAGE_OUT_ELEMENT = "<<<";
 
     private final ProcessingEnvironment env;
 

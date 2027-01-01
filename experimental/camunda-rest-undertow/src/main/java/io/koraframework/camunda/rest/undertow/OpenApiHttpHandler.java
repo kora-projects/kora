@@ -223,7 +223,7 @@ final class OpenApiHttpHandler implements HttpHandler {
 
         var full = body.getFullContentIfAvailable();
         if (full != null) {
-            this.sendBody(exchange, httpResponse, full);
+            this.sendBody(exchange, full);
         } else {
             throw new IllegalStateException("Shouldn't happen");
         }
@@ -249,9 +249,7 @@ final class OpenApiHttpHandler implements HttpHandler {
     }
 
     private void sendBody(HttpServerExchange exchange,
-                          HttpServerResponse httpResponse,
                           @Nullable ByteBuffer body) {
-        var headers = httpResponse.headers();
         if (body == null || body.remaining() == 0) {
             exchange.setResponseContentLength(0);
             exchange.endExchange();

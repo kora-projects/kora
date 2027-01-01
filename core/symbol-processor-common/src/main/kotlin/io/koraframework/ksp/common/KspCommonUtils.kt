@@ -374,7 +374,7 @@ fun KSDeclaration.generatedClass(generatedType: ClassName): String {
 }
 
 fun KSClassDeclaration.generatedClassName(postfix: String): String {
-    val prefix = if (this is KSClassDeclaration && this.simpleName.asString().startsWith("$"))
+    val prefix = if (this.simpleName.asString().startsWith("$"))
         StringBuilder()
     else
         StringBuilder("$")

@@ -408,7 +408,6 @@ public class LogAspectTest extends AbstractLogAspectTest {
         reset(log, DEBUG);
         aopProxy.invoke("test", "value");
         var o = Mockito.inOrder(log);
-        o = Mockito.inOrder(log);
         o.verify(log).isDebugEnabled();
         o.verify(log).info(inData.capture(), eq(">"));
         o.verifyNoMoreInteractions();
@@ -444,7 +443,6 @@ public class LogAspectTest extends AbstractLogAspectTest {
         reset(log, DEBUG);
         aopProxy.invoke("test", "value");
         var o = Mockito.inOrder(log);
-        o = Mockito.inOrder(log);
         o.verify(log).isDebugEnabled();
         o.verify(log).info(inData.capture(), eq(">"));
         o.verifyNoMoreInteractions();

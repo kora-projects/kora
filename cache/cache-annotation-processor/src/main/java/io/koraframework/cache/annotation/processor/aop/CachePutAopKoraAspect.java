@@ -51,7 +51,6 @@ public class CachePutAopKoraAspect extends AbstractAopCacheAspect {
 
         final boolean isOptionalMethod = MethodUtils.isOptional(method);
         final boolean isOptionalMethodSkip = isOptionalMethod && operation.executions().stream().noneMatch(this::isCacheOptional);
-        final boolean isOptionalCacheAny = operation.executions().stream().anyMatch(this::isCacheOptional);
 
         final boolean isPrimitive = method.getReturnType() instanceof PrimitiveType;
         if (isOptionalMethodSkip) {

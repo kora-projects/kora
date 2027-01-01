@@ -60,12 +60,12 @@ public class ServerResponseMapperGenerator extends AbstractJavaGenerator<Operati
             .returns(Classes.httpServerResponse)
             .addException(IOException.class);
         if (operation.responses.size() == 1) {
-            m.addCode(buildMapResponse(ctx, operation, operation.responses.getFirst(), "response"));
+            m.addCode(buildMapResponse(operation.responses.getFirst(), "response"));
         } else {
             m.beginControlFlow("switch (response)");
             for (var response : operation.responses) {
                 m.beginControlFlow("case $T rs -> ", responseClassName.nestedClass(capitalize(operation.operationId) + (response.isDefault ? "Default" : response.code) + "ApiResponse"));
-                m.addCode(buildMapResponse(ctx, operation, response, "rs"));
+                m.addCode(buildMapResponse(response, "rs"));
                 m.endControlFlow();
             }
             m.endControlFlow();
@@ -74,7 +74,7 @@ public class ServerResponseMapperGenerator extends AbstractJavaGenerator<Operati
         return b.build();
     }
 
-    private CodeBlock buildMapResponse(OperationsMap ctx, CodegenOperation operation, CodegenResponse rs, String rsName) {
+    private CodeBlock buildMapResponse(CodegenResponse rs, String rsName) {
         var b = CodeBlock.builder();
         var responseCode = hasDynamicStatusCode(rs)
             ? CodeBlock.of("$N.statusCode()", rsName)

@@ -9,7 +9,7 @@ import java.util.List;
 public class MethodModifiersRepositoryTest extends AbstractJdbcRepositoryTest {
     @Test
     public void testInterfacePublicMethod() throws SQLException {
-        var repository = compileJdbc(List.of(), """
+        compileJdbc(List.of(), """
             @Repository
             public interface TestRepository extends JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")
@@ -20,7 +20,7 @@ public class MethodModifiersRepositoryTest extends AbstractJdbcRepositoryTest {
 
     @Test
     public void testAbstractClassPublicMethod() throws SQLException {
-        var repository = compileJdbc(List.of(), """
+        compileJdbc(List.of(), """
             @Repository
             public abstract class TestRepository implements JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")
@@ -31,7 +31,7 @@ public class MethodModifiersRepositoryTest extends AbstractJdbcRepositoryTest {
 
     @Test
     public void testAbstractClassProtectedMethod() throws SQLException {
-        var repository = compileJdbc(List.of(), """
+        compileJdbc(List.of(), """
             @Repository
             public abstract class TestRepository implements JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")
@@ -42,7 +42,7 @@ public class MethodModifiersRepositoryTest extends AbstractJdbcRepositoryTest {
 
     @Test
     public void testAbstractClassPackagePrivateMethod() throws SQLException {
-        var repository = compileJdbc(List.of(), """
+        compileJdbc(List.of(), """
             @Repository
             public abstract class TestRepository implements JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")

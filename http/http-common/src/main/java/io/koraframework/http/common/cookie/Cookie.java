@@ -80,12 +80,10 @@ public interface Cookie extends Comparable<Cookie> {
 
     @Override
     default int compareTo(final Cookie other) {
-        int retVal = 0;
-
         // compare names
         if (name() == null && other.name() != null) return -1;
         if (name() != null && other.name() == null) return 1;
-        retVal = (name() == null && other.name() == null) ? 0 : name().compareTo(other.name());
+        int retVal = (name() == null && other.name() == null) ? 0 : name().compareTo(other.name());
         if (retVal != 0) return retVal;
 
         // compare paths

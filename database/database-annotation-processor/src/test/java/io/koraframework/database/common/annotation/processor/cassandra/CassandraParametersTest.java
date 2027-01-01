@@ -39,7 +39,7 @@ public class CassandraParametersTest extends AbstractCassandraRepositoryTest {
         ctx.addMock(TypeRef.of(CassandraEntity.TestEntityFieldCassandraParameterColumnMapperNonFinal.class));
         ctx.addMock(TypeRef.of(CassandraParameterColumnMapper.class, TestUnknownType.class));
         ctx.addMock(TypeRef.of(CassandraParameterColumnMapper.class, UnknownTypeField.class));
-        var repository = ctx.newInstance(DbTestUtils.compileClass(AllowedParametersRepository.class));
+        ctx.newInstance(DbTestUtils.compileClass(AllowedParametersRepository.class));
     }
 
     @Test
@@ -356,7 +356,7 @@ public class CassandraParametersTest extends AbstractCassandraRepositoryTest {
 
     @Test
     public void testMultipleParametersWithSameMapper() {
-        var repository = compileCassandra(List.of(newGeneratedObject("TestMapper")), """
+        compileCassandra(List.of(newGeneratedObject("TestMapper")), """
             import io.koraframework.database.cassandra.mapper.parameter.CassandraParameterColumnMapper;public class TestMapper implements CassandraParameterColumnMapper<String> {
                 @Override
                 public void apply(SettableByName<?> stmt, int index, String value) {
@@ -376,7 +376,7 @@ public class CassandraParametersTest extends AbstractCassandraRepositoryTest {
 
     @Test
     public void testMultipleParameterFieldsWithSameMapper() {
-        var repository = compileCassandra(List.of(newGeneratedObject("TestMapper")), """
+        compileCassandra(List.of(newGeneratedObject("TestMapper")), """
             import io.koraframework.database.cassandra.mapper.parameter.CassandraParameterColumnMapper;public class TestMapper implements CassandraParameterColumnMapper<TestRecord> {
                 @Override
                 public void apply(SettableByName<?> stmt, int index, TestRecord value) {

@@ -516,7 +516,7 @@ class SealedTest : AbstractJsonSymbolProcessorTest() {
                 }
             """.trimIndent()
         )
-        val graph = loadClass("TestAppGraph").toGraph()
+        loadClass("TestAppGraph").toGraph()
     }
 
 }

@@ -81,7 +81,7 @@ internal class SchedulingSymbolProcessorTest : AbstractSymbolProcessorTest() {
     private fun <T : Any> process(type: KClass<T>) {
         val cl = symbolProcess(listOf(SchedulingSymbolProcessorProvider()), listOf(type))
 
-        val module = cl.loadClass(type.asClassName().packageName + ".$" + type.simpleName + "_SchedulingModule")
+        cl.loadClass(type.asClassName().packageName + ".$" + type.simpleName + "_SchedulingModule")
     }
 
     @Test

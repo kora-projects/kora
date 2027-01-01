@@ -217,7 +217,7 @@ class RouteProcessor {
 
         }
 
-        for (i in interceptors) {
+        repeat(interceptors.size) {
             funBuilder.endControlFlow()
         }
 

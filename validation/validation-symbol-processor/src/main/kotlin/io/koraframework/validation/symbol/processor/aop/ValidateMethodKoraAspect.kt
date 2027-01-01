@@ -21,7 +21,6 @@ import io.koraframework.ksp.common.FunctionUtils.isFlow
 import io.koraframework.ksp.common.FunctionUtils.isFlux
 import io.koraframework.ksp.common.FunctionUtils.isFuture
 import io.koraframework.ksp.common.FunctionUtils.isMono
-import io.koraframework.ksp.common.FunctionUtils.isSuspend
 import io.koraframework.ksp.common.FunctionUtils.isVoid
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
@@ -71,8 +70,6 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
 
         val body = if (ksFunction.isFlow()) {
             buildBodyFlow(ksFunction, superCall, validationOutputCode, validationInputCode)
-        } else if (ksFunction.isSuspend()) {
-            buildBodySync(ksFunction, superCall, validationOutputCode, validationInputCode)
         } else {
             buildBodySync(ksFunction, superCall, validationOutputCode, validationInputCode)
         }

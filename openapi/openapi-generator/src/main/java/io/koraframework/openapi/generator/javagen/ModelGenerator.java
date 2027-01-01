@@ -31,13 +31,13 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         var model = models.getFirst().getModel();
         var type = (TypeSpec) null;
         if (model.isEnum) {
-            type = buildEnum(ctx, model);
+            type = buildEnum(model);
         } else if (model.discriminator != null) {
-            type = buildSealed(ctx, model);
+            type = buildSealed(model);
         } else if (isUnionWithoutDiscriminator(model)) {
             type = buildOneOfWithoutDiscriminator(model);
         } else {
-            type = buildRecord(ctx, model);
+            type = buildRecord(model);
         }
 
         writeEnumMapperModules(ctx);
@@ -45,7 +45,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         return JavaFile.builder(modelPackage, type).build();
     }
 
-    private TypeSpec buildSealed(ModelsMap ctx, CodegenModel model) {
+    private TypeSpec buildSealed(CodegenModel model) {
         var b = TypeSpec.interfaceBuilder(model.classname)
             .addAnnotation(generated())
             .addModifiers(Modifier.PUBLIC, Modifier.SEALED)
@@ -86,7 +86,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         return b.build();
     }
 
-    private TypeSpec buildRecord(ModelsMap ctx, CodegenModel model) {
+    private TypeSpec buildRecord(CodegenModel model) {
         var b = TypeSpec.recordBuilder(model.getClassname())
             .addAnnotation(generated())
             .addModifiers(Modifier.PUBLIC);
@@ -406,7 +406,7 @@ public class ModelGenerator extends AbstractJavaGenerator<ModelsMap> {
         }
     }
 
-    private TypeSpec buildEnum(ModelsMap ctx, CodegenModel model) {
+    private TypeSpec buildEnum(CodegenModel model) {
         return buildEnum(model.classname, null, model);
     }
 

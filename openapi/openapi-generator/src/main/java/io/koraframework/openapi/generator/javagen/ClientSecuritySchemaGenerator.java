@@ -51,7 +51,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
                     }
                 }
                 case "apiKey" -> {
-                    b.addMethod(buildApiKeyTokenProvider(ctx, authMethod));
+                    b.addMethod(buildApiKeyTokenProvider(authMethod));
                 }
                 case "oauth2", "openIdConnect" -> {}
                 default -> {
@@ -65,7 +65,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
             var tag = entry.getValue();
             warnAboutCombinedHeaderSecurity(tag, requirement, authMethods);
             b.addType(buildAuthGroupInterceptor(tag, new ArrayList<>(requirement), authMethods));
-            b.addMethod(buildAuthGroupInterceptorComponent(tag, new ArrayList<>(requirement), authMethods));
+            b.addMethod(buildAuthGroupInterceptorComponent(tag, new ArrayList<>(requirement)));
         }
 
         return JavaFile.builder(apiPackage, b.build()).build();
@@ -122,7 +122,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
         return parameterCount == 0 ? null : builder.recordConstructor(b.build()).build();
     }
 
-    private MethodSpec buildAuthGroupInterceptorComponent(String interceptorTag, List<Map<String, Set<String>>> security, List<CodegenSecurity> authMethods) {
+    private MethodSpec buildAuthGroupInterceptorComponent(String interceptorTag, List<Map<String, Set<String>>> security) {
         var interceptorClass = ClassName.get(apiPackage, "ApiSecurity", interceptorTag + "HttpClientInterceptor");
         var b = MethodSpec.methodBuilder(interceptorTag + "HttpClientInterceptor")
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
@@ -191,7 +191,6 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
             }
             for (var entry : securityRequirement.entrySet()) {
                 var securitySchemaName = entry.getKey();
-                var scopes = entry.getValue();
                 if (securitySchemaSeen.add(securitySchemaName)) {
                     var varName = securitySchemeVarName(securitySchemaName);
                     intercept.addStatement("var $N = this.$N.getToken(request)", varName, varName);
@@ -335,7 +334,7 @@ public class ClientSecuritySchemaGenerator extends AbstractJavaGenerator<Map<Str
             .build();
     }
 
-    private MethodSpec buildApiKeyTokenProvider(Map<String, Object> ctx, CodegenSecurity authMethod) {
+    private MethodSpec buildApiKeyTokenProvider(CodegenSecurity authMethod) {
         var configClassName = ClassName.get(apiPackage, "ApiSecurity", "SecurityConfig");
         var varName = securitySchemeVarName(authMethod.name);
 

@@ -22,13 +22,13 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
             }
             var responseClassName = className.nestedClass(capitalize(operation.operationId) + "ApiResponse");
             if (operation.responses.size() == 1) {
-                b.addType(response(ctx, responseClassName, operation.responses.getFirst(), null));
+                b.addType(response(responseClassName, operation.responses.getFirst(), null));
             } else {
                 var t = TypeSpec.interfaceBuilder(responseClassName)
                     .addAnnotation(generated())
                     .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.SEALED);
                 var sharedResponses = params.codegenMode.isClient()
-                    ? sharedResponses(ctx, responseClassName, responses)
+                    ? sharedResponses(responseClassName, responses)
                     : Map.<String, SharedResponse>of();
                 for (var sharedResponse : sharedResponses.values()) {
                     t.addType(sharedResponse.type);
@@ -38,7 +38,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
                     var sharedResponse = response.dataType == null
                         ? null
                         : sharedResponses.get(response.dataType);
-                    t.addType(response(ctx, codeResponseName, response, sharedResponse));
+                    t.addType(response(codeResponseName, response, sharedResponse));
                 }
                 b.addType(t.build());
             }
@@ -47,7 +47,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
         return JavaFile.builder(apiPackage, b.build()).build();
     }
 
-    private TypeSpec response(OperationsMap ctx, ClassName name, CodegenResponse response, SharedResponse sharedResponse) {
+    private TypeSpec response(ClassName name, CodegenResponse response, SharedResponse sharedResponse) {
         var t = TypeSpec.recordBuilder(name)
             .addAnnotation(generated())
             .addJavadoc("$L (status code $L)", response.message, response.code)
@@ -64,7 +64,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
             c.addParameter(asType(response), "content");
         }
         for (var header : response.headers) {
-            var type = asType(header); // todo Some header decoding maybe? We can do it
+            asType(header); // todo Some header decoding maybe? We can do it
             c.addParameter(ClassName.get(String.class), header.nameInCamelCase);
         }
 
@@ -83,7 +83,7 @@ public class ApiResponseGenerator extends AbstractJavaGenerator<OperationsMap> {
         return t.recordConstructor(c.build()).build();
     }
 
-    private Map<String, SharedResponse> sharedResponses(OperationsMap ctx, ClassName responseClassName, List<CodegenResponse> responses) {
+    private Map<String, SharedResponse> sharedResponses(ClassName responseClassName, List<CodegenResponse> responses) {
         var responseByDataType = responses.stream()
             .filter(response -> response.dataType != null)
             .collect(Collectors.groupingBy(response -> response.dataType, LinkedHashMap::new, Collectors.toList()));

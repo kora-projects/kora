@@ -41,7 +41,7 @@ public class CacheInvalidateAopKoraAspect extends AbstractAopCacheAspect {
         return new ApplyResult.MethodBody(body);
     }
 
-    private CodeBlock getSyncBlock(ExecutableElement method, CacheOperation operation, String executorField) {
+    private CodeBlock getSyncBlock(CacheOperation operation, String executorField) {
         // cache variables
         var builder = CodeBlock.builder();
 
@@ -98,7 +98,7 @@ public class CacheInvalidateAopKoraAspect extends AbstractAopCacheAspect {
             builder.add("var value = ").addStatement(superMethod);
         }
 
-        builder.add(getSyncBlock(method, operation, executorField));
+        builder.add(getSyncBlock(operation, executorField));
 
         if (!MethodUtils.isVoid(method)) {
             builder.addStatement("return value");

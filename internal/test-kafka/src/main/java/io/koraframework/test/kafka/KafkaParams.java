@@ -65,7 +65,7 @@ public record KafkaParams(String bootstrapServers, String topicPrefix, Set<Strin
             try {
                 admin.createTopics(List.of(new NewTopic(realName, partitions, (short) 1)), new CreateTopicsOptions().timeoutMs(30000)).all().get();
             } catch (ExecutionException e) {
-                if (e.getCause() instanceof org.apache.kafka.common.errors.TopicExistsException te) {
+                if (e.getCause() instanceof org.apache.kafka.common.errors.TopicExistsException) {
                     return;
                 }
                 throw new RuntimeException(e.getCause());

@@ -127,7 +127,7 @@ class ServerSecuritySchemaGenerator : AbstractKotlinGenerator<Map<String, Any>>(
             if (securityRequirement.isEmpty()) {
                 continue
             }
-            for ((securitySchemaName, scopes) in securityRequirement.entries) {
+            for ((securitySchemaName, _) in securityRequirement.entries) {
                 if (securitySchemaSeen.add(securitySchemaName)) {
                     val securitySchema = authMethods.first { s -> s.name.equals(securitySchemaName) }
                     if (securitySchema.isApiKey) {

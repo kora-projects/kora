@@ -413,11 +413,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
             failedCalls.addAndGet(failureDelta);
         }
 
-        final int slowDelta = slowDelta(newOutcome) - slowDelta(oldOutcome);
-        if (slowDelta != 0) {
-            slowCalls.addAndGet(slowDelta);
-        }
-
         final int ignoredDelta = ignoredDelta(newOutcome) - ignoredDelta(oldOutcome);
         if (ignoredDelta != 0) {
             ignoredCalls.addAndGet(ignoredDelta);
@@ -511,10 +506,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
 
     private static int failureDelta(int outcome) {
         return outcome == OUTCOME_FAILURE ? 1 : 0;
-    }
-
-    private static int slowDelta(int outcome) {
-        return 0;
     }
 
     private static int ignoredDelta(int outcome) {

@@ -236,7 +236,7 @@ class JdbcParametersTest : AbstractJdbcRepositoryTest() {
 
     @Test
     fun testMultipleParametersWithSameMapper() {
-        val repository = compile(
+        compile(
             listOf(newGenerated("TestMapper")), """
             open class TestMapper : JdbcParameterColumnMapper<String> {
                 override fun set(stmt: PreparedStatement, index: Int, value0: String?) {
@@ -258,7 +258,7 @@ class JdbcParametersTest : AbstractJdbcRepositoryTest() {
 
     @Test
     fun testMultipleParameterFieldsWithSameMapper() {
-        val repository = compile(
+        compile(
             listOf(newGenerated("TestMapper")), """
             open class TestMapper : JdbcParameterColumnMapper<TestRecord> {
                 override fun set(stmt: PreparedStatement, index: Int, value0: TestRecord?) {

@@ -101,7 +101,7 @@ public record QueryWithParameters(String rawQuery, List<QueryParameter> paramete
             if (parameter instanceof io.koraframework.database.annotation.processor.model.QueryParameter.BatchParameter batchParameter) {
                 parameter = batchParameter.parameter();
             }
-            if (parameter instanceof io.koraframework.database.annotation.processor.model.QueryParameter.SimpleParameter simpleParameter) {
+            if (parameter instanceof io.koraframework.database.annotation.processor.model.QueryParameter.SimpleParameter) {
                 parseSimpleParameter(sql, i, parameterName).ifPresent(params::add);
             }
             if (parameter instanceof io.koraframework.database.annotation.processor.model.QueryParameter.EntityParameter entityParameter) {

@@ -13,7 +13,6 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 import java.io.IOException;
 import java.util.*;
@@ -121,28 +120,6 @@ public class CacheAnnotationProcessor extends AbstractKoraProcessor {
 
                     This is not caused by the @Cache interface itself. Check that annotation processing can write to the generated sources directory and that no generated file is locked by another process.
                     """.formatted(cacheImpl.getQualifiedName()).trim(), e);
-            }
-        }
-    }
-
-    private static List<TypeElement> collectInterfaces(Types types, TypeElement typeElement) {
-        var result = new LinkedHashSet<TypeElement>();
-        collectInterfaces(types, result, typeElement);
-        return new ArrayList<>(result);
-    }
-
-    private static void collectInterfaces(Types types, Set<TypeElement> collectedElements, TypeElement typeElement) {
-        if (collectedElements.add(typeElement)) {
-            if (typeElement.asType().getKind() == TypeKind.ERROR) {
-                throw new ProcessingErrorException("""
-                    @Cache interface '%s' has unresolved parent type.
-
-                    Fix: make sure all cache parent interfaces are available on the annotation processor classpath and compile successfully.
-                    """.formatted(typeElement), typeElement);
-            }
-            for (var directlyImplementedInterface : typeElement.getInterfaces()) {
-                var interfaceElement = (TypeElement) types.asElement(directlyImplementedInterface);
-                collectInterfaces(types, collectedElements, interfaceElement);
             }
         }
     }

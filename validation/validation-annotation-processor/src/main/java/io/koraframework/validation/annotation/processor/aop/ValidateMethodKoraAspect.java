@@ -145,11 +145,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
                 builder.beginControlFlow("if (_result == null)");
             }
             builder.add(resultCtxBlock);
-            if (MethodUtils.isCompletionStage(method)) {
-                builder.addStatement("throw new $T(_returnCtx.violates(\"Result must be non null, but was null\"))", ValidTypes.violationException);
-            } else {
-                builder.addStatement("throw new $T(_returnCtx.violates(\"Result must be non null, but was null\"))", ValidTypes.violationException);
-            }
+            builder.addStatement("throw new $T(_returnCtx.violates(\"Result must be non null, but was null\"))", ValidTypes.violationException);
 
             if (haveValidators) {
                 if (isJsonNullable) {
@@ -193,11 +189,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", constraintResultField, constraintField, resultAccessor);
             if (isFailFast) {
                 builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
-                if (MethodUtils.isCompletionStage(method)) {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                } else {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                }
+                builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
                 builder.endControlFlow();
             } else {
                 builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField)
@@ -216,11 +208,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", validatedResultField, validatorField, resultAccessor);
             if (isFailFast) {
                 builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField);
-                if (MethodUtils.isCompletionStage(method)) {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                } else {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                }
+                builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
                 builder.endControlFlow();
             } else {
                 builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField)
@@ -235,11 +223,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         if (haveValidators && !isFailFast) {
             builder.add("\n");
             builder.beginControlFlow("if (!_returnViolations.isEmpty())");
-            if (MethodUtils.isCompletionStage(method)) {
-                builder.addStatement("throw new $T(_returnViolations)", EXCEPTION_TYPE);
-            } else {
-                builder.addStatement("throw new $T(_returnViolations)", EXCEPTION_TYPE);
-            }
+            builder.addStatement("throw new $T(_returnViolations)", EXCEPTION_TYPE);
             builder.endControlFlow();
         }
 

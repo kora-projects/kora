@@ -42,7 +42,7 @@ public final class GrpcClientExtension implements KoraExtension {
             return getStubGenerator(typeMirror, tag);
         }
         if (className.equals(channel) && tag != null) {
-            return getChannel(typeMirror, tag);
+            return getChannel(tag);
         }
         if (className.equals(grpcClientConfig) && tag != null) {
             return getConfig(typeMirror, tag);
@@ -74,7 +74,7 @@ public final class GrpcClientExtension implements KoraExtension {
         );
     }
 
-    private KoraExtensionDependencyGenerator getChannel(TypeMirror typeMirror, String tag) {
+    private KoraExtensionDependencyGenerator getChannel(String tag) {
         var grpcServiceTypeElement = env.getElementUtils().getTypeElement(tag);
         var grpcServiceClassName = ClassName.get(grpcServiceTypeElement);
         var managedChannelTypeElement = env.getElementUtils().getTypeElement(managedChannelLifecycle.canonicalName());

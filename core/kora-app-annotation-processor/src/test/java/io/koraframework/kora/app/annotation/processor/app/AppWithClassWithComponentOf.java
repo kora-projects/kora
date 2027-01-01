@@ -20,11 +20,7 @@ public interface AppWithClassWithComponentOf {
 
     @Component
     class Class1 implements Lifecycle {
-        private final Class2 class2;
-
-        public Class1(Class2 class2) {
-            this.class2 = class2;
-        }
+        public Class1(Class2 class2) {}
 
         @Override
         public void init() {}
