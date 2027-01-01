@@ -20,10 +20,8 @@ public class CachePutAopKoraAspect extends AbstractAopCacheAspect {
     private static final ClassName ANNOTATION_CACHE_PUT = ClassName.get("io.koraframework.cache.annotation", "CachePut");
     private static final ClassName ANNOTATION_CACHE_PUTS = ClassName.get("io.koraframework.cache.annotation", "CachePuts");
 
-    private final ProcessingEnvironment env;
-
     public CachePutAopKoraAspect(ProcessingEnvironment env) {
-        this.env = env;
+        super(env);
     }
 
     @Override
@@ -62,33 +60,14 @@ public class CachePutAopKoraAspect extends AbstractAopCacheAspect {
 
         // create keys
         for (int i = 0; i < operation.executions().size(); i++) {
-            var cache = operation.executions().get(i);
-            boolean prevKeyMatch = false;
-            for (int j = 0; j < i; j++) {
-                var prevCachePut = operation.executions().get(j);
-                if (env.getTypeUtils().isSubtype(cache.cacheKey().type(), prevCachePut.cacheKey().type())) {
-                    prevKeyMatch = true;
-                    break;
-                }
-            }
-
-            if (!prevKeyMatch) {
-                var keyField = "_key" + (i + 1);
-                builder.add("var $L = ", keyField).addStatement(cache.cacheKey().code());
-            }
+            declareKey(builder, operation, i);
         }
 
         // cache put
         for (int i = 0; i < operation.executions().size(); i++) {
             var cache = operation.executions().get(i);
 
-            var putKeyField = "_key" + (i + 1);
-            for (int i1 = 0; i1 < i; i1++) {
-                var prevCachePut = operation.executions().get(i1);
-                if (env.getTypeUtils().isSubtype(cache.cacheKey().type(), prevCachePut.cacheKey().type())) {
-                    putKeyField = "_key" + (i1 + 1);
-                }
-            }
+            var putKeyField = lastMatchingKeyField(operation, i, i);
 
             if (isOptionalMethodSkip) {
                 builder.add(cachePut(executorField, cache, putKeyField, "_v"));

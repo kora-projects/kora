@@ -6,6 +6,7 @@ import io.koraframework.annotation.processor.common.TagUtils;
 import io.koraframework.aop.annotation.processor.KoraAspect;
 import io.koraframework.cache.annotation.processor.CacheOperation;
 
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ExecutableElement;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -16,6 +17,36 @@ abstract class AbstractAopCacheAspect implements KoraAspect {
 
     private static final ClassName EXECUTOR = ClassName.get(Executor.class);
     private static final ClassName CACHE_MODE = ClassName.get("io.koraframework.cache.annotation", "CacheMode");
+
+    final ProcessingEnvironment env;
+
+    AbstractAopCacheAspect(ProcessingEnvironment env) {
+        this.env = env;
+    }
+
+    String declareKey(CodeBlock.Builder builder, CacheOperation operation, int cacheIndex) {
+        var cacheKey = operation.executions().get(cacheIndex).cacheKey();
+        for (int i = 0; i < cacheIndex; i++) {
+            if (env.getTypeUtils().isSubtype(cacheKey.type(), operation.executions().get(i).cacheKey().type())) {
+                return "_key" + (i + 1);
+            }
+        }
+
+        var keyField = "_key" + (cacheIndex + 1);
+        builder.add("var $L = ", keyField).addStatement(cacheKey.code());
+        return keyField;
+    }
+
+    String lastMatchingKeyField(CacheOperation operation, int cacheIndex, int searchEnd) {
+        var keyType = operation.executions().get(cacheIndex).cacheKey().type();
+        var keyField = "_key" + (cacheIndex + 1);
+        for (int i = 0; i < searchEnd; i++) {
+            if (env.getTypeUtils().isSubtype(keyType, operation.executions().get(i).cacheKey().type())) {
+                keyField = "_key" + (i + 1);
+            }
+        }
+        return keyField;
+    }
 
     String getSuperMethod(ExecutableElement method, String superCall) {
         return method.getParameters().stream()

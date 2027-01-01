@@ -17,10 +17,8 @@ import static io.koraframework.cache.annotation.processor.CacheOperationUtils.AN
 
 public class CacheInvalidateAopKoraAspect extends AbstractAopCacheAspect {
 
-    private final ProcessingEnvironment env;
-
     public CacheInvalidateAopKoraAspect(ProcessingEnvironment env) {
-        this.env = env;
+        super(env);
     }
 
     @Override
@@ -47,35 +45,14 @@ public class CacheInvalidateAopKoraAspect extends AbstractAopCacheAspect {
 
         // create keys
         for (int i = 0; i < operation.executions().size(); i++) {
-            var cache = operation.executions().get(i);
-            boolean prevKeyMatch = false;
-            for (int j = 0; j < i; j++) {
-                var prevCachePut = operation.executions().get(j);
-                if (env.getTypeUtils().isSubtype(cache.cacheKey().type(), prevCachePut.cacheKey().type())) {
-                    prevKeyMatch = true;
-                    break;
-                }
-            }
-
-            if (!prevKeyMatch) {
-                var keyField = "_key" + (i + 1);
-                builder.add("var $L = ", keyField).addStatement(cache.cacheKey().code());
-            }
+            declareKey(builder, operation, i);
         }
 
         // cache invalidate
         for (int i = 0; i < operation.executions().size(); i++) {
             var cache = operation.executions().get(i);
 
-            String keyField = "_key" + (i + 1);
-            for (int i1 = 0; i1 < i; i1++) {
-                var prevCache = operation.executions().get(i1);
-                if (env.getTypeUtils().isSubtype(cache.cacheKey().type(), prevCache.cacheKey().type())) {
-                    keyField = "_key" + (i1 + 1);
-                }
-            }
-
-            builder.add(cacheInvalidate(executorField, cache, keyField));
+            builder.add(cacheInvalidate(executorField, cache, lastMatchingKeyField(operation, i, i)));
         }
 
         return builder.build();
