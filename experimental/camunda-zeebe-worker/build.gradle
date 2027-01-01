@@ -1,3 +1,8 @@
+def testJar = tasks.register("testJar", Jar) {
+    archiveClassifier = "test"
+    from "src/testJar/resources"
+}
+
 dependencies {
     annotationProcessor project(":config:config-annotation-processor")
 
@@ -15,4 +20,5 @@ dependencies {
 
     testImplementation project(":internal:test-logging")
     testImplementation project(":test:test-junit5")
+    testRuntimeOnly files(testJar)
 }

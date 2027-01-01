@@ -3,6 +3,8 @@ package io.koraframework.camunda.zeebe.worker;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -40,6 +42,30 @@ public class ClasspathResourceUtilsTests {
             assertNotNull(resource.path());
             assertNotNull(resource.asInputStream());
         }
+    }
+
+    @Test
+    void filesFromJarDirectory() {
+        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("bpm-jar");
+        assertEquals(
+            Set.of("bpm-jar/Top.bpmn", "bpm-jar/table.dmn", "bpm-jar/sub/Nested.bpmn"),
+            resources.stream().map(ZeebeResourceDeployment.Resource::name).collect(Collectors.toSet())
+        );
+    }
+
+    @Test
+    void fileByRegexFromJarDirectory() {
+        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("bpm-jar/.*\\.bpmn");
+        assertEquals(
+            Set.of("bpm-jar/Top.bpmn", "bpm-jar/sub/Nested.bpmn"),
+            resources.stream().map(ZeebeResourceDeployment.Resource::name).collect(Collectors.toSet())
+        );
+    }
+
+    @Test
+    void fileByNameFromJar() {
+        List<ZeebeResourceDeployment.Resource> resources = ZeebeResourceDeployment.ClasspathResourceUtils.findResources("in-jar.bpmn");
+        assertEquals(List.of("in-jar.bpmn"), resources.stream().map(ZeebeResourceDeployment.Resource::name).toList());
     }
 
     @Test
