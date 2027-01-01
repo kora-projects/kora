@@ -109,7 +109,7 @@ class RouteProcessor {
                 query -> {
                     val type = it.expandedType()
                     if (type.isList() || type.isSet()) {
-                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
+                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0].copy(nullable = false))
                     } else {
                         funBuilder.addQueryParameterMapper(it)
                     }
@@ -118,7 +118,7 @@ class RouteProcessor {
                 header -> {
                     val type = it.expandedType()
                     if (type.isList() || type.isSet()) {
-                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
+                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0].copy(nullable = false))
                     } else {
                         funBuilder.addHeaderParameterMapper(it)
                     }
@@ -324,7 +324,7 @@ class RouteProcessor {
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
         val parameterTypeName = parameter.expandedTypeName(parameterType)
-        val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName.readOnlyCollection()]
+        val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName.extractorKey()]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
@@ -412,7 +412,7 @@ class RouteProcessor {
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
         val parameterTypeName = parameter.expandedTypeName(parameterType)
-        val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName.readOnlyCollection()]
+        val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName.extractorKey()]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
@@ -491,13 +491,13 @@ class RouteProcessor {
         return typeName.copy(nullable = nullable)
     }
 
-    private fun TypeName.readOnlyCollection(): TypeName {
-        val readOnly = when ((this as? ParameterizedTypeName)?.rawType) {
-            MUTABLE_LIST -> LIST
-            MUTABLE_SET -> SET
+    private fun TypeName.extractorKey(): TypeName {
+        val collection = when ((this as? ParameterizedTypeName)?.rawType) {
+            LIST, MUTABLE_LIST -> LIST
+            SET, MUTABLE_SET -> SET
             else -> return this
         }
-        return readOnly.parameterizedBy(typeArguments).copy(nullable = isNullable)
+        return collection.parameterizedBy(typeArguments.map { it.copy(nullable = false) }).copy(nullable = isNullable)
     }
 
     private fun KSValueParameter.mutableCopyCall(): String {

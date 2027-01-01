@@ -9,6 +9,7 @@ import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.database.symbol.processor.DbEntityReader
 import io.koraframework.database.symbol.processor.jdbc.extension.JdbcTypesExtension
 import io.koraframework.database.symbol.processor.model.DbEntity
+import io.koraframework.ksp.common.CommonClassNames.isSet
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.KspCommonUtils.generated
@@ -158,7 +159,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
                 .add("_index[_key] = _row\n")
                 .add("_result.add(_row)\n")
                 .unindent().add("} else {").indent().add("\n")
-                .add("(_existing.%N as MutableList<%T>).addAll(_row.%N)\n", collection.parent.property.simpleName.asString(), collection.elementType.toTypeName().copy(false), collection.parent.property.simpleName.asString())
+                .add(mergeCollection(collection))
                 .unindent().add("}\n")
                 .unindent().add("} while(_rs.next())\n")
                 .build()
@@ -169,6 +170,18 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         type.addFunction(apply.build())
 
         FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.type.declaration.containingFile))
+    }
+
+    private fun mergeCollection(collection: DbEntity.EmbeddedCollectionEntityField): CodeBlock {
+        val name = collection.property.simpleName.asString()
+        val elementTypeName = collection.elementType.toTypeName()
+        val mutable = if (collection.type.isSet()) MUTABLE_SET else MUTABLE_LIST
+        val existing = if (collection.type.toTypeName() == mutable.parameterizedBy(elementTypeName)) {
+            CodeBlock.of("_existing.%N", name)
+        } else {
+            CodeBlock.of("(_existing.%N as %L<%T>)", name, mutable.simpleName, elementTypeName)
+        }
+        return CodeBlock.of("%L.addAll(_row.%N%L)\n", existing, name, if (collection.type.isMarkedNullable) "!!" else "")
     }
 
     fun generateResultSetMapper(entity: DbEntity, aggregating: Boolean) {

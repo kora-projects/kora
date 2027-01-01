@@ -800,6 +800,36 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
     }
 
     @Test
+    fun testCollectionParametersWithNullableElements() {
+        val module = compile(
+            """
+            @HttpController
+            class Controller {
+                @HttpRoute(method = GET, path = "/query")
+                fun query(@Query ids: MutableList<Int?>, @Query names: Set<String?>, @Query numbers: List<BigInteger?>): HttpServerResponse {
+                    ids.add(null)
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + numbers))
+                }
+
+                @HttpRoute(method = GET, path = "/header")
+                fun header(@Header ids: List<Int?>, @Header names: MutableSet<String?>, @Header numbers: MutableList<BigInteger?>): HttpServerResponse {
+                    names.add(null)
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + numbers))
+                }
+            }
+            """.trimIndent()
+        )
+        val reader = HttpServerParameterReader { BigInteger(it) }
+
+        assertThat(module.getHandler("get_query", reader), "GET", "/query?ids=1&ids=2&names=a&numbers=3")
+            .hasStatus(200)
+            .hasBody("[1, 2, null][a][3]")
+        assertThat(module.getHandler("get_header", reader), request("GET", "/header", "", HttpHeaders.of("ids", "1,2", "names", "a", "numbers", "3")))
+            .hasStatus(200)
+            .hasBody("[1, 2][a, null][3]")
+    }
+
+    @Test
     fun testCollectionParametersWithCustomReader() {
         val module = compile(
             """

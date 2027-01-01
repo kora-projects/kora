@@ -7,6 +7,8 @@ import io.koraframework.ksp.common.GraphUtil.toGraph
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.*
 import java.sql.ResultSet
 
@@ -133,6 +135,31 @@ class JdbcMapperTests : AbstractJdbcRepositoryTest() {
             empty.add("added")
             assertThat(empty).containsExactly("added")
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MutableList<Order>", "MutableSet<Order>", "Set<Order>", "MutableCollection<Order>", "MutableList<Order?>", "List<Order?>", "MutableList<Order>?", "List<Order>?"])
+    fun testOneToManyCollectionTypes(type: String) {
+        allWarningsAsErrors = true
+        compile0(
+            listOf(JdbcEntitySymbolProcessorProvider()),
+            """
+            @EntityJdbc
+            data class UserOrdersView(@field:Embedded("u_") val user: User, @field:Embedded("o_") val orders: $type)
+
+            @Table("users")
+            data class User(@field:Id val id: String, val name: String)
+
+            @Table("orders")
+            data class Order(@field:Id val id: Long, @field:Column("user_id") val userId: String, val number: String)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$UserOrdersView_JdbcResultSetMapper").invoke() as JdbcResultSetMapper<*>
+        val result = mapper.apply(userOrdersResultSet("u1", "u1"))!!
+        val orders = result.javaClass.getMethod("getOrders").invoke(result) as Collection<*>
+        assertThat(orders.map { it!!.javaClass.getMethod("getNumber").invoke(it) }).containsExactly("n1", "n2")
     }
 
     private fun compileUserOrdersView() {
