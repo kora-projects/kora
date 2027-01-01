@@ -59,7 +59,7 @@ public final class DeploymentProcessEngineConfigurator implements ProcessEngineC
                     this.scheduler.schedule(() -> {
                             try {
                                 deployProcessModels(normalizedLocations, deployment, engine.getRepositoryService());
-                            } catch (IOException e) {
+                            } catch (Throwable e) {
                                 logger.error("Camunda Configurator deploying {} resources failed", normalizedLocations, e);
                             }
                         },
