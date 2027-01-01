@@ -15,9 +15,6 @@ internal object MutableListMappers {
 
     fun KSType.isMutableList() = declaration.qualifiedName?.asString() == MUTABLE_LIST.canonicalName
 
-    /**
-     * Builds a mapper of `MutableList<T>` on top of the mapper of `List<T>`, which the lambda can use as `_mapper`.
-     */
     fun fromListMapper(resolver: Resolver, mapperType: KSType, lambda: String): () -> ExtensionResult {
         val mapperDeclaration = mapperType.declaration as KSClassDeclaration
         val mutableListType = mapperType.arguments[0].type!!.resolve()
