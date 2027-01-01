@@ -4,12 +4,14 @@ import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.joinToCode
 import com.squareup.kotlinpoet.ksp.toClassName
+import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.parseColumnName
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames.isCollection
+import io.koraframework.ksp.common.CommonClassNames.isSet
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
 import io.koraframework.ksp.common.MappersData
@@ -130,7 +132,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
         for (field in fields) {
             if (field !is EmbeddedCollectionEntityField) continue
             val collectionName = field.parent.property.simpleName.asString()
-            b.addStatement("val %N = ArrayList<%T>()", collectionName, field.elementType.declaration.let { it as KSClassDeclaration }.toClassName())
+            b.addStatement("val %N = %L<%T>()", collectionName, if (field.type.isSet()) "LinkedHashSet" else "ArrayList", field.elementType.toTypeName())
             b.controlFlow("if (!(%L))", field.fields.map { CodeBlock.of("%N == null", it.variableName) }.joinToCode(" && ")) {
                 for (column in field.fields) {
                     if (!column.type.isMarkedNullable) {

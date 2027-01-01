@@ -10,6 +10,7 @@ import io.koraframework.aop.symbol.processor.AopSymbolProcessorProvider
 import io.koraframework.json.common.JsonWriter
 import io.koraframework.json.common.writer.ListJsonWriter
 import io.koraframework.json.common.writer.MapJsonWriter
+import io.koraframework.json.common.writer.SetJsonWriter
 import io.koraframework.json.ksp.JsonSymbolProcessorProvider
 import io.koraframework.logging.common.arg.JsonStructuredArgumentMapper
 import io.koraframework.logging.common.arg.MaskedStructuredArgumentMapper
@@ -492,6 +493,35 @@ class LogAspectTest : AbstractLogAspectTest() {
         o.verify(log).info(inData.capture(), ArgumentMatchers.eq(">"))
         o.verifyNoMoreInteractions()
         verifyInJson("{\"arg1\":{\"nestedList\":[[{\"secret\":\"***\"}]],\"nestedMap\":{\"key\":[{\"secret\":\"***\"}]}}}")
+    }
+
+    @Test
+    fun testMaskingRulesSupportsMutableContainers() {
+        compile0(
+            listOf(JsonSymbolProcessorProvider(), MaskingRulesSymbolProcessorProvider()),
+            """
+            @Mask
+            @Json
+            data class Credentials(@Mask val secret: String)
+            """.trimIndent(),
+            """
+            @Mask
+            @Json
+            data class User(val list: MutableList<Credentials>, val map: MutableMap<String, MutableSet<Credentials>>)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val credentialsWriter = new("\$Credentials_JsonWriter") as JsonWriter<Any?>
+        val userWriter = new("\$User_JsonWriter", ListJsonWriter(credentialsWriter), MapJsonWriter(SetJsonWriter(credentialsWriter))) as JsonWriter<Any?>
+        val mapper = MaskedStructuredArgumentMapper(userWriter, maskingRules("\$User_MaskingRulesModule", MaskingFull()))
+        val credentials = new("Credentials", "secret-1")
+        val user = new("User", mutableListOf(credentials), mutableMapOf("key" to mutableSetOf(credentials)))
+
+        val json = JsonWriter<Any?> { gen, value -> mapper.write(gen, value) }.toByteArray(user)
+
+        assertThat(json).asString(Charsets.UTF_8)
+            .isEqualTo("{\"list\":[{\"secret\":\"***\"}],\"map\":{\"key\":[{\"secret\":\"***\"}]}}")
     }
 
     @Test

@@ -8,6 +8,7 @@ import io.koraframework.http.common.header.HttpHeaders
 import io.koraframework.http.server.common.request.HttpServerRequestMapper
 import io.koraframework.http.server.common.request.HttpServerParameterReader
 import java.lang.reflect.ParameterizedType
+import java.math.BigInteger
 import kotlin.reflect.KClass
 import kotlin.reflect.full.functions
 
@@ -762,6 +763,98 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
         assertThat(handler, rqFull)
             .hasStatus(200)
             .hasBody("n[1]h3kb")
+    }
+
+    @Test
+    fun testMutableCollectionParameters() {
+        val module = compile(
+            """
+            @HttpController
+            class Controller {
+                @HttpRoute(method = GET, path = "/query")
+                fun query(@Query ids: MutableList<Int>, @Query names: MutableSet<String>, @Query numbers: MutableList<BigInteger>?, @Query absent: MutableSet<BigInteger>?): HttpServerResponse {
+                    ids.add(0)
+                    names.add("x")
+                    numbers?.add(BigInteger.TEN)
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + numbers + absent))
+                }
+
+                @HttpRoute(method = GET, path = "/header")
+                fun header(@Header ids: MutableList<Int>, @Header names: MutableSet<String>, @Header numbers: MutableList<BigInteger>?, @Header absent: MutableSet<BigInteger>?): HttpServerResponse {
+                    ids.add(0)
+                    names.add("x")
+                    numbers?.add(BigInteger.TEN)
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + numbers + absent))
+                }
+            }
+            """.trimIndent()
+        )
+        val reader = HttpServerParameterReader { BigInteger(it) }
+
+        assertThat(module.getHandler("get_query", reader, reader), "GET", "/query?ids=1&ids=2&names=a&numbers=3")
+            .hasStatus(200)
+            .hasBody("[1, 2, 0][a, x][3, 10]null")
+        assertThat(module.getHandler("get_header", reader, reader), request("GET", "/header", "", HttpHeaders.of("ids", "1,2", "names", "a", "numbers", "3")))
+            .hasStatus(200)
+            .hasBody("[1, 2, 0][a, x][3, 10]null")
+    }
+
+    @Test
+    fun testCollectionParametersWithNullableElements() {
+        val module = compile(
+            """
+            @HttpController
+            class Controller {
+                @HttpRoute(method = GET, path = "/query")
+                fun query(@Query ids: MutableList<Int?>, @Query names: Set<String?>, @Query numbers: List<BigInteger?>): HttpServerResponse {
+                    ids.add(null)
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + numbers))
+                }
+
+                @HttpRoute(method = GET, path = "/header")
+                fun header(@Header ids: List<Int?>, @Header names: MutableSet<String?>, @Header numbers: MutableList<BigInteger?>): HttpServerResponse {
+                    names.add(null)
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + numbers))
+                }
+            }
+            """.trimIndent()
+        )
+        val reader = HttpServerParameterReader { BigInteger(it) }
+
+        assertThat(module.getHandler("get_query", reader), "GET", "/query?ids=1&ids=2&names=a&numbers=3")
+            .hasStatus(200)
+            .hasBody("[1, 2, null][a][3]")
+        assertThat(module.getHandler("get_header", reader), request("GET", "/header", "", HttpHeaders.of("ids", "1,2", "names", "a", "numbers", "3")))
+            .hasStatus(200)
+            .hasBody("[1, 2][a, null][3]")
+    }
+
+    @Test
+    fun testCollectionParametersWithCustomReader() {
+        val module = compile(
+            """
+            @HttpController
+            class Controller {
+                @HttpRoute(method = GET, path = "/query")
+                fun query(@Query ids: Collection<String>, @Query names: MutableCollection<String>, @Query groups: MutableList<List<String>>): HttpServerResponse {
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + groups))
+                }
+
+                @HttpRoute(method = GET, path = "/header")
+                fun header(@Header ids: Collection<String>, @Header names: MutableCollection<String>): HttpServerResponse {
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names))
+                }
+            }
+            """.trimIndent()
+        )
+        val reader = HttpServerParameterReader { it.split("-").toMutableList() }
+
+        assertThat(module.getHandler("get_query", reader, reader, reader), "GET", "/query?ids=1-2&names=a-b&groups=1-2&groups=3")
+            .hasStatus(200)
+            .hasBody("[1, 2][a, b][[1, 2], [3]]")
+        assertThat(module.getHandler("get_header", reader, reader), request("GET", "/header", "", HttpHeaders.of("ids", "1-2", "names", "a-b")))
+            .hasStatus(200)
+            .hasBody("[1, 2][a, b]")
     }
 
     @Test

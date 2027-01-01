@@ -330,6 +330,32 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
     }
 
     @Test
+    fun testMutableListWithFinalRowMapper() {
+        val repository = compile(
+            listOf<Any>(), """
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("SELECT count(*) FROM test")
+                @Mapping(TestRowMapper::class)
+                fun test(): MutableList<Int>
+            }
+            
+            """.trimIndent(), """
+            class TestRowMapper : JdbcRowMapper<Int> {
+                override fun apply(rs: ResultSet): Int? {
+                  return 42
+                }
+            }
+            
+            """.trimIndent()
+        )
+        whenever(executor.resultSet.next()).thenReturn(true, true, false)
+        val result = repository.invoke<MutableList<Int>>("test")!!
+        result.add(43)
+        Assertions.assertThat(result).containsExactly(42, 42, 43)
+    }
+
+    @Test
     fun testListWithNonFinalRowMapper() {
         val repository = compile(
             listOf(newGenerated("TestRowMapper")), """

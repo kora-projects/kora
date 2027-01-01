@@ -6,6 +6,8 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
+import io.koraframework.database.symbol.processor.MutableListMappers.fromListMapper
+import io.koraframework.database.symbol.processor.MutableListMappers.isMutableList
 import io.koraframework.database.symbol.processor.jdbc.JdbcTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
@@ -43,6 +45,9 @@ class JdbcTypesExtension() : KoraExtension {
                     return null
                 }
                 if (rowType.declaration.isAnnotationPresent(JdbcTypes.jdbcEntity)) {
+                    if (resultType.isMutableList()) {
+                        return fromListMapper(resolver, type, "_rs -> _mapper.apply(_rs)?.toMutableList()")
+                    }
                     return generatedByProcessor(resolver, rowType.declaration as KSClassDeclaration, "ListJdbcResultSetMapper")
                 }
 

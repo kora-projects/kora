@@ -5,6 +5,8 @@ import io.koraframework.http.client.symbol.processor.AbstractHttpClientTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockito.Mockito
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.verify
 
 class HttpClientQueryParametersTest : AbstractHttpClientTest() {
     @Test
@@ -331,5 +333,39 @@ class HttpClientQueryParametersTest : AbstractHttpClientTest() {
         onRequest("POST", "http://test-url:8080/test?q=test1&q") { rs -> rs }
         client.invoke<Unit>("request", listOf("test1", null))
         Mockito.verify(httpClient).execute(Mockito.argThat { it.uri().toString() == "http://test-url:8080/test?q=test1&q" })
+    }
+
+    @Test
+    fun testMutableCollectionQueryParams() {
+        val client = compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "POST", path = "/test")
+              fun request(@Query list: MutableList<Int>, @Query set: MutableSet<String>, @Query collection: MutableCollection<String>, @Query map: MutableMap<String, String>)
+            }
+            """.trimIndent()
+        )
+
+        onRequest("POST", "http://test-url:8080/test?list=1&list=2&set=a&set=b&collection=c&key=value") { rs -> rs }
+        client.invoke<Unit>("request", mutableListOf(1, 2), mutableSetOf("a", "b"), mutableListOf("c"), mutableMapOf("key" to "value"))
+        verify(httpClient).execute(argThat { it -> it.uri().query == "list=1&list=2&set=a&set=b&collection=c&key=value" })
+    }
+
+    @Test
+    fun testMapQueryParamMutableListString() {
+        val client = compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "POST", path = "/test")
+              fun request(@Query params: Map<String, MutableList<String>>)
+            }
+            """.trimIndent()
+        )
+
+        onRequest("POST", "http://test-url:8080/test?q1=test1&q1=test2") { rs -> rs }
+        client.invoke<Unit>("request", mapOf("q1" to mutableListOf("test1", "test2")))
+        verify(httpClient).execute(argThat { it -> it.uri().query == "q1=test1&q1=test2" })
     }
 }

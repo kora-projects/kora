@@ -23,7 +23,6 @@ import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.query
 import io.koraframework.http.server.symbol.procesor.HttpServerClassNames.stringParameterReader
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
-import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isList
 import io.koraframework.ksp.common.CommonClassNames.isSet
 import io.koraframework.ksp.common.FunctionUtils.isSuspend
@@ -109,7 +108,7 @@ class RouteProcessor {
             when (annotation?.annotationType?.toTypeName()) {
                 query -> {
                     val type = it.expandedType()
-                    if (type.isCollection()) {
+                    if (type.isList() || type.isSet()) {
                         funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addQueryParameterMapper(it)
@@ -118,7 +117,7 @@ class RouteProcessor {
 
                 header -> {
                     val type = it.expandedType()
-                    if (type.isCollection()) {
+                    if (type.isList() || type.isSet()) {
                         funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addHeaderParameterMapper(it)
@@ -190,7 +189,13 @@ class RouteProcessor {
                 funBuilder.generateParameterDeclaration(parameter, parameterAnnotations[index], requestName)
             }
 
-            val params = function.parameters.joinToString(",") { it.name!!.asString() }
+            val params = function.parameters.mapIndexed { index, parameter ->
+                val name = parameter.name!!.asString()
+                when (parameterAnnotations[index]?.annotationType?.toTypeName()) {
+                    query, header -> name + parameter.mutableCopyCall()
+                    else -> name
+                }
+            }.joinToString(",")
             for (param in bodyParams) {
                 val paramName = param.name!!.asString()
                 val paramType = param.type.toTypeName()
@@ -319,7 +324,7 @@ class RouteProcessor {
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
         val parameterTypeName = parameter.expandedTypeName(parameterType)
-        val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName]
+        val supportedTypeExtractor = ExtractorFunctions.header[parameterTypeName.extractorKey()]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
@@ -407,7 +412,7 @@ class RouteProcessor {
         val parameterName = parameter.name!!.asString()
         val parameterType = parameter.expandedType()
         val parameterTypeName = parameter.expandedTypeName(parameterType)
-        val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName]
+        val supportedTypeExtractor = ExtractorFunctions.query[parameterTypeName.extractorKey()]
         if (supportedTypeExtractor != null) {
             addStatement("val %N = %M(%N, %S)", parameterName, supportedTypeExtractor, requestName, name)
             return
@@ -486,6 +491,25 @@ class RouteProcessor {
         return typeName.copy(nullable = nullable)
     }
 
+    private fun TypeName.extractorKey(): TypeName {
+        val collection = when ((this as? ParameterizedTypeName)?.rawType) {
+            LIST, MUTABLE_LIST -> LIST
+            SET, MUTABLE_SET -> SET
+            else -> return this
+        }
+        return collection.parameterizedBy(typeArguments.map { it.copy(nullable = false) }).copy(nullable = isNullable)
+    }
+
+    private fun KSValueParameter.mutableCopyCall(): String {
+        val typeName = expandedTypeName()
+        val call = when ((typeName as? ParameterizedTypeName)?.rawType) {
+            MUTABLE_LIST -> "toMutableList()"
+            MUTABLE_SET -> "toMutableSet()"
+            else -> return ""
+        }
+        return if (typeName.isNullable) "?.$call" else ".$call"
+    }
+
     /** The parameter type with typealiases expanded; nullable if the use site or any expansion step is nullable. */
     private fun KSValueParameter.expandedType(): KSType {
         var type = this.type.resolve()
@@ -522,7 +546,7 @@ class RouteProcessor {
 
     private fun FunSpec.Builder.addStringParameterMapper(knownMappers: Map<TypeName, MemberName>, parameter: KSValueParameter, parameterTypeName: TypeName) {
         val parameterName = parameter.name!!.asString()
-        val extractor = knownMappers[parameterTypeName]
+        val extractor = knownMappers[parameter.expandedTypeName().extractorKey()]
         if (extractor == null) {
             val readerParameterName = "_${parameterName}StringParameterReader"
             addParameter(readerParameterName, stringParameterReader.parameterizedBy(parameterTypeName.copy(false)))

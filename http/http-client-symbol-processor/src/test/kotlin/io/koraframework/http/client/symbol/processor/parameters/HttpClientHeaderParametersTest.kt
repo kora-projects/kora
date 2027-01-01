@@ -237,4 +237,26 @@ class HttpClientHeaderParametersTest : AbstractHttpClientTest() {
                 && !it.headers().has("h-nullable")
         })
     }
+
+    @Test
+    fun testMutableCollectionHeaderParams() {
+        val client = compile(
+            listOf<Any>(), """
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "POST", path = "/test")
+              fun request(@Header list: MutableList<Int>, @Header set: MutableSet<String>, @Header collection: MutableCollection<String>, @Header map: MutableMap<String, String>)
+            }
+            """.trimIndent()
+        )
+
+        onRequest("POST", "http://test-url:8080/test") { rs -> rs }
+        client.invoke<Unit>("request", mutableListOf(1, 2), mutableSetOf("a", "b"), mutableListOf("c"), mutableMapOf("key" to "value"))
+        verify(httpClient).execute(argThat { it ->
+            it.headers().getAll("list") == listOf("1", "2")
+                && it.headers().getAll("set") == listOf("a", "b")
+                && it.headers().getAll("collection") == listOf("c")
+                && it.headers().getAll("key") == listOf("value")
+        })
+    }
 }

@@ -53,4 +53,37 @@ class S3ClientSymbolProcessorTest : AbstractS3ClientTest() {
                 .contains("Remove suspend from the method")
         }
     }
+
+    @Test
+    fun testMutableCollectionKeyIsRejected() {
+        assertThatThrownBy {
+            compile0(
+                listOf(S3ClientSymbolProvider()),
+                """
+                @S3.Client
+                interface Client {
+                    @S3.Delete
+                    fun delete(creds: S3Credentials, @Bucket bucket: String, key: MutableList<String>)
+                }
+                """.trimIndent()
+            )
+        }.isInstanceOfSatisfying(ProcessingErrorException::class.java) {
+            assertThat(it.message).contains("parameter 'key' is a collection")
+        }
+
+        assertThatThrownBy {
+            compile0(
+                listOf(S3ClientSymbolProvider()),
+                """
+                @S3.Client
+                interface Client {
+                    @S3.Delete("files/{key}")
+                    fun delete(creds: S3Credentials, @Bucket bucket: String, key: MutableMap<String, String>)
+                }
+                """.trimIndent()
+            )
+        }.isInstanceOfSatisfying(ProcessingErrorException::class.java) {
+            assertThat(it.message).contains("parameter 'key' is a collection or map")
+        }
+    }
 }
