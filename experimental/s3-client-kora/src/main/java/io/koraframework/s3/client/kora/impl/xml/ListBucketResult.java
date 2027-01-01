@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 import org.xml.sax.SAXException;
 
 import javax.xml.parsers.ParserConfigurationException;
-import javax.xml.parsers.SAXParserFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
@@ -35,8 +34,7 @@ public record ListBucketResult(
 
     public static ListBucketResult fromXml(InputStream is) throws ParserConfigurationException, SAXException, IOException {
         var handler = new ListBucketResultSaxHandler();
-        SAXParserFactory.newDefaultInstance()
-            .newSAXParser()
+        SaxParsers.newParser()
             .parse(is, handler);
 
         return handler.toResult();

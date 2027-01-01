@@ -4,7 +4,6 @@ package io.koraframework.s3.client.kora.impl.xml;
 import org.xml.sax.SAXException;
 
 import javax.xml.parsers.ParserConfigurationException;
-import javax.xml.parsers.SAXParserFactory;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -24,8 +23,7 @@ import java.io.InputStream;
 public record CompleteMultipartUploadResult(String location, String bucket, String key, String etag) {
     public static CompleteMultipartUploadResult fromXml(InputStream is) throws ParserConfigurationException, SAXException, IOException {
         var handler = new CompleteMultipartUploadResultSaxHandler();
-        SAXParserFactory.newDefaultInstance()
-            .newSAXParser()
+        SaxParsers.newParser()
             .parse(is, handler);
 
         return handler.toResult();
