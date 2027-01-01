@@ -12,7 +12,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 
 /**
- * Parsed path template optimized for {@link RadixPathTemplateMatcher}.
+ * Parsed path template optimized for {@link HybridPathTemplateMatcher}.
  *
  * <h2>Representation</h2>
  * <ol>

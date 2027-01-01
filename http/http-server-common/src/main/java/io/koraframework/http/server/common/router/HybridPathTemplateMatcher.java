@@ -12,8 +12,7 @@ import java.util.*;
  *   <li>A mutable {@link Builder} groups registrations by static stem and keeps candidates in
  *       semantic priority order without compiling lookup state after each registration.</li>
  *   <li>Store exact paths as cached match results.</li>
- *   <li>Compile dynamic stems into the same compressed, flat radix layout as
- *       {@link RadixPathTemplateMatcher}.</li>
+ *   <li>Compile dynamic stems into a compressed, flat radix layout.</li>
  *   <li>Choose the terminal strategy from the number and shape of candidates:
  *     <ul>
  *       <li>one candidate: store its holder directly on the radix node, avoiding collection and

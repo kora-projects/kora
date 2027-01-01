@@ -40,8 +40,8 @@ import java.util.Set;
  * delegate so direct, linear, and decision strategies remain semantically identical.</p>
  *
  * <h2>Ordering</h2>
- * <p>Comparison and equivalence delegate to {@link RadixPathTemplate}, keeping candidate priority
- * identical across the Radix and Hybrid implementations.</p>
+ * <p>Comparison and equivalence delegate to {@link RadixPathTemplate}, which owns candidate
+ * priority.</p>
  */
 final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
 
