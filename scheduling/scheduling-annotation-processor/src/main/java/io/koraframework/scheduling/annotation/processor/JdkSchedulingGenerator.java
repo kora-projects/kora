@@ -26,7 +26,6 @@ public class JdkSchedulingGenerator {
     private static final ClassName runOnceJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "RunOnceJob");
     private static final ClassName cronJobClassName = ClassName.get("io.koraframework.scheduling.jdk.job", "CronJob");
     private static final ClassName schedulingJobConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig");
-    private static final ClassName jobTelemetryConfigClassName = ClassName.get("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig");
     private static final ClassName schedulingTelemetryFactoryClassName = ClassName.get("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory");
     private static final ClassName jdkSchedulingExecutor = ClassName.get("io.koraframework.scheduling.jdk", "SchedulingJdkExecutor");
     private final Elements elements;

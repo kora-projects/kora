@@ -6,7 +6,6 @@ import org.testcontainers.containers.output.Slf4jLogConsumer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-import java.net.URI;
 import java.time.Duration;
 
 class RedisContainer extends GenericContainer<RedisContainer> {
@@ -30,9 +29,5 @@ class RedisContainer extends GenericContainer<RedisContainer> {
 
     public Integer getPort() {
         return getMappedPort(PORT_DEFAULT);
-    }
-
-    public URI getUri() {
-        return URI.create(String.format("redis://%s:%s", getHost(), getPort()));
     }
 }

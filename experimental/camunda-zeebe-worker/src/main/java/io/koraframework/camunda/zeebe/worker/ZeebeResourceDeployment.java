@@ -171,10 +171,6 @@ public final class ZeebeResourceDeployment implements Lifecycle {
 
         private ClasspathResourceUtils() {}
 
-        public static Optional<Resource> findResource(String path) {
-            return findResources(path).stream().findFirst();
-        }
-
         public static List<Resource> findResources(Collection<String> paths) {
             return paths.stream()
                 .distinct()

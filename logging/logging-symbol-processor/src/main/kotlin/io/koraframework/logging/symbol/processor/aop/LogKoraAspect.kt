@@ -36,7 +36,6 @@ class LogKoraAspect : KoraAspect {
         private const val DATA_ERROR_FIELD_NAME = "__dataError"
         private const val DATA_PARAMETER_NAME = "data"
         private const val OUT_PARAMETER_NAME = "out"
-        private const val MARKER_GENERATOR_PARAMETER_NAME = "gen"
 
         private const val MESSAGE_IN = ">"
         private const val MESSAGE_OUT = "<"

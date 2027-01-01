@@ -31,10 +31,6 @@ public class KoraRateLimiter implements RateLimiter {
         delegate.acquire();
     }
 
-    RateLimiter delegate() {
-        return this.delegate;
-    }
-
     @Override
     public String toString() {
         return delegate.toString();

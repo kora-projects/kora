@@ -428,9 +428,6 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         }
 
         final int baseLength = this.base.length();
-        if (!this.template) {
-            return path.length() == baseLength;
-        }
         if (this.trailingSlash && path.charAt(path.length() - 1) != '/') {
             return false;
         }
