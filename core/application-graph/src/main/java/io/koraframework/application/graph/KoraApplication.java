@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -25,6 +26,7 @@ public final class KoraApplication {
 
         var keepAliveLock = new ReentrantLock();
         var condition = keepAliveLock.newCondition();
+        var shutdownCompleted = new AtomicBoolean();
         InitializedGraph graph;
         try {
             graph = graphDraw.init();
@@ -64,6 +66,7 @@ public final class KoraApplication {
             } finally {
                 if (keepAlive) {
                     keepAliveLock.lock();
+                    shutdownCompleted.set(true);
                     condition.signalAll();
                     keepAliveLock.unlock();
                 }
@@ -75,7 +78,9 @@ public final class KoraApplication {
         if (keepAlive) {
             keepAliveLock.lock();
             try {
-                condition.await();
+                while (!shutdownCompleted.get()) {
+                    condition.await();
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
