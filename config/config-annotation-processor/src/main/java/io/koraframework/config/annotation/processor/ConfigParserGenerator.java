@@ -51,17 +51,7 @@ public class ConfigParserGenerator {
                 .initializer("new $T()", defaultImplClassName);
             typeBuilder.addField(field.build());
         }
-        var constructor = buildConstructor(typeBuilder, targetType, fields);
-        typeBuilder.addMethod(constructor);
-        typeBuilder.addMethod(buildExtractMethod(element, TypeName.get(targetType), implClassName, fields));
-
-        for (var field : fields) {
-            typeBuilder.addField(FieldSpec.builder(ConfigClassNames.pathElementKey, "_" + field.name() + "_path", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                .initializer(CodeBlock.of("$T.get($S)", ConfigClassNames.pathElement, field.name()))
-                .build());
-            var parseFieldMethod = this.buildParseField(element, field);
-            typeBuilder.addMethod(parseFieldMethod);
-        }
+        addParseMethods(typeBuilder, targetType, element, implClassName, fields);
 
         var configRecord = buildConfigInterfaceRecord(element, fields);
         typeBuilder.addType(configRecord);
@@ -147,6 +137,22 @@ public class ConfigParserGenerator {
     }
 
     public Either<Void, List<ProcessingError>> generateForRecord(DeclaredType targetType) {
+        return generateForClass(targetType, null);
+    }
+
+    public Either<Void, List<ProcessingError>> generateForPojo(DeclaredType targetType) {
+        var element = (TypeElement) targetType.asElement();
+        var implClassName = ClassName.get(element);
+        var hasDefault = CommonUtils.findConstructors(element, m -> m.contains(Modifier.PUBLIC)).stream().anyMatch(e -> e.getParameters().isEmpty());
+        var defaults = hasDefault
+            ? FieldSpec.builder(implClassName, "DEFAULTS", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer(CodeBlock.of("new $T()", implClassName))
+                .build()
+            : null;
+        return generateForClass(targetType, defaults);
+    }
+
+    private Either<Void, List<ProcessingError>> generateForClass(DeclaredType targetType, @Nullable FieldSpec defaults) {
         var element = (TypeElement) targetType.asElement();
         var f = ConfigUtils.parseFields(this.types, element);
         if (f.isRight()) {
@@ -159,18 +165,10 @@ public class ConfigParserGenerator {
             .addSuperinterface(ParameterizedTypeName.get(ConfigClassNames.configValueMapper, TypeName.get(targetType)))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
         var fields = Objects.requireNonNull(f.left());
-        var implClassName = ClassName.get(element);
-        var constructor = buildConstructor(typeBuilder, targetType, fields);
-        typeBuilder.addMethod(constructor);
-        typeBuilder.addMethod(buildExtractMethod(element, TypeName.get(targetType), implClassName, fields));
-
-        for (var field : fields) {
-            typeBuilder.addField(FieldSpec.builder(ConfigClassNames.pathElementKey, "_" + field.name() + "_path", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                .initializer(CodeBlock.of("$T.get($S)", ConfigClassNames.pathElement, field.name()))
-                .build());
-            var parseFieldMethod = this.buildParseField(element, field);
-            typeBuilder.addMethod(parseFieldMethod);
+        if (defaults != null) {
+            typeBuilder.addField(defaults);
         }
+        addParseMethods(typeBuilder, targetType, element, ClassName.get(element), fields);
 
         var packageName = elements.getPackageOf(element).getQualifiedName().toString();
         var javaFile = JavaFile.builder(packageName, typeBuilder.build()).build();
@@ -178,45 +176,16 @@ public class ConfigParserGenerator {
         return Either.left(null);
     }
 
-    public Either<Void, List<ProcessingError>> generateForPojo(DeclaredType targetType) {
-        var element = (TypeElement) targetType.asElement();
-        var f = ConfigUtils.parseFields(this.types, element);
-        if (f.isRight()) {
-            return Either.right(f.right());
-        }
-        var typeName = NameUtils.generatedType(element, ConfigClassNames.configValueMapper);
-        var typeBuilder = TypeSpec.classBuilder(typeName)
-            .addOriginatingElement(element)
-            .addAnnotation(AnnotationUtils.generated(ConfigParserGenerator.class))
-            .addSuperinterface(ParameterizedTypeName.get(ConfigClassNames.configValueMapper, TypeName.get(targetType)))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
-        var fields = Objects.requireNonNull(f.left());
-
-        var implClassName = ClassName.get(element);
-        var hasDefault = CommonUtils.findConstructors(element, m -> m.contains(Modifier.PUBLIC)).stream().anyMatch(e -> e.getParameters().isEmpty());
-        if (hasDefault) {
-            var defaults = FieldSpec.builder(implClassName, "DEFAULTS", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                .initializer(CodeBlock.of("new $T()", implClassName));
-            typeBuilder.addField(defaults.build());
-        }
-
-
-        var constructor = buildConstructor(typeBuilder, targetType, fields);
-        typeBuilder.addMethod(constructor);
+    private void addParseMethods(TypeSpec.Builder typeBuilder, DeclaredType targetType, TypeElement element, ClassName implClassName, List<ConfigUtils.ConfigField> fields) {
+        typeBuilder.addMethod(buildConstructor(typeBuilder, targetType, fields));
         typeBuilder.addMethod(buildExtractMethod(element, TypeName.get(targetType), implClassName, fields));
 
         for (var field : fields) {
             typeBuilder.addField(FieldSpec.builder(ConfigClassNames.pathElementKey, "_" + field.name() + "_path", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
                 .initializer(CodeBlock.of("$T.get($S)", ConfigClassNames.pathElement, field.name()))
                 .build());
-            var parseFieldMethod = this.buildParseField(element, field);
-            typeBuilder.addMethod(parseFieldMethod);
+            typeBuilder.addMethod(buildParseField(element, field));
         }
-
-        var packageName = elements.getPackageOf(element).getQualifiedName().toString();
-        var javaFile = JavaFile.builder(packageName, typeBuilder.build()).build();
-        CommonUtils.safeWriteTo(processingEnv, javaFile);
-        return Either.left(null);
     }
 
     private MethodSpec buildParseField(TypeElement element, ConfigUtils.ConfigField field) {
