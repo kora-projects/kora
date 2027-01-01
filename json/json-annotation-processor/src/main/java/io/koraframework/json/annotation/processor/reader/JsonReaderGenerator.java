@@ -13,7 +13,6 @@ import io.koraframework.json.annotation.processor.reader.ReaderFieldType.KnownTy
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Modifier;
-import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
@@ -274,36 +273,11 @@ public class JsonReaderGenerator {
                 continue;
             }
             if (field.reader() != null) {
-                var fieldName = this.readerFieldName(field);
-                final TypeName fieldType;
-                if (field.reader().mapperClass() != null) {
-                    fieldType = TypeName.get(field.reader().mapperClass());
-                    var readerField = FieldSpec.builder(fieldType, fieldName, Modifier.PRIVATE, Modifier.FINAL);
-                    var readerElement = (TypeElement) this.types.asElement(field.reader().mapperClass());
-                    if (CommonUtils.hasDefaultConstructorAndFinal(readerElement)) {
-                        readerField.addModifiers(Modifier.STATIC);
-                        readerField.initializer("new $T()", fieldType);
-                        typeBuilder.addField(readerField.build());
-                        continue;
-                    }
-                } else {
-                    fieldType = ParameterizedTypeName.get(JsonTypes.jsonReader, field.typeName());
-                }
-                var readerField = FieldSpec.builder(fieldType, fieldName, Modifier.PRIVATE, Modifier.FINAL);
-                var fieldTag = field.reader().toTagAnnotation();
-                if (fieldTag != null) {
-                    readerField.addAnnotation(fieldTag);
-                }
-                typeBuilder.addField(readerField.build());
-                constructor.addParameter(fieldType, fieldName);
-                constructor.addStatement("this.$L = $L", fieldName, fieldName);
+                JsonUtils.addMappedField(typeBuilder, constructor, this.types, field.reader(), this.readerFieldName(field), JsonTypes.jsonReader, field.typeName());
             } else if (field.typeMeta() instanceof ReaderFieldType.UnknownTypeReaderMeta) {
-                var fieldName = this.readerFieldName(field);
                 var fieldType = ParameterizedTypeName.get(JsonTypes.jsonReader, TypeName.get(field.typeMeta().typeMirror()));
-                var readerField = FieldSpec.builder(fieldType, fieldName, Modifier.PRIVATE, Modifier.FINAL);
-                constructor.addParameter(fieldType, fieldName);
-                constructor.addStatement("this.$L = $L", fieldName, fieldName);
-                typeBuilder.addField(readerField.build());
+                var readerField = FieldSpec.builder(fieldType, this.readerFieldName(field), Modifier.PRIVATE, Modifier.FINAL);
+                JsonUtils.addConstructorField(typeBuilder, constructor, readerField.build());
             }
         }
         typeBuilder.addMethod(constructor.build());

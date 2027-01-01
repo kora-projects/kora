@@ -1,7 +1,14 @@
 package io.koraframework.json.annotation.processor;
 
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.FieldSpec;
+import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeSpec;
 import org.jspecify.annotations.Nullable;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
+import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 
@@ -133,6 +140,68 @@ public final class JsonUtils {
             }
         }
         return List.of(element.getSimpleName().toString());
+    }
+
+    public static void requireConcreteClass(TypeElement jsonClass, String mapperKind, String noMapperReason, String abstractProblem) {
+        if (jsonClass.getKind() != ElementKind.CLASS && jsonClass.getKind() != ElementKind.RECORD) {
+            throw new ProcessingErrorException("""
+                Json%1$s can't be generated for type:
+                  %2$s
+
+                Problem:
+                  @Json%1$s can be generated only for concrete classes and records.
+
+                Hint:
+                  Interfaces, annotations, enums, primitives, and arrays %3$s
+
+                Fix:
+                  Move @Json%1$s/@Json to a concrete class or record, or provide a custom Json%1$s<%2$s> component.
+                """.formatted(mapperKind, jsonClass, noMapperReason), jsonClass);
+        }
+        if (jsonClass.getModifiers().contains(Modifier.ABSTRACT)) {
+            throw new ProcessingErrorException("""
+                Json%1$s can't be generated for abstract type:
+                  %2$s
+
+                Problem:
+                  %3$s
+
+                Hint:
+                  Kora can generate %4$ss for concrete classes and records. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
+
+                Fix:
+                  Make the type concrete, use a supported sealed hierarchy, or provide a custom Json%1$s<%2$s> component.
+                """.formatted(mapperKind, jsonClass, abstractProblem, CommonUtils.decapitalize(mapperKind)), jsonClass);
+        }
+    }
+
+    public static void addMappedField(TypeSpec.Builder typeBuilder,
+                                      MethodSpec.Builder constructor,
+                                      Types types,
+                                      CommonUtils.MappingData mapping,
+                                      String fieldName,
+                                      ClassName mapperInterface,
+                                      TypeName valueType) {
+        var mapperClass = mapping.mapperClass();
+        var fieldType = mapperClass != null ? TypeName.get(mapperClass) : ParameterizedTypeName.get(mapperInterface, valueType);
+        var field = FieldSpec.builder(fieldType, fieldName, Modifier.PRIVATE, Modifier.FINAL);
+        if (mapperClass != null && CommonUtils.hasDefaultConstructorAndFinal(types, mapperClass)) {
+            field.addModifiers(Modifier.STATIC);
+            field.initializer("new $T()", fieldType);
+            typeBuilder.addField(field.build());
+            return;
+        }
+        var fieldTag = mapping.toTagAnnotation();
+        if (fieldTag != null) {
+            field.addAnnotation(fieldTag);
+        }
+        addConstructorField(typeBuilder, constructor, field.build());
+    }
+
+    public static void addConstructorField(TypeSpec.Builder typeBuilder, MethodSpec.Builder constructor, FieldSpec field) {
+        typeBuilder.addField(field);
+        constructor.addParameter(field.type(), field.name());
+        constructor.addStatement("this.$L = $L", field.name(), field.name());
     }
 
     public record Discriminator(String field, @Nullable String defaultValue) {}

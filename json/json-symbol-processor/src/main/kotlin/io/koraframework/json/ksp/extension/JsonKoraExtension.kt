@@ -26,30 +26,7 @@ class JsonKoraExtension() : KoraExtension {
         if (tn.rawType == JsonTypes.jsonWriter) {
             val possibleJsonClass = type.arguments[0].type!!.resolve()
             if (tn.typeArguments.first().isNullable) {
-                val jsonWriterDecl = type.declaration as KSClassDeclaration
-                val delegateType = jsonWriterDecl.asType(
-                    listOf(
-                        resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(possibleJsonClass.makeNotNullable()), Variance.INVARIANT)
-                    )
-                )
-                return {
-                    ExtensionResult.CodeBlockResult(
-                        type.declaration,
-                        { args ->
-                            CodeBlock.builder()
-                                .add("\n")
-                                .addStatement("val delegate = %L", args)
-                                .controlFlow("%T<%T> { gen, o ->", JsonTypes.jsonWriter, tn.typeArguments.first()) {
-                                    addStatement("delegate.write(gen, o)")
-                                }
-                                .build()
-                        },
-                        type,
-                        null,
-                        listOf(delegateType),
-                        listOf(null)
-                    )
-                }
+                return nullableDelegate(resolver, type, "gen, o", "delegate.write(gen, o)")
             }
             val possibleJsonClassDeclaration = possibleJsonClass.declaration
             if (possibleJsonClassDeclaration !is KSClassDeclaration) {
@@ -66,30 +43,7 @@ class JsonKoraExtension() : KoraExtension {
                 return null
             }
             if (tn.typeArguments.first().isNullable) {
-                val jsonReaderDecl = type.declaration as KSClassDeclaration
-                val delegateType = jsonReaderDecl.asType(
-                    listOf(
-                        resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(possibleJsonClass.makeNotNullable()), Variance.INVARIANT)
-                    )
-                )
-                return {
-                    ExtensionResult.CodeBlockResult(
-                        type.declaration,
-                        { args ->
-                            CodeBlock.builder()
-                                .add("\n")
-                                .addStatement("val delegate = %L", args)
-                                .controlFlow("%T<%T> { parser ->", JsonTypes.jsonReader, tn.typeArguments.first()) {
-                                    addStatement("delegate.read(parser)")
-                                }
-                                .build()
-                        },
-                        type,
-                        null,
-                        listOf(delegateType),
-                        listOf(null)
-                    )
-                }
+                return nullableDelegate(resolver, type, "parser", "delegate.read(parser)")
             }
             val possibleJsonClassDeclaration = possibleJsonClass.declaration
             if (possibleJsonClassDeclaration !is KSClassDeclaration) {
@@ -104,5 +58,39 @@ class JsonKoraExtension() : KoraExtension {
             return null
         }
         return null
+    }
+
+    private fun nullableDelegate(
+        resolver: Resolver,
+        type: KSType,
+        lambdaParameters: String,
+        delegateCall: String
+    ): () -> ExtensionResult {
+        val valueType = type.arguments[0].type!!.resolve()
+        val mapperTypeName = type.toTypeName() as ParameterizedTypeName
+        val mapperDeclaration = type.declaration as KSClassDeclaration
+        val delegateType = mapperDeclaration.asType(
+            listOf(
+                resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(valueType.makeNotNullable()), Variance.INVARIANT)
+            )
+        )
+        return {
+            ExtensionResult.CodeBlockResult(
+                type.declaration,
+                { args ->
+                    CodeBlock.builder()
+                        .add("\n")
+                        .addStatement("val delegate = %L", args)
+                        .controlFlow("%T<%T> { $lambdaParameters ->", mapperTypeName.rawType, mapperTypeName.typeArguments.first()) {
+                            addStatement(delegateCall)
+                        }
+                        .build()
+                },
+                type,
+                null,
+                listOf(delegateType),
+                listOf(null)
+            )
+        }
     }
 }

@@ -5,6 +5,7 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.json.annotation.processor.JsonTypes;
+import io.koraframework.json.annotation.processor.JsonUtils;
 import io.koraframework.json.annotation.processor.KnownType;
 import io.koraframework.json.annotation.processor.writer.JsonClassWriterMeta.FieldMeta;
 
@@ -30,36 +31,9 @@ public class WriterTypeMetaParser {
     }
 
     public JsonClassWriterMeta parse(TypeElement jsonClass, TypeMirror typeMirror) {
-        if (jsonClass.getKind() != ElementKind.CLASS && jsonClass.getKind() != ElementKind.RECORD) {
-            throw new ProcessingErrorException("""
-                JsonWriter can't be generated for type:
-                  %s
-
-                Problem:
-                  @JsonWriter can be generated only for concrete classes and records.
-
-                Hint:
-                  Interfaces, annotations, enums, primitives, and arrays don't expose object fields that can be written as JSON.
-
-                Fix:
-                  Move @JsonWriter/@Json to a concrete class or record, or provide a custom JsonWriter<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
-        if (jsonClass.getModifiers().contains(Modifier.ABSTRACT)) {
-            throw new ProcessingErrorException("""
-                JsonWriter can't be generated for abstract type:
-                  %s
-
-                Problem:
-                  Abstract classes don't define a complete concrete JSON shape.
-
-                Hint:
-                  Kora can generate writers for concrete classes and records. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
-
-                Fix:
-                  Make the type concrete, use a supported sealed hierarchy, or provide a custom JsonWriter<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
+        JsonUtils.requireConcreteClass(jsonClass, "Writer",
+            "don't expose object fields that can be written as JSON.",
+            "Abstract classes don't define a complete concrete JSON shape.");
 
         var fieldElements = this.parseFields(jsonClass);
         var fieldMetas = new ArrayList<FieldMeta>(fieldElements.size());

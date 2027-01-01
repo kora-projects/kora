@@ -1,15 +1,18 @@
 package io.koraframework.json.ksp
 
 import com.google.devtools.ksp.getAllSuperTypes
+import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.symbol.*
-import com.squareup.kotlinpoet.ParameterizedTypeName
-import com.squareup.kotlinpoet.STAR
-import com.squareup.kotlinpoet.TypeName
+import com.squareup.kotlinpoet.*
+import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.ksp.TypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
+import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
+import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
 import io.koraframework.ksp.common.isJavaRecord
@@ -197,4 +200,101 @@ fun detectSealedHierarchyTypeVariables(jsonClassDeclaration: KSClassDeclaration,
         subtypeArgs.forEach { map[it] = typeName }
     }
     return map
+}
+
+internal fun KSClassDeclaration.requireConcreteClass(mapperKind: String, noMapperReason: String, abstractProblem: String) {
+    if (this.classKind != ClassKind.CLASS) {
+        throw ProcessingErrorException(
+            """
+            Json$mapperKind can't be generated for type:
+              ${this.qualifiedName!!.asString()}
+
+            Problem:
+              @Json$mapperKind can be generated only for concrete classes and data classes.
+
+            Hint:
+              Interfaces, annotations, enums, primitives, and arrays $noMapperReason
+
+            Fix:
+              Move @Json$mapperKind/@Json to a concrete class or data class, or provide a custom Json$mapperKind<${this.qualifiedName!!.asString()}> component.
+            """.trimIndent(),
+            this
+        )
+    }
+    if (this.modifiers.contains(Modifier.ABSTRACT)) {
+        throw ProcessingErrorException(
+            """
+            Json$mapperKind can't be generated for abstract type:
+              ${this.qualifiedName!!.asString()}
+
+            Problem:
+              $abstractProblem
+
+            Hint:
+              Kora can generate ${mapperKind.lowercase()}s for concrete classes and data classes. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
+
+            Fix:
+              Make the type concrete, use a supported sealed hierarchy, or provide a custom Json$mapperKind<${this.qualifiedName!!.asString()}> component.
+            """.trimIndent(),
+            this
+        )
+    }
+}
+
+internal data class AnnotatedFunction(val function: KSFunctionDeclaration, val isStatic: Boolean)
+
+internal fun KSClassDeclaration.findAnnotatedFunction(annotation: ClassName, functionKind: String): AnnotatedFunction? {
+    val companion = this.declarations
+        .filterIsInstance<KSClassDeclaration>()
+        .firstOrNull { it.isCompanionObject }
+    val companionFunctions = companion
+        ?.getAllFunctions()
+        ?.filter { it.isAnnotationPresent(annotation) }
+        ?.map { AnnotatedFunction(it, true) }
+        ?.toList()
+        .orEmpty()
+    val bodyFunctions = this.getAllFunctions()
+        .filter { !it.isConstructor() }
+        .filter { it.isAnnotationPresent(annotation) }
+        .map { AnnotatedFunction(it, false) }
+        .toList()
+    val functions = companionFunctions + bodyFunctions
+    if (functions.size > 1) {
+        throw ProcessingErrorException(
+            "Type ${this.simpleName.asString()} has multiple $functionKind, only one is allowed",
+            functions[1].function
+        )
+    }
+    return functions.firstOrNull()
+}
+
+internal fun TypeSpec.Builder.addMappedProperty(
+    constructor: FunSpec.Builder,
+    name: String,
+    mapping: MappingData,
+    mapperInterface: ClassName,
+    valueType: KSType,
+    typeParameterResolver: TypeParameterResolver
+) {
+    val mapperType = mapping.mapper
+    val fieldType = mapperType?.toTypeName(typeParameterResolver) ?: mapperInterface.parameterizedBy(valueType.toTypeName(typeParameterResolver))
+    val property = PropertySpec.builder(name, fieldType, KModifier.PRIVATE)
+    if (mapperType != null) {
+        val mapperDeclaration = mapperType.declaration as KSClassDeclaration
+        if (!mapperDeclaration.modifiers.contains(Modifier.OPEN)) {
+            val constructors = mapperDeclaration.getConstructors().toList()
+            if (constructors.size == 1) {
+                property.initializer("%T()", fieldType)
+                this.addProperty(property.build())
+                return
+            }
+        }
+    }
+    this.addConstructorProperty(constructor, property.tag(mapping.tag).build())
+}
+
+internal fun TypeSpec.Builder.addConstructorProperty(constructor: FunSpec.Builder, property: PropertySpec) {
+    this.addProperty(property)
+    constructor.addParameter(property.name, property.type)
+    constructor.addStatement("this.%L = %L", property.name, property.name)
 }

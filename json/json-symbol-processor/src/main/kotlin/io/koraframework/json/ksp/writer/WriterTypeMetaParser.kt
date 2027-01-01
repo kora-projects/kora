@@ -10,6 +10,7 @@ import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
 import io.koraframework.json.ksp.JsonTypes
 import io.koraframework.json.ksp.KnownType
 import io.koraframework.json.ksp.findJsonField
+import io.koraframework.json.ksp.requireConcreteClass
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
@@ -26,42 +27,11 @@ class WriterTypeMetaParser(resolver: Resolver) {
     private val knownTypes: KnownType = KnownType(resolver)
 
     fun parse(declaration: KSClassDeclaration): JsonClassWriterMeta {
-        if (declaration.classKind != ClassKind.CLASS) {
-            throw ProcessingErrorException(
-                """
-                JsonWriter can't be generated for type:
-                  ${declaration.qualifiedName!!.asString()}
-
-                Problem:
-                  @JsonWriter can be generated only for concrete classes and data classes.
-
-                Hint:
-                  Interfaces, annotations, enums, primitives, and arrays don't expose object fields that can be written as JSON.
-
-                Fix:
-                  Move @JsonWriter/@Json to a concrete class or data class, or provide a custom JsonWriter<${declaration.qualifiedName!!.asString()}> component.
-                """.trimIndent(),
-                declaration
-            )
-        }
-        if (declaration.modifiers.contains(Modifier.ABSTRACT)) {
-            throw ProcessingErrorException(
-                """
-                JsonWriter can't be generated for abstract type:
-                  ${declaration.qualifiedName!!.asString()}
-
-                Problem:
-                  Abstract classes don't define a complete concrete JSON shape.
-
-                Hint:
-                  Kora can generate writers for concrete classes and data classes. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
-
-                Fix:
-                  Make the type concrete, use a supported sealed hierarchy, or provide a custom JsonWriter<${declaration.qualifiedName!!.asString()}> component.
-                """.trimIndent(),
-                declaration
-            )
-        }
+        declaration.requireConcreteClass(
+            "Writer",
+            "don't expose object fields that can be written as JSON.",
+            "Abstract classes don't define a complete concrete JSON shape."
+        )
 
         val fieldElements = parseFields(declaration)
         val fieldMetas = mutableListOf<JsonClassWriterMeta.FieldMeta>()
