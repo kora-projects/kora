@@ -205,18 +205,13 @@ final class RadixPathTemplate implements Comparable<RadixPathTemplate> {
         }
 
         final Part[] partArray = parts == null ? EMPTY_PARTS : parts.toArray(Part[]::new);
-        final String[] captureNames;
-        if (parameterCount == 0) {
-            captureNames = new String[0];
-        } else {
-            captureNames = new String[parameterCount];
-            int captureIndex = 0;
-            for (var part : partArray) {
-                if (part.parameter) {
-                    captureNames[captureIndex++] = part.value;
-                } else if (part.wildcard) {
-                    captureNames[captureIndex++] = "*";
-                }
+        final String[] captureNames = new String[parameterCount];
+        int captureIndex = 0;
+        for (var part : partArray) {
+            if (part.parameter) {
+                captureNames[captureIndex++] = part.value;
+            } else if (part.wildcard) {
+                captureNames[captureIndex++] = "*";
             }
         }
 

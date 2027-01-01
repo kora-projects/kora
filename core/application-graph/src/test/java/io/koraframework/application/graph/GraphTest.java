@@ -432,7 +432,7 @@ class GraphTest {
     }
 
     @Test
-    void valueOfRefreshLeadsToRefresh() {
+    void refreshReplacesRootObject() {
         var graph = ReferenceGraph.graph();
 
         var oldObject1 = graph.object1();
