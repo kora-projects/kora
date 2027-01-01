@@ -341,7 +341,7 @@ public class JdbcParametersTest extends AbstractJdbcRepositoryTest {
 
     @Test
     public void testMultipleParametersWithSameMapper() {
-        var repository = compileJdbc(List.of(newGeneratedObject("TestMapper")), """
+        compileJdbc(List.of(newGeneratedObject("TestMapper")), """
             import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper;public class TestMapper implements JdbcParameterColumnMapper<String> {
                 @Override
                 public void set(PreparedStatement stmt, int index, String value) throws SQLException {
@@ -361,7 +361,7 @@ public class JdbcParametersTest extends AbstractJdbcRepositoryTest {
 
     @Test
     public void testMultipleParameterFieldsWithSameMapper() {
-        var repository = compileJdbc(List.of(newGeneratedObject("TestMapper")), """
+        compileJdbc(List.of(newGeneratedObject("TestMapper")), """
             import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper;public class TestMapper implements JdbcParameterColumnMapper<TestRecord> {
                 @Override
                 public void set(PreparedStatement stmt, int index, TestRecord value) throws SQLException {

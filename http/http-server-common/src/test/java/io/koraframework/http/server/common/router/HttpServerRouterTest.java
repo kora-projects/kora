@@ -22,7 +22,7 @@ class HttpServerRouterTest {
             handler("GET", "/foo/bar/{otherVariable}/baz")
         );
         var config = config(false);
-        var handler = new HttpServerRouter(handlers, List.of(), config);
+        new HttpServerRouter(handlers, List.of(), config);
     }
 
     @Test
@@ -43,7 +43,7 @@ class HttpServerRouterTest {
             handler("GET", "/foo/bar/{otherVariable}")
         );
         var config = config(false);
-        var handler = new HttpServerRouter(handlers, List.of(), config);
+        new HttpServerRouter(handlers, List.of(), config);
     }
 
     @Test
@@ -63,7 +63,7 @@ class HttpServerRouterTest {
             handler("POST", "/foo/bar/{otherVariable}/")
         );
         var config = config(false);
-        var handler = new HttpServerRouter(handlers, List.of(), config);
+        new HttpServerRouter(handlers, List.of(), config);
     }
 
     @Test
@@ -83,7 +83,7 @@ class HttpServerRouterTest {
             handler("POST", "/foo/bar/{otherVariable}/baz")
         );
         var config = config(false);
-        var handler = new HttpServerRouter(handlers, List.of(), config);
+        new HttpServerRouter(handlers, List.of(), config);
     }
 
     @Test
@@ -103,7 +103,7 @@ class HttpServerRouterTest {
             handler("GET", "/foo/bar")
         );
         var config = config(false);
-        var handler = new HttpServerRouter(handlers, List.of(), config);
+        new HttpServerRouter(handlers, List.of(), config);
     }
 
     @Test
@@ -124,7 +124,7 @@ class HttpServerRouterTest {
             handler("POST", "/foo/bar/")
         );
         var config = config(false);
-        var handler = new HttpServerRouter(handlers, List.of(), config);
+        new HttpServerRouter(handlers, List.of(), config);
     }
 
     @Test

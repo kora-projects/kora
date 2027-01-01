@@ -35,7 +35,7 @@ public class MapJsonReader<T> implements JsonReader<Map<String, T>> {
                 throw new StreamReadException(parser, "Failed to read json object: expected a field name, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
             }
             var fieldName = parser.currentName();
-            token = parser.nextToken();
+            parser.nextToken();
             var element = this.reader.read(parser);
             result.put(fieldName, element);
             token = parser.nextToken();

@@ -42,7 +42,7 @@ class ClientSecuritySchemaGenerator : AbstractKotlinGenerator<Map<String, Any>>(
                 }
 
                 "apiKey" -> {
-                    b.addFunction(buildApiKeyTokenProvider(ctx, authMethod))
+                    b.addFunction(buildApiKeyTokenProvider(authMethod))
                 }
 
                 "oauth2", "openIdConnect" -> {}
@@ -54,7 +54,7 @@ class ClientSecuritySchemaGenerator : AbstractKotlinGenerator<Map<String, Any>>(
         for ((requirement, tag) in security.interceptorTagBySecurityRequirement) {
             warnAboutCombinedHeaderSecurity(tag, requirement, authMethods)
             b.addType(buildAuthGroupInterceptor(tag, requirement.toList(), authMethods))
-            b.addFunction(buildAuthGroupInterceptorComponent(tag, requirement.toList(), authMethods))
+            b.addFunction(buildAuthGroupInterceptorComponent(tag, requirement.toList()))
         }
         return FileSpec.get(apiPackage, b.build())
     }
@@ -120,8 +120,7 @@ class ClientSecuritySchemaGenerator : AbstractKotlinGenerator<Map<String, Any>>(
 
     private fun buildAuthGroupInterceptorComponent(
         interceptorTag: String,
-        security: List<Map<String, Set<String>>>,
-        authMethods: List<CodegenSecurity>
+        security: List<Map<String, Set<String>>>
     ): FunSpec {
         val interceptorClass = ClassName(apiPackage, "ApiSecurity", interceptorTag + "HttpClientInterceptor");
         val b = FunSpec.builder(interceptorTag + "HttpClientInterceptor_component")
@@ -325,7 +324,7 @@ class ClientSecuritySchemaGenerator : AbstractKotlinGenerator<Map<String, Any>>(
             .build()
     }
 
-    private fun buildApiKeyTokenProvider(ctx: Map<String, Any>, authMethod: CodegenSecurity): FunSpec {
+    private fun buildApiKeyTokenProvider(authMethod: CodegenSecurity): FunSpec {
         val configClassName = ClassName(apiPackage, "ApiSecurity", "SecurityConfig");
         val varName = securitySchemeVarName(authMethod.name)
 

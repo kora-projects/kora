@@ -84,7 +84,7 @@ public final class DbSchedulingGenerator {
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
             var configClassName = NameUtils.generatedType(type, method.getSimpleName() + "_Config");
-            var config = configType(type, method, configClassName)
+            var config = configType(method, configClassName)
                 .addMethod(cron == null || cron.isBlank()
                     ? abstractStringMethod("cron")
                     : stringMethod("cron", cron));
@@ -118,7 +118,7 @@ public final class DbSchedulingGenerator {
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
             var configClassName = NameUtils.generatedType(type, method.getSimpleName() + "_Config");
-            var config = configType(type, method, configClassName)
+            var config = configType(method, configClassName)
                 .addMethod(delay == null || delay == 0
                     ? abstractDurationMethod("delay")
                     : durationMethod("delay", delay, unit))
@@ -151,7 +151,7 @@ public final class DbSchedulingGenerator {
         } else {
             var packageName = this.elements.getPackageOf(type).getQualifiedName().toString();
             var configClassName = NameUtils.generatedType(type, method.getSimpleName() + "_Config");
-            var config = configType(type, method, configClassName)
+            var config = configType(method, configClassName)
                 .addMethod(delay == null || delay == 0
                     ? abstractDurationMethod("delay")
                     : durationMethod("delay", delay, unit));
@@ -175,7 +175,7 @@ public final class DbSchedulingGenerator {
             .addAnnotations(SchedulingAnnotationProcessor.conditionalOf(type));
     }
 
-    private TypeSpec.Builder configType(TypeElement type, Element method, String configClassName) {
+    private TypeSpec.Builder configType(Element method, String configClassName) {
         return TypeSpec.interfaceBuilder(configClassName)
             .addOriginatingElement(method)
             .addAnnotation(AnnotationUtils.generated(DbSchedulingGenerator.class))

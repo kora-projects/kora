@@ -158,7 +158,7 @@ public class DbUtils {
                 mappers.add(new DbUtils.Mapper(mapping.mapperClass(), mapperType, mapping.mapperTag(), c -> c));
                 continue;
             }
-            if (parameter instanceof QueryParameter.SimpleParameter sp) {
+            if (parameter instanceof QueryParameter.SimpleParameter) {
                 if (!nativeTypePredicate.test(TypeName.get(parameter.type()))) {
                     var mapperType = ParameterizedTypeName.get(parameterColumnMapper, TypeName.get(parameterType));
                     mappers.add(new DbUtils.Mapper(mapperType, null));

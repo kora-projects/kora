@@ -137,7 +137,7 @@ public class CassandraResultsTest extends AbstractCassandraRepositoryTest {
             }
             """);
 
-        var result = repository.invoke("test");
+        repository.invoke("test");
 
         verify(executor.mockSession).prepareAsync("SELECT count(*) FROM test");
         verify(executor.mockSession).executeAsync(any(Statement.class));
@@ -146,7 +146,7 @@ public class CassandraResultsTest extends AbstractCassandraRepositoryTest {
     @Test
     public void testMultipleMethodsWithSameReturnType() {
         var mapper = Mockito.mock(CassandraResultSetMapper.class);
-        var repository = compileCassandra(List.of(mapper), """
+        compileCassandra(List.of(mapper), """
             @Repository
             public interface TestRepository extends CassandraRepository {
                 @Query("SELECT count(*) FROM test")
@@ -161,7 +161,7 @@ public class CassandraResultsTest extends AbstractCassandraRepositoryTest {
 
     @Test
     public void testMultipleMethodsWithSameMapper() {
-        var repository = compileCassandra(List.of(newGeneratedObject("TestRowMapper")), """
+        compileCassandra(List.of(newGeneratedObject("TestRowMapper")), """
             @Repository
             public interface TestRepository extends CassandraRepository {
                 @Query("SELECT count(*) FROM test")
@@ -187,7 +187,7 @@ public class CassandraResultsTest extends AbstractCassandraRepositoryTest {
     public void testMethodsWithSameName() {
         var mapper1 = Mockito.mock(CassandraResultSetMapper.class);
         var mapper2 = Mockito.mock(CassandraResultSetMapper.class);
-        var repository = compileCassandra(List.of(mapper1, mapper2), """
+        compileCassandra(List.of(mapper1, mapper2), """
             @Repository
             public interface TestRepository extends CassandraRepository {
                 @Query("SELECT count(*) FROM test WHERE test = :test")

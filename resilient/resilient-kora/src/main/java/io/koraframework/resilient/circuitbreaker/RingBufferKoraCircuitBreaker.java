@@ -59,7 +59,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
     private final int windowSize;
     private final AtomicInteger bufferedCalls = new AtomicInteger();
     private final AtomicInteger failedCalls = new AtomicInteger();
-    private final AtomicInteger slowCalls = new AtomicInteger();
     private final AtomicInteger ignoredCalls = new AtomicInteger();
 
     RingBufferKoraCircuitBreaker(String name, CircuitBreakerConfig config, CircuitBreakerPredicate failurePredicate, CircuitBreakerTelemetry telemetry) {
@@ -90,7 +89,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
         return new Snapshot(
             bufferedCalls.get(),
             failedCalls.get(),
-            slowCalls.get(),
             ignoredCalls.get()
         );
     }
@@ -413,11 +411,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
             failedCalls.addAndGet(failureDelta);
         }
 
-        final int slowDelta = slowDelta(newOutcome) - slowDelta(oldOutcome);
-        if (slowDelta != 0) {
-            slowCalls.addAndGet(slowDelta);
-        }
-
         final int ignoredDelta = ignoredDelta(newOutcome) - ignoredDelta(oldOutcome);
         if (ignoredDelta != 0) {
             ignoredCalls.addAndGet(ignoredDelta);
@@ -468,7 +461,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
         sequence.set(0);
         bufferedCalls.set(0);
         failedCalls.set(0);
-        slowCalls.set(0);
         ignoredCalls.set(0);
         windowEpoch.incrementAndGet();
     }
@@ -513,10 +505,6 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
         return outcome == OUTCOME_FAILURE ? 1 : 0;
     }
 
-    private static int slowDelta(int outcome) {
-        return 0;
-    }
-
     private static int ignoredDelta(int outcome) {
         return outcome == OUTCOME_IGNORED ? 1 : 0;
     }
@@ -529,7 +517,7 @@ final class RingBufferKoraCircuitBreaker implements CircuitBreaker {
         }
     }
 
-    record Snapshot(int total, int failures, int slowCalls, int ignored) {}
+    record Snapshot(int total, int failures, int ignored) {}
 
     @Override
     public String toString() {

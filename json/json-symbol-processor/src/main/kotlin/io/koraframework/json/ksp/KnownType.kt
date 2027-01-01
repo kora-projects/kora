@@ -4,9 +4,7 @@ import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSType
 
-class KnownType(private val resolver: Resolver) {
-    private val any = resolver.builtIns.anyType
-    private val nullableAny = resolver.builtIns.anyType.makeNullable()
+class KnownType(resolver: Resolver) {
     private val string = resolver.builtIns.stringType
     private val nullableString = string.makeNullable()
     private val boolean = resolver.builtIns.booleanType

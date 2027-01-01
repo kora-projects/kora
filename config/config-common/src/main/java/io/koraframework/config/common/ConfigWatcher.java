@@ -148,9 +148,7 @@ public class ConfigWatcher implements Lifecycle {
                         this.graph.refresh(this.applicationConfigNode);
                         logger.info("Config refreshed");
                     } catch (Throwable e) {
-                        if (!(e instanceof InterruptedException)) {
-                            logger.warn("Error on checking config for changes", e);
-                        }
+                        logger.warn("Error on checking config for changes", e);
                         try {
                             Thread.sleep(this.checkTime);
                         } catch (InterruptedException ignore) {

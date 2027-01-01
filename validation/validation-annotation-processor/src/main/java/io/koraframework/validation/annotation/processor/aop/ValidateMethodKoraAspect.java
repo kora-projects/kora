@@ -145,11 +145,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
                 builder.beginControlFlow("if (_result == null)");
             }
             builder.add(resultCtxBlock);
-            if (MethodUtils.isCompletionStage(method)) {
-                builder.addStatement("throw new $T(_returnCtx.violates(\"Result must be non null, but was null\"))", ValidTypes.violationException);
-            } else {
-                builder.addStatement("throw new $T(_returnCtx.violates(\"Result must be non null, but was null\"))", ValidTypes.violationException);
-            }
+            builder.addStatement("throw new $T(_returnCtx.violates(\"Result must be non null, but was null\"))", ValidTypes.violationException);
 
             if (haveValidators) {
                 if (isJsonNullable) {
@@ -191,19 +187,13 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             var constraintField = aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
             var constraintResultField = "_returnConstResult_" + i;
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", constraintResultField, constraintField, resultAccessor);
+            builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
             if (isFailFast) {
-                builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
-                if (MethodUtils.isCompletionStage(method)) {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                } else {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                }
-                builder.endControlFlow();
+                builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
             } else {
-                builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField)
-                    .addStatement("_returnViolations.addAll($N)", constraintResultField)
-                    .endControlFlow();
+                builder.addStatement("_returnViolations.addAll($N)", constraintResultField);
             }
+            builder.endControlFlow();
             if (i + 1 < constraints.size()) {
                 builder.add("\n");
             }
@@ -214,19 +204,13 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             var validatorField = validatorField(validated, aspectContext);
             var validatedResultField = "_returnValidatorResult_" + i;
             builder.addStatement("var $N = $N.validate($L, _returnCtx)", validatedResultField, validatorField, resultAccessor);
+            builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField);
             if (isFailFast) {
-                builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField);
-                if (MethodUtils.isCompletionStage(method)) {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                } else {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                }
-                builder.endControlFlow();
+                builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
             } else {
-                builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField)
-                    .addStatement("_returnViolations.addAll($N)", validatedResultField)
-                    .endControlFlow();
+                builder.addStatement("_returnViolations.addAll($N)", validatedResultField);
             }
+            builder.endControlFlow();
             if (i + 1 < validates.size()) {
                 builder.add("\n");
             }
@@ -235,11 +219,7 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         if (haveValidators && !isFailFast) {
             builder.add("\n");
             builder.beginControlFlow("if (!_returnViolations.isEmpty())");
-            if (MethodUtils.isCompletionStage(method)) {
-                builder.addStatement("throw new $T(_returnViolations)", EXCEPTION_TYPE);
-            } else {
-                builder.addStatement("throw new $T(_returnViolations)", EXCEPTION_TYPE);
-            }
+            builder.addStatement("throw new $T(_returnViolations)", EXCEPTION_TYPE);
             builder.endControlFlow();
         }
 

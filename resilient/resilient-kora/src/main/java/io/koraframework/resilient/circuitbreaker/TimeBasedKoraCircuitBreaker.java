@@ -404,7 +404,6 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
     private Snapshot snapshot(long now) {
         long total = 0;
         long failures = 0;
-        long slowCalls = 0;
         long ignored = 0;
         final long minBucketStart = bucketStart(Math.max(0, now - windowDurationNanos));
         for (Bucket bucket : this.buckets) {
@@ -413,11 +412,10 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
                 final Snapshot snapshot = bucket.counters.snapshot();
                 total += snapshot.total();
                 failures += snapshot.failures();
-                slowCalls += snapshot.slowCalls();
                 ignored += snapshot.ignored();
             }
         }
-        return new Snapshot(total, failures, slowCalls, ignored);
+        return new Snapshot(total, failures, ignored);
     }
 
     private void openFromClosed(CircuitBreakerObservation observation, Throwable throwable, long now) {
@@ -500,7 +498,7 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
         }
     }
 
-    record Snapshot(long total, long failures, long slowCalls, long ignored) {}
+    record Snapshot(long total, long failures, long ignored) {}
 
     private interface BucketCounters {
 
@@ -528,13 +526,11 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
 
         private final AtomicLongArray total;
         private final AtomicLongArray failures;
-        private final AtomicLongArray slowCalls;
         private final AtomicLongArray ignored;
 
         private AtomicCounters(int stripes) {
             this.total = new AtomicLongArray(stripes);
             this.failures = new AtomicLongArray(stripes);
-            this.slowCalls = new AtomicLongArray(stripes);
             this.ignored = new AtomicLongArray(stripes);
         }
 
@@ -556,15 +552,13 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
         public Snapshot snapshot() {
             long total = 0;
             long failures = 0;
-            long slowCalls = 0;
             long ignored = 0;
             for (int i = 0; i < this.total.length(); i++) {
                 total += this.total.get(i);
                 failures += this.failures.get(i);
-                slowCalls += this.slowCalls.get(i);
                 ignored += this.ignored.get(i);
             }
-            return new Snapshot(total, failures, slowCalls, ignored);
+            return new Snapshot(total, failures, ignored);
         }
 
         @Override
@@ -572,7 +566,6 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
             for (int i = 0; i < this.total.length(); i++) {
                 total.set(i, 0);
                 failures.set(i, 0);
-                slowCalls.set(i, 0);
                 ignored.set(i, 0);
             }
         }
@@ -582,7 +575,6 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
 
         private final LongAdder total = new LongAdder();
         private final LongAdder failures = new LongAdder();
-        private final LongAdder slowCalls = new LongAdder();
         private final LongAdder ignored = new LongAdder();
 
         @Override
@@ -601,14 +593,13 @@ final class TimeBasedKoraCircuitBreaker implements CircuitBreaker {
 
         @Override
         public Snapshot snapshot() {
-            return new Snapshot(total.sum(), failures.sum(), slowCalls.sum(), ignored.sum());
+            return new Snapshot(total.sum(), failures.sum(), ignored.sum());
         }
 
         @Override
         public void reset() {
             total.reset();
             failures.reset();
-            slowCalls.reset();
             ignored.reset();
         }
     }

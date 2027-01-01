@@ -54,12 +54,12 @@ class ServerResponseMappersGenerator : AbstractKotlinGenerator<OperationsMap>() 
             .returns(Classes.httpServerResponse.asKt())
             .addStatement("require(rs != null)")
         if (operation.responses.size == 1) {
-            m.addCode(buildMapResponse(ctx, operation, operation.responses.single()))
+            m.addCode(buildMapResponse(operation.responses.single()))
         } else {
             m.beginControlFlow("when (rs)")
             for (response in operation.responses) {
                 m.beginControlFlow("is %T -> ", responseClassName.nestedClass(capitalize(operation.operationId) + (if (response.isDefault) "Default" else response.code) + "ApiResponse"))
-                m.addCode(buildMapResponse(ctx, operation, response))
+                m.addCode(buildMapResponse(response))
                 m.endControlFlow()
             }
             m.endControlFlow()
@@ -68,7 +68,7 @@ class ServerResponseMappersGenerator : AbstractKotlinGenerator<OperationsMap>() 
         return b.build()
     }
 
-    private fun buildMapResponse(ctx: OperationsMap, operation: CodegenOperation, rs: CodegenResponse): CodeBlock {
+    private fun buildMapResponse(rs: CodegenResponse): CodeBlock {
         val b = CodeBlock.builder()
         val responseCode = if (hasDynamicStatusCode(rs))
             CodeBlock.of("rs.statusCode")

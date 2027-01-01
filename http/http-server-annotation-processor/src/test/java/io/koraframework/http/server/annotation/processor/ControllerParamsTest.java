@@ -543,7 +543,7 @@ public class ControllerParamsTest extends AbstractHttpControllerTest {
 
     @Test
     void testRequest() {
-        var m = compile("""
+        compile("""
             import io.koraframework.http.server.common.request.HttpServerRequest;@HttpController
             public class Controller {
                 @HttpRoute(method = GET, path = "/request")
@@ -558,7 +558,7 @@ public class ControllerParamsTest extends AbstractHttpControllerTest {
 
     @Test
     void testMappedRequest() {
-        var m = compile("""
+        compile("""
             @HttpController
             public class Controller {
                 @HttpRoute(method = GET, path = "/request")
@@ -596,7 +596,7 @@ public class ControllerParamsTest extends AbstractHttpControllerTest {
 
     @Test
     void testMappedRequestWithMapping() {
-        var m = compile("""
+        compile("""
                 @HttpController
                 public class Controller {
                     @HttpRoute(method = GET, path = "/request")

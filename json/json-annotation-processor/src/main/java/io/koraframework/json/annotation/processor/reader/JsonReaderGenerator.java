@@ -16,7 +16,6 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.PrimitiveType;
-import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
 import java.util.BitSet;
 import java.util.UUID;
@@ -251,9 +250,8 @@ public class JsonReaderGenerator {
     }
 
     private void addReadMethods(TypeSpec.Builder typeBuilder, JsonClassReaderMeta meta) {
-        var fields = meta.fields();
-        for (int i = 0; i < fields.size(); i++) {
-            typeBuilder.addMethod(this.readParamMethod(i, fields.size(), fields.get(i)));
+        for (var field : meta.fields()) {
+            typeBuilder.addMethod(this.readParamMethod(field));
         }
     }
 
@@ -313,7 +311,7 @@ public class JsonReaderGenerator {
         return field.parameter().getSimpleName() + "Reader";
     }
 
-    private MethodSpec readParamMethod(int index, int size, FieldMeta field) {
+    private MethodSpec readParamMethod(FieldMeta field) {
         var method = MethodSpec.methodBuilder(this.readerMethodName(field))
             .addModifiers(Modifier.PRIVATE)
             .addParameter(JsonTypes.jsonParser, "__parser")
@@ -343,7 +341,7 @@ public class JsonReaderGenerator {
                 : CodeBlock.of("");
 
             boolean isJsonNullable = field.typeMeta().isJsonNullable();
-            block.add(readKnownType(field.jsonName(), prefix, suffix, meta.knownType(), isNullable(field), isJsonNullable, meta.typeMirror()));
+            block.add(readKnownType(field.jsonName(), prefix, suffix, meta.knownType(), isNullable(field), isJsonNullable));
             method.addCode(block.build());
             return method.build();
         }
@@ -379,7 +377,7 @@ public class JsonReaderGenerator {
         return "read_" + field.parameter().getSimpleName().toString();
     }
 
-    private CodeBlock readKnownType(String jsonName, CodeBlock prefix, CodeBlock suffix, KnownType.KnownTypesEnum knownType, boolean nullable, boolean jsonNullable, TypeMirror typeMirror) {
+    private CodeBlock readKnownType(String jsonName, CodeBlock prefix, CodeBlock suffix, KnownType.KnownTypesEnum knownType, boolean nullable, boolean jsonNullable) {
         var method = CodeBlock.builder();
         var code = switch (knownType) {
             case STRING -> CodeBlock.of("""

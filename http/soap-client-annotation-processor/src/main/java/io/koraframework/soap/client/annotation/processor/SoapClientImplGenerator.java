@@ -16,7 +16,6 @@ import java.util.function.Function;
 
 public class SoapClientImplGenerator {
 
-    private static final ClassName SYNCHRONOUS_SINK = ClassName.get("reactor.core.publisher", "SynchronousSink");
     private static final ClassName SOAP_CONFIG = ClassName.get("io.koraframework.soap.client.common", "SoapServiceConfig");
     private static final ClassName HTTP_CLIENT = ClassName.get("io.koraframework.http.client.common", "HttpClient");
     private static final ClassName SOAP_TELEMETRY = ClassName.get("io.koraframework.soap.client.common.telemetry", "SoapClientTelemetryFactory");

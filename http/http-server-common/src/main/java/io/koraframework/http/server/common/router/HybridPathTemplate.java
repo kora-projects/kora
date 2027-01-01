@@ -25,10 +25,10 @@ import java.util.Set;
  * </ol>
  *
  * <h2>Matching and allocation</h2>
- * <p>Single-route and explicitly linear buckets use the radix delegate's base-already-matched
- * methods. Decision buckets use segment metadata for structural selection, then this class creates
- * substrings and a compact one- or two-entry parameter map only for the winning route. Routes with
- * more than two captures fall back to the radix generic matcher after structural selection.</p>
+ * <p>Single-route and explicitly linear buckets use the radix delegate's match methods. Decision
+ * buckets use segment metadata for structural selection, then this class creates substrings and a
+ * compact one- or two-entry parameter map only for the winning route. Routes with more than two
+ * captures fall back to the radix generic matcher after structural selection.</p>
  *
  * <h2>Wildcard grammar</h2>
  * <p>{@link RadixPathTemplate#create(String)} accepts at most one {@code *}, only inside the final
@@ -40,8 +40,8 @@ import java.util.Set;
  * delegate so direct, linear, and decision strategies remain semantically identical.</p>
  *
  * <h2>Ordering</h2>
- * <p>Comparison and equivalence delegate to {@link RadixPathTemplate}, keeping candidate priority
- * identical across the Radix and Hybrid implementations.</p>
+ * <p>Comparison and equivalence delegate to {@link RadixPathTemplate}, which owns candidate
+ * priority.</p>
  */
 final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
 
@@ -118,20 +118,20 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
 
     @Nullable
     Map<String, String> matchSingleParameter(String path) {
-        return this.delegate.matchSingleParameter(path, true);
+        return this.delegate.matchSingleParameter(path);
     }
 
     @Nullable
     Map<String, String> matchTwoParameters(String path) {
-        return this.delegate.matchTwoParameters(path, true);
+        return this.delegate.matchTwoParameters(path);
     }
 
     boolean matches(String path, Map<String, String> pathParameters) {
-        return this.delegate.matches(path, pathParameters, true);
+        return this.delegate.matches(path, pathParameters);
     }
 
     boolean matches(String path, Map<String, String> pathParameters, UnroutedHttpRequest.PathParameterExtractor extractor) {
-        return this.delegate.matches(path, pathParameters, true, extractor);
+        return this.delegate.matches(path, pathParameters, extractor);
     }
 
     @Nullable
@@ -166,10 +166,6 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
         return this.delegate.base();
     }
 
-    Set<String> parameterNames() {
-        return this.delegate.parameterNames();
-    }
-
     boolean trailingSlash() {
         return this.trailingSlash;
     }
@@ -177,11 +173,6 @@ final class HybridPathTemplate implements Comparable<HybridPathTemplate> {
     @Nullable
     String wildcardPrefix() {
         return this.delegate.wildcardPrefix();
-    }
-
-    @Nullable
-    String wildcardSuffix() {
-        return this.delegate.wildcardSuffix();
     }
 
     int parameterCount() {

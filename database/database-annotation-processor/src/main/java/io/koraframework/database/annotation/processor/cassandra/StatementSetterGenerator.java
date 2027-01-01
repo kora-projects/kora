@@ -30,7 +30,7 @@ public class StatementSetterGenerator {
                 parameter = batchParameter.parameter();
                 parameterName = "_param_" + parameter.name();
             }
-            if (parameter instanceof QueryParameter.SimpleParameter nativeParameter) {
+            if (parameter instanceof QueryParameter.SimpleParameter) {
                 var isNullable = CommonUtils.isNullable(parameter.variable());
                 var sqlParameter = Objects.requireNonNull(sqlWithParameters.find(i));
                 if (isNullable) {

@@ -360,7 +360,7 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
     @Test
     fun testMultipleMethodsWithSameReturnType() {
         val mapper = Mockito.mock(JdbcResultSetMapper::class.java)
-        val repository = compile(
+        compile(
             listOf(mapper), """
             @Repository
             interface TestRepository : JdbcRepository {
@@ -378,7 +378,7 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
 
     @Test
     fun testMultipleMethodsWithSameMapper() {
-        val repository = compile(
+        compile(
             listOf(newGenerated("TestRowMapper")), """
             @Repository
             interface TestRepository : JdbcRepository {
@@ -408,7 +408,7 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
     fun testMethodsWithSameName() {
         val mapper1 = Mockito.mock(JdbcResultSetMapper::class.java)
         val mapper2 = Mockito.mock(JdbcResultSetMapper::class.java)
-        val repository = compile(
+        compile(
             listOf(mapper1, mapper2), """
             @Repository
             interface TestRepository : JdbcRepository {

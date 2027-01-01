@@ -1,22 +1,20 @@
 package io.koraframework.http.server.common.router;
 
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 
-import static io.koraframework.http.server.common.router.PathTemplateMatcherTestSupport.Implementation;
 import static io.koraframework.http.server.common.router.PathTemplateMatcherTestSupport.Match;
+import static io.koraframework.http.server.common.router.PathTemplateMatcherTestSupport.TestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 class PathTemplateMatcherTests {
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void matchesExactParameterAndWildcardRoutes(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void matchesExactParameterAndWildcardRoutes() {
+        var builder = new TestBuilder();
         var routes = List.of(
             new Route("/", "root"),
             new Route("//", "double-root"),
@@ -75,15 +73,14 @@ class PathTemplateMatcherTests {
 
         for (var testCase : cases) {
             assertThat(matcher.match(testCase.path()))
-                .as("%s path %s", implementation, testCase.path())
+                .as("path %s", testCase.path())
                 .isEqualTo(testCase.expected());
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void preservesRoutePriorityAndBacktracks(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void preservesRoutePriorityAndBacktracks() {
+        var builder = new TestBuilder();
         builder.add("/priority/*", "wildcard");
         builder.add("/priority/{id}", "parameter");
         builder.add("/priority/static", "static");
@@ -117,10 +114,9 @@ class PathTemplateMatcherTests {
         assertThat(matcher.match("/branch/static/missing")).isNull();
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void doesNotLeakCapturesFromRejectedCandidates(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void doesNotLeakCapturesFromRejectedCandidates() {
+        var builder = new TestBuilder();
         builder.add("/foo/{first}/bar", "first");
         builder.add("/foo/{second}/baz", "second");
         builder.add("/foo/{id}/expected", "suffix");
@@ -133,10 +129,9 @@ class PathTemplateMatcherTests {
             .isEqualTo(match("/foo/{id}/expected", Map.of("id", "value"), "suffix"));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void rejectsEmptyParametersAndWrongTrailingSlash(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void rejectsEmptyParametersAndWrongTrailingSlash() {
+        var builder = new TestBuilder();
         builder.add("/single/{id}", "single");
         builder.add("/trailing/{id}/", "trailing");
         builder.add("/suffix/{id}/expected", "suffix");
@@ -150,10 +145,9 @@ class PathTemplateMatcherTests {
         assertThat(matcher.match("/suffix/value/expected/")).isNull();
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void detectsEquivalentTemplatesAndKeepsFirstValue(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void detectsEquivalentTemplatesAndKeepsFirstValue() {
+        var builder = new TestBuilder();
 
         assertThat(builder.add("/", "root")).isNull();
         assertThat(builder.add("/", "ignored"))
@@ -175,10 +169,9 @@ class PathTemplateMatcherTests {
             ));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void distinguishesDifferentPathsAndTrailingSlashForms(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void distinguishesDifferentPathsAndTrailingSlashForms() {
+        var builder = new TestBuilder();
 
         assertThat(builder.add("/foo", "foo")).isNull();
         assertThat(builder.add("/foo/", "foo-trailing")).isNull();
@@ -198,10 +191,9 @@ class PathTemplateMatcherTests {
             ));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void supportsBuilderLookupRemovalCopyAndImmutableSnapshots(Implementation implementation) {
-        var source = implementation.builder();
+    @Test
+    void supportsBuilderLookupRemovalCopyAndImmutableSnapshots() {
+        var source = new TestBuilder();
         source.add("/foo", "foo");
         source.add("/bar/{id}", "bar");
 
@@ -210,7 +202,7 @@ class PathTemplateMatcherTests {
         assertThat(source.get("/missing")).isNull();
         assertThat(source.templates()).containsExactlyInAnyOrder("/foo", "/bar/{id}");
 
-        var target = implementation.builder();
+        var target = new TestBuilder();
         target.addAll(source);
         var firstSnapshot = target.build();
 
@@ -228,10 +220,9 @@ class PathTemplateMatcherTests {
             .isEqualTo(match("/baz/*", Map.of("*", "value"), "baz"));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void normalizesTemplateWithoutLeadingSlash(Implementation implementation) {
-        var builder = implementation.builder();
+    @Test
+    void normalizesTemplateWithoutLeadingSlash() {
+        var builder = new TestBuilder();
         builder.add("foo/{id}", "value");
 
         assertThat(builder.get("/foo/{renamed}")).isEqualTo("value");
@@ -239,11 +230,10 @@ class PathTemplateMatcherTests {
             .isEqualTo(match("/foo/{id}", Map.of("id", "42"), "value"));
     }
 
-    @ParameterizedTest
-    @EnumSource(Implementation.class)
-    void rejectsNullTemplate(Implementation implementation) {
+    @Test
+    void rejectsNullTemplate() {
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> implementation.builder().add(null, "value"))
+            .isThrownBy(() -> new TestBuilder().add(null, "value"))
             .withMessage("Path must be specified");
     }
 

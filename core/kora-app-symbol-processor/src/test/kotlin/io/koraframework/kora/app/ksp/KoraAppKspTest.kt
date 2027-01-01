@@ -35,7 +35,7 @@ class KoraAppKspTest {
     @Test
     fun testGenericCase() {
         val graphDraw = testClass(AppWithComponents::class)
-        val graph = graphDraw.init()
+        graphDraw.init()
         assertThat(graphDraw.nodes).hasSize(5)
     }
 
@@ -130,9 +130,9 @@ class KoraAppKspTest {
         val node2 = graphDraw.nodes[1]
         val node3 = graphDraw.nodes[2]
         val graph = graphDraw.init()
-        val value1 = graph[node1]
-        val value2 = graph[node2]
-        val value3 = graph[node3]
+        graph[node1]
+        graph[node2]
+        graph[node3]
     }
 
     @Test
@@ -396,9 +396,6 @@ class KoraAppKspTest {
             .hasMethods("_component0", "_component1")
             .matches { cls -> !AppWithAppPart.Module::class.java.isAssignableFrom(cls) }
 
-        val targetFile1 = "build/in-test-generated-ksp/sources/" + AppWithAppPart::class.java.name.replace('.', '/') + "SubmoduleImpl.kt"
-        val targetFile2 = "src/test/kotlin/${AppWithAppPartApp::class.java.name.replace('.', '/')}.kt"
-
         val kc2 = KotlinCompilation()
             .withProcessors(listOf(KoraAppProcessorProvider(), KoraSubmoduleProcessorProvider()))
             .withSrc("src/test/kotlin/${AppWithAppPartApp::class.java.name.replace('.', '/')}.kt")
@@ -421,10 +418,6 @@ class KoraAppKspTest {
             .isInterface
             .hasMethods("_component0", "_component1")
             .matches { cls -> !AppWithAppPart.Module::class.java.isAssignableFrom(cls) }
-
-        val targetFile1 = "build/in-test-generated-ksp/sources/" + AppWithAppPart::class.java.name.replace('.', '/') + "SubmoduleImpl.kt"
-        val targetFile2 = "src/test/kotlin/" + AppWithAppPartApp::class.java.name.replace('.', '/') + ".kt"
-
 
         val kc2 = KotlinCompilation()
             .withProcessors(listOf(KoraAppProcessorProvider(), KoraSubmoduleProcessorProvider()))

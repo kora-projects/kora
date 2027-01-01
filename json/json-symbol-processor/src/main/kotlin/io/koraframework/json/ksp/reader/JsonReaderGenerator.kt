@@ -308,9 +308,8 @@ class JsonReaderGenerator(val resolver: Resolver) {
     }
 
     private fun addReadMethods(typeBuilder: TypeSpec.Builder, meta: JsonClassReaderMeta) {
-        val fields: List<JsonClassReaderMeta.FieldMeta> = meta.fields
-        for (i in fields.indices) {
-            typeBuilder.addFunction(this.readParamFunction(i, fields.size, fields[i]))
+        for (field in meta.fields) {
+            typeBuilder.addFunction(this.readParamFunction(field))
         }
     }
 
@@ -318,7 +317,7 @@ class JsonReaderGenerator(val resolver: Resolver) {
         return "_" + field.parameter.name!!.asString() + "_optimized_field_name"
     }
 
-    private fun readParamFunction(index: Int, size: Int, field: JsonClassReaderMeta.FieldMeta): FunSpec {
+    private fun readParamFunction(field: JsonClassReaderMeta.FieldMeta): FunSpec {
         val function = FunSpec.builder(readerMethodName(field))
             .addModifiers(KModifier.PRIVATE)
             .addParameter("__parser", JsonTypes.jsonParser)

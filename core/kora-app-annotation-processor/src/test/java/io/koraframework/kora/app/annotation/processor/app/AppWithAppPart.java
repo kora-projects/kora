@@ -40,11 +40,7 @@ public interface AppWithAppPart {
     @Root
     class Class5 {
 
-        private final String s;
-
-        public Class5(@Nullable String s) {
-            this.s = s;
-        }
+        public Class5(@Nullable String s) {}
     }
 
     @io.koraframework.common.annotation.Module

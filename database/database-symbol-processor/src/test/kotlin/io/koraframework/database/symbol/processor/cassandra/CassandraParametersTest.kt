@@ -294,7 +294,7 @@ class CassandraParametersTest : AbstractCassandraRepositoryTest() {
 
     @Test
     fun testMultipleParametersWithSameMapper() {
-        val repository = compile(
+        compile(
             listOf(newGenerated("TestMapper")), """
             open class TestMapper : CassandraParameterColumnMapper<String> {
                 override fun apply(stmt: SettableByName<*>, index: Int, value: String?) {
@@ -317,7 +317,7 @@ class CassandraParametersTest : AbstractCassandraRepositoryTest() {
 
     @Test
     fun testMultipleParameterFieldsWithSameMapper() {
-        val repository = compile(
+        compile(
             listOf(newGenerated("TestMapper")), """
             open class TestMapper : CassandraParameterColumnMapper<TestRecord> {
                 override fun apply(stmt: SettableByName<*>, index: Int, value: TestRecord?) {

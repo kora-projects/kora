@@ -72,8 +72,6 @@ interface AppWithProcessorExtension {
             if (type != interfaceType) {
                 return null
             }
-            val packageName = interfaceDeclaration.packageName.asString()
-            val typeName = "AppWithExtensionInterface1Impl"
             return generatedByProcessorWithName(resolver, interfaceDeclaration, "AppWithExtensionInterface1Impl")
         }
     }

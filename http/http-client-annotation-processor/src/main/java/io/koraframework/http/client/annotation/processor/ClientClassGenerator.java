@@ -1057,21 +1057,14 @@ public class ClientClassGenerator {
             return List.of();
         }
         return annotations.stream()
-            .map(a -> this.parseMapperData(element, a))
+            .map(a -> this.parseMapperData(a))
             .toList();
     }
 
-    private ResponseCodeMapperData parseMapperData(ExecutableElement method, AnnotationMirror annotation) {
+    private ResponseCodeMapperData parseMapperData(AnnotationMirror annotation) {
         var code = Objects.requireNonNull(AnnotationUtils.<Integer>parseAnnotationValueWithoutDefault(annotation, "code"));
         var type = AnnotationUtils.<TypeMirror>parseAnnotationValueWithoutDefault(annotation, "type");
         var mapper = AnnotationUtils.<DeclaredType>parseAnnotationValueWithoutDefault(annotation, "mapper");
-        if (mapper == null && type == null) {
-            var returnType = method.getReturnType();
-            if (returnType.getKind() == TypeKind.VOID) {
-                returnType = elements.getTypeElement("java.lang.Void").asType();
-            }
-            return new ResponseCodeMapperData(code, null, null);
-        }
         return new ResponseCodeMapperData(code, type, mapper);
     }
 

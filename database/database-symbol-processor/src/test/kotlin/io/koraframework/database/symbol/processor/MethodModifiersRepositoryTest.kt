@@ -29,7 +29,7 @@ class MethodModifiersRepositoryTest : AbstractJdbcRepositoryTest() {
 
     @Test
     fun testInterfacePublicFun() {
-        val repository = compile(listOf<Any>(), """
+        compile(listOf<Any>(), """
             @Repository
             interface TestRepository : JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")
@@ -41,7 +41,7 @@ class MethodModifiersRepositoryTest : AbstractJdbcRepositoryTest() {
 
     @Test
     fun testAbstractClassPublicFun() {
-        val repository = compile(listOf<Any>(), """
+        compile(listOf<Any>(), """
             @Repository
             abstract class TestRepository : JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")
@@ -53,7 +53,7 @@ class MethodModifiersRepositoryTest : AbstractJdbcRepositoryTest() {
 
     @Test
     fun testAbstractClassProtectedFun() {
-        val repository = compile(listOf<Any>(), """
+        compile(listOf<Any>(), """
             @Repository
             abstract class TestRepository : JdbcRepository {
                 @Query("INSERT INTO test(value) VALUES ('value')")

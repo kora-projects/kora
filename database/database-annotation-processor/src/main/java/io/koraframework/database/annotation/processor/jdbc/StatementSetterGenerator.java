@@ -33,7 +33,7 @@ public class StatementSetterGenerator {
                 parameterName = "_i";
                 parameter = batchParameter.parameter();
             }
-            if (parameter instanceof QueryParameter.SimpleParameter nativeParameter) {
+            if (parameter instanceof QueryParameter.SimpleParameter) {
                 var sqlParameter = sqlWithParameters.parameters()
                     .stream()
                     .filter(p -> p.methodIndex() == _i)

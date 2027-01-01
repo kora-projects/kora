@@ -108,13 +108,13 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
             // both are declared: the request content-type picks the body format
             apply.addStatement("var _contentType = rq.headers().getFirst($S)", "content-type");
             apply.beginControlFlow("if (_contentType != null && _contentType.toLowerCase($T.ROOT).startsWith($S))", Locale.class, "multipart/form-data");
-            apply.addCode(mapMultipart(ctx, op, formParamClass));
+            apply.addCode(mapMultipart(op, formParamClass));
             apply.endControlFlow();
-            apply.addCode(mapUrlEncoded(ctx, op, formParamClass));
+            apply.addCode(mapUrlEncoded(op, formParamClass));
         } else if (urlEncodedForm) {
-            apply.addCode(mapUrlEncoded(ctx, op, formParamClass));
+            apply.addCode(mapUrlEncoded(op, formParamClass));
         } else if (multipartForm) {
-            apply.addCode(mapMultipart(ctx, op, formParamClass));
+            apply.addCode(mapMultipart(op, formParamClass));
         } else {
             throw new IllegalArgumentException(missingFormContentTypeError(op));
         }
@@ -158,7 +158,7 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
             """.formatted(operation.operationId);
     }
 
-    private CodeBlock mapMultipart(OperationsMap ctx, CodegenOperation op, ClassName formParamClass) {
+    private CodeBlock mapMultipart(CodegenOperation op, ClassName formParamClass) {
         var b = CodeBlock.builder();
         for (var formParam : op.formParams) {
             if (formParam.isFile && formParam.isArray) {
@@ -291,7 +291,7 @@ public class ServerRequestMapperGenerator extends AbstractJavaGenerator<Operatio
         return b.build();
     }
 
-    private CodeBlock mapUrlEncoded(OperationsMap ctx, CodegenOperation op, ClassName formParamClass) {
+    private CodeBlock mapUrlEncoded(CodegenOperation op, ClassName formParamClass) {
         var b = CodeBlock.builder();
         b.beginControlFlow("try (var _body = rq.body(); var _is = _body.asInputStream())");
         b.addStatement("var _bytes = _is.readAllBytes()");

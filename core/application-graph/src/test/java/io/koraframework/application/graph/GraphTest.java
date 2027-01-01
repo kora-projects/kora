@@ -432,10 +432,9 @@ class GraphTest {
     }
 
     @Test
-    void valueOfRefreshLeadsToRefresh() {
+    void refreshReplacesRootObject() {
         var graph = ReferenceGraph.graph();
 
-        var value1 = graph.graph.valueOf(graph.node1());
         var oldObject1 = graph.object1();
 
         graph.graph.refresh(graph.node1());
@@ -550,7 +549,7 @@ class GraphTest {
         var graph = ReferenceGraph.graph();
         var subgraphDraw = graph.draw.subgraph(List.of(), List.of(graph.object4Node));
         assertThat(subgraphDraw.getNodes()).hasSize(5);
-        var subgraph = subgraphDraw.init();
+        subgraphDraw.init();
     }
 
     @Test
@@ -610,7 +609,6 @@ class GraphTest {
     void testRefreshWithTwoPathes() {
         var draw = new ApplicationGraphDraw(GraphTest.class);
 
-        var object1 = new AtomicReference<>("");
         var object2 = new AtomicReference<>("");
         var object3 = new AtomicReference<>("");
         var object4 = new AtomicReference<>("");
@@ -620,7 +618,7 @@ class GraphTest {
         var n2 = draw.addNode(TestObject.class, null, null, List.of(n1), List.of(n1), List.of(), _ -> object2.get());
         var n3 = draw.addNode(TestObject.class, null, null, List.of(n1), List.of(n1), List.of(), _ -> object3.get());
         var n4 = draw.addNode(TestObject.class, null, null, List.of(n2, n3), List.of(n2, n3), List.of(), _ -> object4.get());
-        var n5 = draw.addNode(TestObject.class, null, null, List.of(n4), List.of(n4), List.of(), _ -> counter.incrementAndGet());
+        draw.addNode(TestObject.class, null, null, List.of(n4), List.of(n4), List.of(), _ -> counter.incrementAndGet());
 
         var graph = draw.init();
 
@@ -643,7 +641,7 @@ class GraphTest {
         var draw = new ApplicationGraphDraw(GraphTest.class);
         var created = new AtomicInteger(0);
         var n1 = draw.addNode(Object.class, null, null, List.of(), List.of(), List.of(), _ -> new UncomparableObject());
-        var n2 = draw.addNode(Object.class, null, null, List.of(n1), List.of(n1), List.of(), _ -> created.incrementAndGet());
+        draw.addNode(Object.class, null, null, List.of(n1), List.of(n1), List.of(), _ -> created.incrementAndGet());
         var graph = draw.init();
 
         graph.refresh(n1);

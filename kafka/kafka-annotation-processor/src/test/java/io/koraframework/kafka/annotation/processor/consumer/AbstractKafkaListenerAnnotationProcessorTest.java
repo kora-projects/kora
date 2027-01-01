@@ -177,20 +177,17 @@ public abstract class AbstractKafkaListenerAnnotationProcessorTest extends Abstr
     }
 
     protected class ListenerModule {
-        private final CompileResult compileResult;
         private final Class<?> controllerClass;
         private final Class<?> moduleClass;
         private final Class<?> tagValue;
 
         protected ListenerModule(CompileResult compileResult) {
-            this.compileResult = compileResult;
             this.controllerClass = Objects.requireNonNull(compileResult.loadClass("KafkaListenerClass"));
             this.moduleClass = Objects.requireNonNull(compileResult.loadClass("KafkaListenerClassModule"));
             this.tagValue = compileResult.loadClass("KafkaListenerClassModule$KafkaListenerClassProcessTag");
         }
 
         protected ListenerModule(CompileResult compileResult, Class<?> tag) {
-            this.compileResult = compileResult;
             this.controllerClass = Objects.requireNonNull(compileResult.loadClass("KafkaListenerClass"));
             this.moduleClass = Objects.requireNonNull(compileResult.loadClass("KafkaListenerClassModule"));
             this.tagValue = tag;
@@ -370,9 +367,7 @@ public abstract class AbstractKafkaListenerAnnotationProcessorTest extends Abstr
                     return AbstractKafkaListenerAnnotationProcessorTest.assertRecord(invocation, i);
                 }
 
-                @SuppressWarnings("unchecked")
                 public RecordsAssert<K, V> assertRecords(int i) {
-                    var records = (ConsumerRecords<K, V>) invocation.getArgument(i, ConsumerRecords.class);
                     return AbstractKafkaListenerAnnotationProcessorTest.assertRecords(invocation, i);
                 }
 

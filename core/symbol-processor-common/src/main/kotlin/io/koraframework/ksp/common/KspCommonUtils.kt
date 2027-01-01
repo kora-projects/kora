@@ -374,16 +374,7 @@ fun KSDeclaration.generatedClass(generatedType: ClassName): String {
 }
 
 fun KSClassDeclaration.generatedClassName(postfix: String): String {
-    val prefix = if (this is KSClassDeclaration && this.simpleName.asString().startsWith("$"))
-        StringBuilder()
-    else
-        StringBuilder("$")
-    var parent = this.parent
-    while (parent != null && parent is KSClassDeclaration) {
-        prefix.insert(1, parent.simpleName.asString() + "_")
-        parent = parent.parent
-    }
-    return prefix.toString() + this.simpleName.asString() + "_" + postfix
+    return this.generatedClass(postfix)
 }
 
 fun <T> measured(name: String, thunk: () -> T): T {

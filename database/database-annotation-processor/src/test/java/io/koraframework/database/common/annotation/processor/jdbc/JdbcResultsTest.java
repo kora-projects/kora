@@ -454,7 +454,7 @@ public class JdbcResultsTest extends AbstractJdbcRepositoryTest {
     @Test
     public void testMultipleMethodsWithSameReturnType() {
         var mapper = Mockito.mock(JdbcResultSetMapper.class);
-        var repository = compileJdbc(List.of(mapper), """
+        compileJdbc(List.of(mapper), """
             @Repository
             public interface TestRepository extends JdbcRepository {
                 @Query("SELECT count(*) FROM test")
@@ -469,7 +469,7 @@ public class JdbcResultsTest extends AbstractJdbcRepositoryTest {
 
     @Test
     public void testMultipleMethodsWithSameMapper() {
-        var repository = compileJdbc(List.of(newGeneratedObject("TestRowMapper")), """
+        compileJdbc(List.of(newGeneratedObject("TestRowMapper")), """
             @Repository
             public interface TestRepository extends JdbcRepository {
                 @Query("SELECT count(*) FROM test")
@@ -495,7 +495,7 @@ public class JdbcResultsTest extends AbstractJdbcRepositoryTest {
     public void testMethodsWithSameName() {
         var mapper1 = Mockito.mock(JdbcResultSetMapper.class);
         var mapper2 = Mockito.mock(JdbcResultSetMapper.class);
-        var repository = compileJdbc(List.of(mapper1, mapper2), """
+        compileJdbc(List.of(mapper1, mapper2), """
             @Repository
             public interface TestRepository extends JdbcRepository {
                 @Query("SELECT count(*) FROM test WHERE test = :test")

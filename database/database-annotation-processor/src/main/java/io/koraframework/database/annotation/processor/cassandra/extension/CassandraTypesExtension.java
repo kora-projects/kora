@@ -48,24 +48,24 @@ public class CassandraTypesExtension implements KoraExtension {
             return null;
         }
         if (ptn.rawType().equals(CassandraTypes.RESULT_SET_MAPPER)) {
-            return this.generateResultSetMapper(roundEnvironment, dt);
+            return this.generateResultSetMapper(dt);
         }
         if (ptn.rawType().equals(CassandraTypes.ASYNC_RESULT_SET_MAPPER)) {
-            return this.generateAsyncResultSetMapper(roundEnvironment, dt);
+            return this.generateAsyncResultSetMapper(dt);
         }
         if (ptn.rawType().equals(CassandraTypes.ROW_MAPPER)) {
-            return this.generateResultRowMapper(roundEnvironment, dt);
+            return this.generateResultRowMapper(dt);
         }
         if (ptn.rawType().equals(CassandraTypes.PARAMETER_COLUMN_MAPPER)) {
-            return this.generateParameterColumnMapper(roundEnvironment, dt);
+            return this.generateParameterColumnMapper(dt);
         }
         if (ptn.rawType().equals(CassandraTypes.RESULT_COLUMN_MAPPER)) {
-            return this.generateRowColumnMapper(roundEnvironment, dt);
+            return this.generateRowColumnMapper(dt);
         }
         return null;
     }
 
-    private KoraExtensionDependencyGenerator generateRowColumnMapper(RoundEnvironment roundEnvironment, DeclaredType dt) {
+    private KoraExtensionDependencyGenerator generateRowColumnMapper(DeclaredType dt) {
         var entityType = dt.getTypeArguments().get(0);
         var element = (TypeElement) this.types.asElement(entityType);
         if (AnnotationUtils.findAnnotation(element, CassandraTypes.UDT_ANNOTATION) != null) {
@@ -81,7 +81,7 @@ public class CassandraTypesExtension implements KoraExtension {
         return null;
     }
 
-    private KoraExtensionDependencyGenerator generateParameterColumnMapper(RoundEnvironment roundEnvironment, DeclaredType dt) {
+    private KoraExtensionDependencyGenerator generateParameterColumnMapper(DeclaredType dt) {
         var entityType = dt.getTypeArguments().get(0);
         var element = (TypeElement) this.types.asElement(entityType);
         if (AnnotationUtils.findAnnotation(element, CassandraTypes.UDT_ANNOTATION) != null) {
@@ -98,7 +98,7 @@ public class CassandraTypesExtension implements KoraExtension {
     }
 
     @Nullable
-    private KoraExtensionDependencyGenerator generateResultRowMapper(RoundEnvironment roundEnvironment, DeclaredType typeMirror) {
+    private KoraExtensionDependencyGenerator generateResultRowMapper(DeclaredType typeMirror) {
         var rowType = typeMirror.getTypeArguments().get(0);
         var rowTypeElement = this.types.asElement(rowType);
         if (AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
@@ -108,16 +108,15 @@ public class CassandraTypesExtension implements KoraExtension {
     }
 
     @Nullable
-    private KoraExtensionDependencyGenerator generateResultSetMapper(RoundEnvironment roundEnvironment, DeclaredType typeMirror) {
+    private KoraExtensionDependencyGenerator generateResultSetMapper(DeclaredType typeMirror) {
         //CassandraResultSetMapper<List<T>>
         var resultType = typeMirror.getTypeArguments().get(0);
         if (!(resultType instanceof DeclaredType dt)) {
             return null;
         }
         if (CommonUtils.isList(resultType)) {
-            var tn = (ParameterizedTypeName) TypeName.get(resultType);
             var rowType = dt.getTypeArguments().get(0);
-            return this.listResultSetMapper(typeMirror, tn, (DeclaredType) rowType);
+            return this.listResultSetMapper((DeclaredType) rowType);
         }
         var rowTypeElement = this.types.asElement(resultType);
         if (AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
@@ -132,7 +131,7 @@ public class CassandraTypesExtension implements KoraExtension {
     }
 
     @Nullable
-    private KoraExtensionDependencyGenerator generateAsyncResultSetMapper(RoundEnvironment roundEnvironment, DeclaredType typeMirror) {
+    private KoraExtensionDependencyGenerator generateAsyncResultSetMapper(DeclaredType typeMirror) {
         //CassandraResultSetMapper<List<T>>
         var listType = typeMirror.getTypeArguments().get(0);
         if (!(listType instanceof DeclaredType dt)) {
@@ -140,7 +139,6 @@ public class CassandraTypesExtension implements KoraExtension {
         }
         if (CommonUtils.isList(listType)) {
             return () -> {
-                var tn = (ParameterizedTypeName) TypeName.get(listType);
                 var rowType = dt.getTypeArguments().get(0);
                 var singleResultSetMapper = findStaticMethod(CassandraTypes.ASYNC_RESULT_SET_MAPPER, "list");
                 var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
@@ -156,7 +154,7 @@ public class CassandraTypesExtension implements KoraExtension {
         };
     }
 
-    private KoraExtensionDependencyGenerator listResultSetMapper(DeclaredType typeMirror, ParameterizedTypeName listType, DeclaredType rowTypeMirror) {
+    private KoraExtensionDependencyGenerator listResultSetMapper(DeclaredType rowTypeMirror) {
         var rowTypeElement = this.types.asElement(rowTypeMirror);
         if (AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
             return KoraExtensionDependencyGenerator.generatedFromWithName(elements, rowTypeElement, NameUtils.generatedType(rowTypeElement, "ListCassandraResultSetMapper"));

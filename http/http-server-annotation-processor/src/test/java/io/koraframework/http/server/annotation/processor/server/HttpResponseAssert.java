@@ -13,7 +13,6 @@ import java.util.Base64;
 public class HttpResponseAssert {
     private final int code;
     private final long contentLength;
-    private final String contentType;
     private final HttpHeaders headers;
     private final byte[] body;
 
@@ -22,7 +21,6 @@ public class HttpResponseAssert {
         this.code = httpResponse.code();
         try (var body = httpResponse.body()) {
             this.contentLength = body == null ? -1 : body.contentLength();
-            this.contentType = body == null ? null : body.contentType();
             this.headers = httpResponse.headers();
             if (body == null) {
                 this.body = new byte[0];

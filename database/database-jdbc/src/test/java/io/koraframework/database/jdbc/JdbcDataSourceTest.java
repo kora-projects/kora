@@ -84,7 +84,6 @@ class JdbcDataSourceTest {
             INSERT INTO %s(value) VALUES ('test2');
             """.formatted(tableName, tableName, tableName));
 
-        var id = "SELECT * FROM %s WHERE value = :value".formatted(tableName);
         var sql = "SELECT * FROM %s WHERE value = ?".formatted(tableName);
         record Entity(long id, String value) {}
 
@@ -109,7 +108,6 @@ class JdbcDataSourceTest {
     void testTransaction(PostgresParams params) throws SQLException {
         var tableName = "test_table_" + PostgresTestContainer.randomName("test_table");
         params.execute("CREATE TABLE %s(id BIGSERIAL, value VARCHAR);".formatted(tableName));
-        var id = "INSERT INTO %s(value) VALUES ('test1');".formatted(tableName);
         var sql = "INSERT INTO %s(value) VALUES ('test1');".formatted(tableName);
         PostgresParams.ResultSetMapper<List<String>, RuntimeException> extractor = rs -> {
             var result = new ArrayList<String>();

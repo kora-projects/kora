@@ -73,11 +73,7 @@ public interface AppWithAllOfComponents {
     class Class2 extends Superclass implements SomeInterface {}
 
     class Class3 extends Superclass {
-        private final Class4 class4;
-
-        public Class3(Class4 class4) {
-            this.class4 = class4;
-        }
+        public Class3(Class4 class4) {}
     }
 
 

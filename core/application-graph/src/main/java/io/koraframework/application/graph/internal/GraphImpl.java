@@ -110,8 +110,6 @@ public final class GraphImpl implements InitializedGraph {
     @Override
     public void refresh(Node<?> fromNodeRaw) {
         var fromNode = toImpl(draw, fromNodeRaw);
-        var root = new BitSet(this.objects.length());
-        root.set(fromNode.index);
         this.initLock.lock();
         try {
             if (this.released) {
@@ -134,8 +132,6 @@ public final class GraphImpl implements InitializedGraph {
 
     @Override
     public void init() {
-        var root = new BitSet(this.objects.length());
-        root.set(0, this.objects.length());
         this.initLock.lock();
 
         try {

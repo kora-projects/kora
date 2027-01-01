@@ -93,7 +93,7 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
     @Test
     fun testMultipleMethodsWithSameReturnType() {
         val mapper = Mockito.mock(CassandraResultSetMapper::class.java)
-        val repository = compile(
+        compile(
             listOf(mapper), """
             @Repository
             interface TestRepository : CassandraRepository {
@@ -111,7 +111,7 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
 
     @Test
     fun testMultipleMethodsWithSameMapper() {
-        val repository = compile(
+        compile(
             listOf(newGenerated("TestRowMapper")), """
             @Repository
             interface TestRepository : CassandraRepository {
@@ -141,7 +141,7 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
     fun testMethodsWithSameName() {
         val mapper1 = Mockito.mock(CassandraResultSetMapper::class.java)
         val mapper2 = Mockito.mock(CassandraResultSetMapper::class.java)
-        val repository = compile(
+        compile(
             listOf(mapper1, mapper2), """
             @Repository
             interface TestRepository : CassandraRepository {

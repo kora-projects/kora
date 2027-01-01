@@ -74,7 +74,7 @@ public final class ZeebeWorkerAnnotationProcessor extends AbstractKoraProcessor 
                 .addSuperinterface(CLASS_KORA_WORKER);
 
             final MethodSpec methodConstructor = getMethodConstructor(ownerType, method, implSpecBuilder, variables);
-            final MethodSpec methodFetchVariables = getMethodFetchVariables(method, variables);
+            final MethodSpec methodFetchVariables = getMethodFetchVariables(variables);
             if (methodFetchVariables != null) {
                 implSpecBuilder.addMethod(methodFetchVariables);
             }
@@ -86,7 +86,7 @@ public final class ZeebeWorkerAnnotationProcessor extends AbstractKoraProcessor 
                 throw new ProcessingErrorException("Async invocation is not supported", method);
             }
 
-            specBuilder.addMethod(getMethodHandler(ownerType, method, variables));
+            specBuilder.addMethod(getMethodHandler(method, variables));
 
             var spec = specBuilder.build();
             try {
@@ -103,7 +103,7 @@ public final class ZeebeWorkerAnnotationProcessor extends AbstractKoraProcessor 
         return Objects.requireNonNull(AnnotationUtils.<String>parseAnnotationValueWithoutDefault(ann, "value"));
     }
 
-    private MethodSpec getMethodHandler(TypeElement ownerType, ExecutableElement method, List<Variable> variables) {
+    private MethodSpec getMethodHandler(ExecutableElement method, List<Variable> variables) {
         MethodSpec.Builder methodBuilder = MethodSpec.methodBuilder("handle")
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(Override.class)
@@ -192,7 +192,7 @@ public final class ZeebeWorkerAnnotationProcessor extends AbstractKoraProcessor 
     }
 
     @Nullable
-    private MethodSpec getMethodFetchVariables(ExecutableElement method, List<Variable> variables) {
+    private MethodSpec getMethodFetchVariables(List<Variable> variables) {
         if (variables.stream().noneMatch(v -> v.isVar)) {
             return null;
         }

@@ -25,7 +25,7 @@ public class GenericsTest extends AbstractJsonAnnotationProcessorTest {
         var r2 = Mockito.mock(JsonReader.class);
         var w1 = Mockito.mock(JsonWriter.class);
         var w2 = Mockito.mock(JsonWriter.class);
-        var m1 = mapper("TestRecord", List.of(r1, r2), List.of(w1, w2));
+        mapper("TestRecord", List.of(r1, r2), List.of(w1, w2));
     }
 
     @Test

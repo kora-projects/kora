@@ -24,14 +24,12 @@ import static io.koraframework.logging.annotation.processor.aop.LogAspectUtils.*
 public class LogAspect implements KoraAspect {
 
     private static final String RESULT_VAR_NAME = "__result";
-    private static final String ELEMENT_VAR_NAME = "__element";
     private static final String ERROR_VAR_NAME = "__error";
     private static final String DATA_IN_VAR_NAME = "__dataIn";
     private static final String DATA_OUT_VAR_NAME = "__dataOut";
     private static final String DATA_ERROR_VAR_NAME = "__dataError";
     private static final String MESSAGE_IN = ">";
     private static final String MESSAGE_OUT = "<";
-    private static final String MESSAGE_OUT_ELEMENT = "<<<";
 
     private final ProcessingEnvironment env;
 

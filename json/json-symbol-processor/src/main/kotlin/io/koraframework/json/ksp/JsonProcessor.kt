@@ -21,9 +21,9 @@ import io.koraframework.json.ksp.writer.WriterTypeMetaParser
 
 class JsonProcessor(
     private val resolver: Resolver,
-    private val logger: KSPLogger,
+    logger: KSPLogger,
     private val codeGenerator: CodeGenerator,
-    private val knownType: KnownType,
+    knownType: KnownType,
 ) {
     private val readerTypeMetaParser = ReaderTypeMetaParser(knownType, logger)
     private val writerTypeMetaParser = WriterTypeMetaParser(resolver)

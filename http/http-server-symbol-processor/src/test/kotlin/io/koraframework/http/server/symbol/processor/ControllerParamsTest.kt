@@ -487,7 +487,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
 
     @Test
     fun testRequest() {
-        val m = compile(
+        compile(
             """
             @HttpController
             class Controller {
@@ -504,7 +504,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
 
     @Test
     fun testMappedRequestSuspend() {
-        val m = compile(
+        compile(
             """
             @HttpController
             class Controller {
@@ -527,7 +527,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
 
     @Test
     fun testMappedRequest() {
-        val m = compile(
+        compile(
             """
             @HttpController
             class Controller {
@@ -567,7 +567,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
 
     @Test
     fun testMappedRequestWithMappingSuspend() {
-        val m = compile(
+        compile(
             """
             @HttpController
             class Controller {
@@ -591,7 +591,7 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
 
     @Test
     fun testMappedRequestWithMapping() {
-        val m = compile(
+        compile(
             """
             @HttpController
             class Controller {

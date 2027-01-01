@@ -144,7 +144,7 @@ class JsonAnnotationProcessorTest {
             }
             """;
 
-        var object = fromJson(writer, newJson);
+        fromJson(writer, newJson);
     }
 
     @Test

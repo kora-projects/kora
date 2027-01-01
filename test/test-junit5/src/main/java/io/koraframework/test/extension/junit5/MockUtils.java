@@ -28,10 +28,6 @@ final class MockUtils {
         return isMockitoAvailable;
     }
 
-    static boolean isMockkAvailable() {
-        return isMockkAvailable;
-    }
-
     static boolean haveKotlinReflect() {
         return isClassPresent("kotlin.reflect.jvm.ReflectJvmMapping");
     }

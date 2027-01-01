@@ -14,7 +14,7 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
             if (responses.isEmpty()) continue
             val responseClassName = className.nestedClass(capitalize(operation.operationId) + "ApiResponse")
             if (operation.responses.size == 1) {
-                b.addType(response(ctx, responseClassName, operation.responses.single(), null))
+                b.addType(response(responseClassName, operation.responses.single(), null))
             } else {
                 val t = TypeSpec.interfaceBuilder(responseClassName)
                     .addAnnotation(generated())
@@ -27,7 +27,7 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
                     else
                         capitalize(operation.operationId) + response.code + "ApiResponse"
                     val codeResponseName = responseClassName.nestedClass(codeResponseClassName)
-                    t.addType(response(ctx, codeResponseName, response, sharedResponses[response.dataType]))
+                    t.addType(response(codeResponseName, response, sharedResponses[response.dataType]))
                 }
                 b.addType(t.build())
             }
@@ -35,7 +35,7 @@ class ApiResponseGenerator : AbstractKotlinGenerator<OperationsMap>() {
         return FileSpec.get(apiPackage, b.build())
     }
 
-    private fun response(ctx: OperationsMap, name: ClassName, response: CodegenResponse, sharedResponse: SharedResponse?): TypeSpec {
+    private fun response(name: ClassName, response: CodegenResponse, sharedResponse: SharedResponse?): TypeSpec {
         val t = TypeSpec.classBuilder(name)
             .addAnnotation(generated())
             .addKdoc("%L (status code %L)", response.message, response.code)

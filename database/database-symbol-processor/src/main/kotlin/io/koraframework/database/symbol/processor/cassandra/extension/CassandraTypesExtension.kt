@@ -8,7 +8,6 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
-import io.koraframework.database.symbol.processor.cassandra.CassandraEntityGenerator
 import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
@@ -20,7 +19,6 @@ import io.koraframework.ksp.common.KspCommonUtils.parametrized
 //CassandraRowMapper<T>
 //CassandraResultSetMapper<List<T>>
 class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, val codeGenerator: CodeGenerator) : KoraExtension {
-    private val entityGenerator = CassandraEntityGenerator(codeGenerator)
 
     override fun getDependencyGenerator(resolver: Resolver, type: KSType, tag: String?): (() -> ExtensionResult)? {
         if (tag != null) return null
