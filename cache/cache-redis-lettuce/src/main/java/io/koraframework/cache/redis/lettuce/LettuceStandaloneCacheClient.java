@@ -73,70 +73,14 @@ public class LettuceStandaloneCacheClient implements RedisCacheClient, Lifecycle
         return commands.getex(key, GetExArgs.Builder.px(expireAfterMillis)).toCompletableFuture().join();
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public Map<byte[], byte[]> getex(Collection<byte[]> keys, long expireAfterMillis) {
-        return pool.acquire().thenCompose(connection -> {
-            connection.setAutoFlushCommands(false);
-
-            List<CompletableFuture<?>> futures = new ArrayList<>();
-
-            var async = connection.async();
-            for (byte[] key : keys) {
-                var future = async.getex(key, GetExArgs.Builder.px(expireAfterMillis))
-                    .thenApply(v -> (v == null) ? null : Map.entry(key, v))
-                    .toCompletableFuture();
-
-                futures.add(future);
-            }
-
-            connection.flushCommands();
-            connection.setAutoFlushCommands(true);
-
-            return pool.release(connection)
-                .thenCompose(_v -> CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)))
-                .thenApply(_void -> futures.stream()
-                    .map(f -> f.getNow(null))
-                    .filter(Objects::nonNull)
-                    .map(v -> ((Map.Entry<byte[], byte[]>) v))
-                    .collect(Collectors.toMap(Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (k1, k2) -> k2,
-                        LinkedHashMap::new)));
-        }).join();
+        return LettuceCacheUtils.getex(pool, StatefulRedisConnection::async, keys, expireAfterMillis);
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public Map<byte[], byte[]> getex(byte[][] keys, long expireAfterMillis) {
-        return pool.acquire().thenCompose(connection -> {
-            connection.setAutoFlushCommands(false);
-
-            List<CompletableFuture<?>> futures = new ArrayList<>();
-
-            var async = connection.async();
-            for (byte[] key : keys) {
-                var future = async.getex(key, GetExArgs.Builder.px(expireAfterMillis))
-                    .thenApply(v -> (v == null) ? null : Map.entry(key, v))
-                    .toCompletableFuture();
-
-                futures.add(future);
-            }
-
-            connection.flushCommands();
-            connection.setAutoFlushCommands(true);
-
-            return pool.release(connection)
-                .thenCompose(_v -> CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)))
-                .thenApply(_void -> futures.stream()
-                    .map(f -> f.getNow(null))
-                    .filter(Objects::nonNull)
-                    .map(v -> ((Map.Entry<byte[], byte[]>) v))
-                    .collect(Collectors.toMap(Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (k1, k2) -> k2,
-                        LinkedHashMap::new)));
-        }).join();
+        return LettuceCacheUtils.getex(pool, StatefulRedisConnection::async, Arrays.asList(keys), expireAfterMillis);
     }
 
     @Override
