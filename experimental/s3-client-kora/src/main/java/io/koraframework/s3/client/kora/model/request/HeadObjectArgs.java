@@ -7,6 +7,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
+
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.appendQueryParameter;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.sseCustomerHeaders;
 
 /**
  * @see <a href="HeadObject">https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html</a>
@@ -149,127 +154,37 @@ public class HeadObjectArgs {
     public String checksumMode;
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.ifMatch != null) {
-            headers.add("if-match", this.ifMatch);
-        }
-        if (this.ifModifiedSince != null) {
-            headers.add("if-modified-since", this.ifModifiedSince);
-        }
-        if (this.ifNoneMatch != null) {
-            headers.add("if-none-match", this.ifNoneMatch);
-        }
-        if (this.ifUnmodifiedSince != null) {
-            headers.add("if-unmodified-since", this.ifUnmodifiedSince);
-        }
-        if (this.range != null) {
-            headers.add("range", this.range.toRangeValue());
-        }
-        if (this.sseCustomerAlgorithm != null) {
-            headers.add("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.add("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.add("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.checksumMode != null) {
-            headers.add("x-amz-checksum-mode", this.checksumMode);
-        }
+        this.forEachHeader(headers::add);
     }
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.ifMatch != null) {
-            headers.put("if-match", this.ifMatch);
-        }
-        if (this.ifModifiedSince != null) {
-            headers.put("if-modified-since", this.ifModifiedSince);
-        }
-        if (this.ifNoneMatch != null) {
-            headers.put("if-none-match", this.ifNoneMatch);
-        }
-        if (this.ifUnmodifiedSince != null) {
-            headers.put("if-unmodified-since", this.ifUnmodifiedSince);
-        }
+        this.forEachHeader(headers::put);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        header(headers, "if-match", this.ifMatch);
+        header(headers, "if-modified-since", this.ifModifiedSince);
+        header(headers, "if-none-match", this.ifNoneMatch);
+        header(headers, "if-unmodified-since", this.ifUnmodifiedSince);
         if (this.range != null) {
-            headers.put("range", this.range.toRangeValue());
+            headers.accept("range", this.range.toRangeValue());
         }
-        if (this.sseCustomerAlgorithm != null) {
-            headers.put("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.put("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.put("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.checksumMode != null) {
-            headers.put("x-amz-checksum-mode", this.checksumMode);
-        }
+        sseCustomerHeaders(headers, this.sseCustomerAlgorithm, this.sseCustomerKey, this.sseCustomerKeyMD5);
+        header(headers, "x-amz-request-payer", this.requestPayer);
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
+        header(headers, "x-amz-checksum-mode", this.checksumMode);
     }
 
     public StringBuilder toQueryString() {
         var sb = new StringBuilder();
-        if (this.partNumber != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("partNumber=").append(this.partNumber);
-        }
-        if (this.responseCacheControl != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-cache-control=").append(this.responseCacheControl);
-        }
-        if (this.responseContentDisposition != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-disposition=").append(this.responseContentDisposition);
-        }
-        if (this.responseContentEncoding != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-encoding=").append(this.responseContentEncoding);
-        }
-        if (this.responseContentLanguage != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-language=").append(this.responseContentLanguage);
-        }
-        if (this.responseContentType != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-content-type=").append(this.responseContentType);
-        }
-        if (this.responseExpires != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("response-expires=").append(this.responseExpires);
-        }
-        if (this.versionId != null) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append("versionId").append(this.versionId);
-        }
+        appendQueryParameter(sb, "partNumber=", this.partNumber);
+        appendQueryParameter(sb, "response-cache-control=", this.responseCacheControl);
+        appendQueryParameter(sb, "response-content-disposition=", this.responseContentDisposition);
+        appendQueryParameter(sb, "response-content-encoding=", this.responseContentEncoding);
+        appendQueryParameter(sb, "response-content-language=", this.responseContentLanguage);
+        appendQueryParameter(sb, "response-content-type=", this.responseContentType);
+        appendQueryParameter(sb, "response-expires=", this.responseExpires);
+        appendQueryParameter(sb, "versionId", this.versionId);
         return sb;
     }
 

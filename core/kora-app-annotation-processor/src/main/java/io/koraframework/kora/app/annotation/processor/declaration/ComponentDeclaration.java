@@ -286,20 +286,16 @@ public sealed interface ComponentDeclaration {
     }
 
     static ComponentDeclaration fromAnnotated(ProcessingContext ctx, TypeElement typeElement) {
-        var constructors = CommonUtils.findConstructors(typeElement, m -> m.contains(Modifier.PUBLIC));
-        if (constructors.size() != 1) {
-            throw new ProcessingErrorException("""
-                @Component class must have exactly one public constructor:
-                  class: %s
-                  found: %s
+        var constructor = CommonUtils.findSinglePublicConstructor(typeElement, constructors -> new ProcessingErrorException("""
+            @Component class must have exactly one public constructor:
+              class: %s
+              found: %s
 
-                Fix:
-                  - Keep one public constructor.
-                  - Make extra constructors non-public.
-                  - Move complex construction logic to a module method.
-                """.formatted(typeElement.getQualifiedName(), DependencySourceFormatter.constructors(constructors)).stripTrailing(), typeElement);
-        }
-        var constructor = constructors.get(0);
+            Fix:
+              - Keep one public constructor.
+              - Make extra constructors non-public.
+              - Move complex construction logic to a module method.
+            """.formatted(typeElement.getQualifiedName(), DependencySourceFormatter.constructors(constructors)).stripTrailing(), typeElement));
         var type = typeElement.asType();
         if (TypeParameterUtils.hasRawTypes(type)) {
             ctx.messager.printMessage(Diagnostic.Kind.WARNING, """

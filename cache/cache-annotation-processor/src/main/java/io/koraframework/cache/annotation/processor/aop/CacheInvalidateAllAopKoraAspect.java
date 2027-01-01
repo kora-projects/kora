@@ -17,10 +17,8 @@ import static io.koraframework.cache.annotation.processor.CacheOperationUtils.AN
 
 public class CacheInvalidateAllAopKoraAspect extends AbstractAopCacheAspect {
 
-    private final ProcessingEnvironment env;
-
     public CacheInvalidateAllAopKoraAspect(ProcessingEnvironment env) {
-        this.env = env;
+        super(env);
     }
 
     @Override

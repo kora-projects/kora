@@ -6,10 +6,13 @@ import io.koraframework.scheduling.common.telemetry.SchedulingTelemetry;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetryConfig;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultSchedulingTelemetryFactory implements SchedulingTelemetryFactory {
 
@@ -17,14 +20,7 @@ public class DefaultSchedulingTelemetryFactory implements SchedulingTelemetryFac
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
     private final SchedulingTelemetryConfig config;
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultSchedulingLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultSchedulingMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultSchedulingMetricsFactory, DefaultSchedulingLoggerFactory> signals;
 
     public DefaultSchedulingTelemetryFactory(SchedulingTelemetryConfig config,
                                              @Nullable Tracer tracer,
@@ -32,44 +28,28 @@ public class DefaultSchedulingTelemetryFactory implements SchedulingTelemetryFac
                                              @Nullable DefaultSchedulingLoggerFactory loggerFactory,
                                              @Nullable DefaultSchedulingMetricsFactory metricsFactory) {
         this.config = config;
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultSchedulingMetricsFactory.INSTANCE), NoopSchedulingMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultSchedulingLoggerFactory.INSTANCE), NoopSchedulingLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public SchedulingTelemetry get(String schedulerType, @Nullable String jobConfigPath, SchedulingJobConfig.@Nullable JobTelemetryConfig jobTelemetryConfig, Class<?> jobClass, String jobMethod) {
         var config = new SchedulingJobTelemetryConfig(this.config, jobTelemetryConfig);
 
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return new NoopSchedulingTelemetry(jobClass, jobMethod);
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-
-        final DefaultSchedulingMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultSchedulingMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopSchedulingMetricsFactory.INSTANCE;
-        }
-
-        final DefaultSchedulingLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultSchedulingLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopSchedulingLoggerFactory.INSTANCE;
-        }
-
-        return build(schedulerType, jobConfigPath, jobClass, jobMethod, config, tracer, meterRegistry, enabledLoggerFactory, enabledMetricsFactory);
+        return build(
+            schedulerType, jobConfigPath, jobClass, jobMethod, config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.loggerFactory(config),
+            this.signals.metricsFactory(config)
+        );
     }
 
     protected SchedulingTelemetry build(String schedulerType,

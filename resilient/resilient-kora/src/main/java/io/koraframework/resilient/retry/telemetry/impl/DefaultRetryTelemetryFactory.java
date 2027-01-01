@@ -2,49 +2,45 @@ package io.koraframework.resilient.retry.telemetry.impl;
 
 import io.koraframework.resilient.retry.telemetry.*;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultRetryTelemetryFactory implements RetryTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("resilient-retry");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultRetryLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultRetryMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultRetryMetricsFactory, DefaultRetryLoggerFactory> signals;
 
     public DefaultRetryTelemetryFactory(@Nullable Tracer tracer,
                                         @Nullable MeterRegistry meterRegistry,
                                         @Nullable DefaultRetryLoggerFactory loggerFactory,
                                         @Nullable DefaultRetryMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultRetryMetricsFactory.INSTANCE), NoopRetryMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultRetryLoggerFactory.INSTANCE), NoopRetryLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public RetryTelemetry get(String name, RetryTelemetryConfig config) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricsEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricsEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopRetryTelemetry.INSTANCE;
         }
-        var loggerFactory = config.logging().enabled()
-            ? (this.loggerFactory != null ? this.loggerFactory : DefaultRetryLoggerFactory.INSTANCE)
-            : NoopRetryLoggerFactory.INSTANCE;
-        var metricsFactory = metricsEnabled
-            ? (this.metricsFactory != null ? this.metricsFactory : DefaultRetryMetricsFactory.INSTANCE)
-            : NoopRetryMetricsFactory.INSTANCE;
-        return build(name, config, traceEnabled ? this.tracer : NOOP_TRACER, metricsEnabled ? this.meterRegistry : NOOP_METER_REGISTRY, metricsFactory, loggerFactory);
+        return build(
+            name, config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected RetryTelemetry build(String name,

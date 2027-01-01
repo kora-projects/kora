@@ -5,7 +5,6 @@ import io.koraframework.soap.client.common.exception.SoapException;
 import io.koraframework.soap.client.common.util.MultipartParserUtils;
 import io.opentelemetry.context.Context;
 import io.koraframework.common.telemetry.Observation;
-import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.http.client.common.HttpClient;
 import io.koraframework.http.client.common.exception.HttpClientException;
 import io.koraframework.http.client.common.request.HttpClientRequest;
@@ -51,8 +50,7 @@ public class SoapRequestExecutor {
 
     public SoapResult call(SoapEnvelope requestEnvelope) throws SoapException {
         var observation = this.telemetry.observe(requestEnvelope);
-        return ScopedValue.where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 try {
                     observation.observeRequest(requestEnvelope);

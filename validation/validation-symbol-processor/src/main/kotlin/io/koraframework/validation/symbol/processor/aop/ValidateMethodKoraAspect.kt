@@ -26,6 +26,7 @@ import io.koraframework.ksp.common.FunctionUtils.isVoid
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.resolveToUnderlying
 import io.koraframework.ksp.common.exception.ProcessingErrorException
+import io.koraframework.validation.symbol.processor.Constraint
 import io.koraframework.validation.symbol.processor.ValidTypes
 import io.koraframework.validation.symbol.processor.ValidTypes.CONTEXT_TYPE
 import io.koraframework.validation.symbol.processor.ValidTypes.EXCEPTION_TYPE
@@ -144,24 +145,7 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         }
 
         for ((i, constraint) in constraints.withIndex()) {
-            val factoryType = constraint.factory.type.asKSType(resolver)
-            val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
-            val constraintType = constraint.factory.validator().asKSType(resolver)
-
-            val parameters = CodeBlock.of(
-                constraint.factory.parameters.values.asSequence()
-                .map {
-                    parameterCode(it)
-                }
-                .joinToString(", ", "(", ")"))
-
-
-            val createCodeBlock = CodeBlock.builder()
-                .add("%N.create", constraintFactory)
-                .add(parameters)
-                .build()
-
-            val constraintField = aspectContext.fieldFactory.constructorInitialized(constraintType, createCodeBlock)
+            val constraintField = constraintField(constraint, aspectContext)
             val constraintResultField = "_returnConstResult_${i + 1}"
             if (failFast) {
                 builder.addStatement("val %N = %N.validate(%L, _returnContext)", constraintResultField, constraintField, returnAccessor)
@@ -212,6 +196,26 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
         }
 
         return builder.build()
+    }
+
+    private fun constraintField(constraint: Constraint, aspectContext: KoraAspect.AspectContext): String {
+        val factoryType = constraint.factory.type.asKSType(resolver)
+        val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
+        val constraintType = constraint.factory.validator().asKSType(resolver)
+
+        val parameters = CodeBlock.of(
+            constraint.factory.parameters.values.asSequence()
+                .map {
+                    parameterCode(it)
+                }
+                .joinToString(", ", "(", ")"))
+
+        val createCodeBlock = CodeBlock.builder()
+            .add("%N.create", constraintFactory)
+            .add(parameters)
+            .build()
+
+        return aspectContext.fieldFactory.constructorInitialized(constraintType, createCodeBlock)
     }
 
     private fun unsupportedValidateReturnTypeError(method: KSFunctionDeclaration, returnType: String): String {
@@ -290,48 +294,10 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
                 argumentContext, parameterName
             )
 
-            for ((i, constraint) in constraints.withIndex()) {
-                val factoryType = constraint.factory.type.asKSType(resolver)
-                val constraintFactory = aspectContext.fieldFactory.constructorParam(factoryType, listOf())
-                val constraintType = constraint.factory.validator().asKSType(resolver)
-
-                val parameters = CodeBlock.of(
-                    constraint.factory.parameters.values.asSequence()
-                    .map {
-                        parameterCode(it)
-                    }
-                    .joinToString(", ", "(", ")"))
-
-                val createCodeBlock = CodeBlock.builder()
-                    .add("%N.create", constraintFactory)
-                    .add(parameters)
-                    .build()
-
-                val constraintField = aspectContext.fieldFactory.constructorInitialized(constraintType, createCodeBlock)
-                val constraintResultField = "_argConstResult_${parameterName}_${i + 1}"
-                if (failFast) {
-                    builder.addStatement("val %N = %N.validate(%L, %N)", constraintResultField, constraintField, parameterAccessor, argumentContext)
-                        .beginControlFlow("if(%N.isNotEmpty())", constraintResultField)
-                        .addStatement("throw %T(%N)", EXCEPTION_TYPE, constraintResultField)
-                        .endControlFlow()
-                } else {
-                    builder.addStatement("_argsViolations.addAll(%N.validate(%L, %N))", constraintField, parameterAccessor, argumentContext)
-                }
-            }
-
-            for ((i, validated) in validates.withIndex()) {
-                val validatorField = validatorField(validated, aspectContext)
-                val validatorResultField = "_argValidResult_${parameterName}_${i + 1}"
-
-                if (failFast) {
-                    builder.addStatement("val %N = %N.validate(%L, %N)", validatorResultField, validatorField, parameterAccessor, argumentContext)
-                        .beginControlFlow("if(%N.isNotEmpty())", validatorResultField)
-                        .addStatement("throw %T(%N)", EXCEPTION_TYPE, validatorResultField)
-                        .endControlFlow()
-                } else {
-                    builder.addStatement("_argsViolations.addAll(%N.validate(%L, %N))", validatorField, parameterAccessor, argumentContext)
-                }
-            }
+            val constraintFields = constraints.map { constraintField(it, aspectContext) }
+            addArgumentValidations(builder, constraintFields, "_argConstResult_${parameterName}_", parameterAccessor, argumentContext, failFast)
+            val validatorFields = validates.map { validatorField(it, aspectContext) }
+            addArgumentValidations(builder, validatorFields, "_argValidResult_${parameterName}_", parameterAccessor, argumentContext, failFast)
 
             if (isJsonNullable && isNotNull) {
                 if (constraints.isNotEmpty() || validates.isNotEmpty()) {
@@ -386,6 +352,27 @@ class ValidateMethodKoraAspect(private val resolver: Resolver) : KoraAspect {
             .any { it.contentEquals("NonNull", true) || it.contentEquals("NotNull", true) }
         val isJsonNullable = resolvedType.declaration.let { it is KSClassDeclaration && it.toClassName() == ValidTypes.jsonNullable }
         return isJsonNullable && isNotNull
+    }
+
+    private fun addArgumentValidations(
+        builder: CodeBlock.Builder,
+        fields: List<String>,
+        resultPrefix: String,
+        parameterAccessor: String,
+        argumentContext: String,
+        failFast: Boolean
+    ) {
+        for ((i, field) in fields.withIndex()) {
+            val resultField = "$resultPrefix${i + 1}"
+            if (failFast) {
+                builder.addStatement("val %N = %N.validate(%L, %N)", resultField, field, parameterAccessor, argumentContext)
+                    .beginControlFlow("if(%N.isNotEmpty())", resultField)
+                    .addStatement("throw %T(%N)", EXCEPTION_TYPE, resultField)
+                    .endControlFlow()
+            } else {
+                builder.addStatement("_argsViolations.addAll(%N.validate(%L, %N))", field, parameterAccessor, argumentContext)
+            }
+        }
     }
 
     private fun getValidForArguments(parameter: KSValueParameter): List<Validated> {

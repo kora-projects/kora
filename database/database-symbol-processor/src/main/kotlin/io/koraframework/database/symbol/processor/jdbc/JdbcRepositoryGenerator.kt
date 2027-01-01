@@ -9,22 +9,16 @@ import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import io.koraframework.database.symbol.processor.AbstractRepositoryGenerator
 import io.koraframework.database.symbol.processor.DbUtils
-import io.koraframework.database.symbol.processor.DbUtils.addMapper
-import io.koraframework.database.symbol.processor.DbUtils.findQueryMethods
-import io.koraframework.database.symbol.processor.DbUtils.operationName
-import io.koraframework.database.symbol.processor.DbUtils.parseExecutorTag
 import io.koraframework.database.symbol.processor.DbUtils.queryMethodBuilder
 import io.koraframework.database.symbol.processor.DbUtils.resultMapperName
 import io.koraframework.database.symbol.processor.DbUtils.updateCount
 import io.koraframework.database.symbol.processor.Mapper
 import io.koraframework.database.symbol.processor.QueryWithParameters
-import io.koraframework.database.symbol.processor.RepositoryGenerator
+import io.koraframework.database.symbol.processor.addQueryContext
 import io.koraframework.database.symbol.processor.jdbc.StatementSetterGenerator.setStatementParams
 import io.koraframework.database.symbol.processor.model.QueryParameter
-import io.koraframework.database.symbol.processor.model.QueryParameterParser
-import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
-import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames.isList
 import io.koraframework.ksp.common.FieldFactory
@@ -34,76 +28,25 @@ import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseMappingData
 import java.sql.Statement
 
-class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenerator {
-    private val repositoryInterface = resolver.getClassDeclarationByName(resolver.getKSNameFromString(JdbcTypes.jdbcRepository.canonicalName))?.asStarProjectedType()
-    override fun repositoryInterface() = repositoryInterface
+class JdbcRepositoryGenerator(resolver: Resolver) : AbstractRepositoryGenerator(
+    resolver, JdbcTypes.jdbcRepository, JdbcTypes.connection, JdbcTypes.connectionFactory, JdbcTypes.jdbcParameterColumnMapper, "_jdbcExecutor", "_parameter_mapper_"
+) {
+    override fun isNativeType(type: KSType) = JdbcNativeTypes.findNativeType(type.toTypeName()) != null
 
-    override fun generate(repositoryType: KSClassDeclaration, typeBuilder: TypeSpec.Builder, constructorBuilder: FunSpec.Builder): TypeSpec {
-        val queryMethods = repositoryType.findQueryMethods()
-        enrichWithExecutor(repositoryType, typeBuilder, constructorBuilder)
-        val repositoryResolvedType = repositoryType.asStarProjectedType()
-        val resultMappers = FieldFactory(typeBuilder, constructorBuilder, "_result_mapper_")
-        val parameterMappers = FieldFactory(typeBuilder, constructorBuilder, "_parameter_mapper_")
-
-        var methodCounter = 1
-        for (method in queryMethods) {
-            val methodType = method.asMemberOf(repositoryResolvedType)
-            val parameters = QueryParameterParser.parse(JdbcTypes.connection, JdbcTypes.jdbcParameterColumnMapper, method, methodType, repositoryResolvedType)
-            val queryAnnotation = method.findAnnotation(DbUtils.queryAnnotation)!!
-            val queryString = queryAnnotation.findValue<String>("value")!!
-            val query = QueryWithParameters.parse(queryString, parameters, method, methodType, repositoryResolvedType)
-            val resultMapper = this.parseResultMapper(method, parameters, methodType)?.let { resultMappers.addMapper(it) }
-            DbUtils.parseParameterMappers(method, parameters, query, JdbcTypes.jdbcParameterColumnMapper) { JdbcNativeTypes.findNativeType(it.toTypeName()) != null }
-                .forEach { parameterMappers.addMapper(it) }
-            val methodSpec = this.generate(typeBuilder, methodCounter, method, methodType, query, parameters, resultMapper, parameterMappers)
-            typeBuilder.addFunction(methodSpec)
-            methodCounter++
-        }
-        return typeBuilder.primaryConstructor(constructorBuilder.build()).build()
-    }
-
-    private data class QueryReplace(val index: Int, val name: String)
-
-    private fun generate(
+    override fun generate(
         typeBuilder: TypeSpec.Builder,
         methodNumber: Int,
         method: KSFunctionDeclaration,
         methodType: KSFunction,
         query: QueryWithParameters,
         parameters: List<QueryParameter>,
-        resultMapperName: String?,
+        resultMapper: String?,
         parameterMappers: FieldFactory
     ): FunSpec {
         val batchParam = parameters.firstOrNull { it is QueryParameter.BatchParameter }
         val isGeneratedKeys = method.isAnnotationPresent(DbUtils.idAnnotation)
-        var sql = query.rawQuery
-
-        val replaceParams = query.parameters
-            .flatMap { p -> p.queryIndexes.map { i -> QueryReplace(i.start, p.sqlParameterName) } }
-            .sortedBy { it.index }
-            .toList()
-        var sqlIndexDiff = 0
-        for (parameter in replaceParams) {
-            val queryIndexAdjusted: Int = parameter.index - sqlIndexDiff
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name.length + 1)
-            sqlIndexDiff += parameter.name.length
-        }
-
         val returnTypeName = methodType.returnType?.toTypeName()!!
-        val queryContextFieldName = "_queryContext_$methodNumber"
-        typeBuilder.addProperty(
-            PropertySpec.builder(queryContextFieldName, DbUtils.queryContext, KModifier.PRIVATE)
-                .initializer(
-                    """
-                    %T(
-                      %S,
-                      %S,
-                      %S
-                    )
-                    """.trimIndent(), DbUtils.queryContext, query.rawQuery, sql, method.operationName()
-                )
-                .build()
-        )
+        val queryContextFieldName = typeBuilder.addQueryContext(query, methodNumber, method)
 
         val connection = parameters.firstOrNull { it is QueryParameter.ConnectionParameter }
             ?.let { CodeBlock.of("%L", it.variable) } ?: CodeBlock.of("_jdbcExecutor.currentConnection()")
@@ -149,7 +92,7 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
                             addStatement("val _updateCount = _stmt.executeLargeUpdate()")
                         }
                         controlFlow("_stmt.generatedKeys.use { _rs ->") {
-                            addStatement("val _result = %N.apply(_rs)", resultMapperName!!)
+                            addStatement("val _result = %N.apply(_rs)", resultMapper!!)
                             if (!methodType.returnType!!.isMarkedNullable) {
                                 addStatement("  ?: throw NullPointerException(%S)", "Result mapping is expected non-null, but was null")
                             }
@@ -157,7 +100,7 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
                         }
                     } else {
                         controlFlow("_stmt.executeQuery().use { _rs ->") {
-                            addStatement("val _result = %N.apply(_rs)", resultMapperName!!)
+                            addStatement("val _result = %N.apply(_rs)", resultMapper!!)
                             if (!methodType.returnType!!.isMarkedNullable) {
                                 addStatement("  ?: throw NullPointerException(%S)", "Result mapping is expected non-null, but was null")
                             }
@@ -182,7 +125,7 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
         return b.build()
     }
 
-    private fun parseResultMapper(method: KSFunctionDeclaration, parameters: List<QueryParameter>, methodType: KSFunction): Mapper? {
+    override fun parseResultMapper(method: KSFunctionDeclaration, parameters: List<QueryParameter>, methodType: KSFunction): Mapper? {
         val returnType = methodType.returnType!!
         val returnTypeName = returnType.toTypeName().copy(false)
         if (returnType == resolver.builtIns.unitType) {
@@ -228,27 +171,6 @@ class JdbcRepositoryGenerator(private val resolver: Resolver) : RepositoryGenera
         }
 
         return Mapper(mapperType, mapperName)
-    }
-
-    private fun enrichWithExecutor(repositoryElement: KSClassDeclaration, builder: TypeSpec.Builder, constructorBuilder: FunSpec.Builder) {
-        builder.addProperty("_jdbcExecutor", JdbcTypes.connectionFactory, KModifier.PRIVATE)
-        builder.addSuperinterface(JdbcTypes.jdbcRepository)
-        builder.addFunction(
-            FunSpec.builder("executor")
-                .addModifiers(KModifier.OVERRIDE)
-                .returns(JdbcTypes.connectionFactory)
-                .addStatement("return this._jdbcExecutor")
-                .build()
-        )
-        val executorTag = repositoryElement.parseExecutorTag()
-        if (executorTag != null) {
-            constructorBuilder.addParameter(
-                ParameterSpec.builder("_jdbcExecutor", JdbcTypes.connectionFactory).addAnnotation(executorTag).build()
-            )
-        } else {
-            constructorBuilder.addParameter("_jdbcExecutor", JdbcTypes.connectionFactory)
-        }
-        constructorBuilder.addStatement("this._jdbcExecutor = _jdbcExecutor")
     }
 
     private fun batchReturnTypeError(method: KSFunctionDeclaration, returnType: KSType): String {

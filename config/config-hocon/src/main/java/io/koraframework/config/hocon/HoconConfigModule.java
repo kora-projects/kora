@@ -10,47 +10,18 @@ import io.koraframework.config.common.origin.ConfigOrigin;
 import io.koraframework.config.common.origin.ContainerConfigOrigin;
 import io.koraframework.config.common.origin.FileConfigOrigin;
 import io.koraframework.config.common.origin.ResourceConfigOrigin;
-import io.koraframework.config.common.origin.SimpleConfigOrigin;
+import io.koraframework.config.common.util.ConfigOriginUtils;
 
 import java.io.InputStreamReader;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 
 public interface HoconConfigModule extends ConfigModule {
 
     @ApplicationConfig
     default ConfigOrigin applicationConfigOrigin() throws URISyntaxException {
-        var resource = System.getProperty("config.resource");
-        int specified = 0;
-        if (resource != null)
-            specified += 1;
-        var file = System.getProperty("config.file");
-        if (file != null)
-            specified += 1;
-
-        if (specified == 0) {
-            resource = "application.conf";
-        } else if (specified > 1) {
-            throw new IllegalArgumentException("Application config source is ambiguous: both 'config.file'='%s' and 'config.resource'='%s' are set; remove one of these system properties".formatted(file, resource));
-        }
-        if (resource != null) {
-            if (resource.startsWith("/")) {
-                resource = resource.substring(1);
-            }
-            var loader = Thread.currentThread().getContextClassLoader();
-            var resourceUrl = loader.getResource(resource);
-            if (resourceUrl == null) {
-                return new SimpleConfigOrigin("empty");
-            }
-            if (resourceUrl.getProtocol().equals("file")) {
-                return HoconConfigFactory.fileOrigin(Path.of(resourceUrl.toURI()));
-            }
-            return HoconConfigFactory.resourceOrigin(resourceUrl);
-        } else {
-            return HoconConfigFactory.fileOrigin(Path.of(file));
-        }
+        return ConfigOriginUtils.applicationConfigOrigin("application.conf", HoconConfigFactory::fileOrigin, HoconConfigFactory::resourceOrigin);
     }
 
     @ApplicationConfig

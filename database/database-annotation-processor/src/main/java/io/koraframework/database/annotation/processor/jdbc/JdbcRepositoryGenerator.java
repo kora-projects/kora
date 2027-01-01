@@ -2,76 +2,38 @@ package io.koraframework.database.annotation.processor.jdbc;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
+import io.koraframework.database.annotation.processor.AbstractRepositoryGenerator;
 import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.DbUtils.Mapper;
 import io.koraframework.database.annotation.processor.QueryWithParameters;
-import io.koraframework.database.annotation.processor.RepositoryGenerator;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
-import io.koraframework.database.annotation.processor.model.QueryParameterParser;
 import org.jspecify.annotations.Nullable;
 
-import javax.annotation.processing.Filer;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.util.Elements;
-import javax.lang.model.util.Types;
 import java.sql.Statement;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.LongStream;
 
-public final class JdbcRepositoryGenerator implements RepositoryGenerator {
-    private final Types types;
-    private final Elements elements;
-    private final Filer filer;
+public final class JdbcRepositoryGenerator extends AbstractRepositoryGenerator {
 
     public JdbcRepositoryGenerator(ProcessingEnvironment processingEnv) {
-        this.types = processingEnv.getTypeUtils();
-        this.elements = processingEnv.getElementUtils();
-        this.filer = processingEnv.getFiler();
+        super(processingEnv, JdbcTypes.CONNECTION, JdbcTypes.CONNECTION_FACTORY, JdbcTypes.PARAMETER_COLUMN_MAPPER, "_jdbcExecutor");
     }
 
     @Override
-    public TypeSpec generate(TypeElement repositoryElement, TypeSpec.Builder type, MethodSpec.Builder constructor) {
-        var repositoryType = (DeclaredType) repositoryElement.asType();
-        var queryMethods = DbUtils.findQueryMethods(this.types, this.elements, repositoryElement);
-        this.enrichWithExecutor(repositoryElement, type, constructor);
-        var resultMappers = new FieldFactory(this.types, elements, type, constructor, "_result_mapper_");
-        var parameterMappers = new FieldFactory(this.types, elements, type, constructor, "_parameter_mapper_");
-
-        int methodCounter = 1;
-        for (var method : queryMethods) {
-            var methodType = (ExecutableType) this.types.asMemberOf(repositoryType, method);
-            var parameters = QueryParameterParser.parse(this.types, JdbcTypes.CONNECTION, JdbcTypes.PARAMETER_COLUMN_MAPPER, method, methodType);
-            var queryAnnotation = AnnotationUtils.findAnnotation(method, DbUtils.QUERY_ANNOTATION);
-            var queryString = AnnotationUtils.<String>parseAnnotationValueWithoutDefault(queryAnnotation, "value");
-            var query = QueryWithParameters.parse(filer, types, queryString, parameters, repositoryType, method);
-            var resultMapper = this.parseResultMapper(method, methodType, parameters)
-                .map(rm -> DbUtils.addMapper(resultMappers, rm))
-                .orElse(null);
-
-            DbUtils.addMappers(parameterMappers, DbUtils.parseParameterMappers(
-                parameters,
-                query,
-                tn -> JdbcNativeTypes.findNativeType(tn) != null,
-                JdbcTypes.PARAMETER_COLUMN_MAPPER
-            ));
-            var methodSpec = this.generate(repositoryElement, type, methodCounter, method, methodType, query, parameters, resultMapper, parameterMappers);
-            type.addMethod(methodSpec);
-            methodCounter++;
-        }
-        return type.addMethod(constructor.build()).build();
+    protected boolean isNativeType(TypeName typeName) {
+        return JdbcNativeTypes.findNativeType(typeName) != null;
     }
 
-    private Optional<Mapper> parseResultMapper(ExecutableElement method, ExecutableType methodType, List<QueryParameter> parameters) {
+    @Override
+    protected Optional<Mapper> parseResultMapper(ExecutableElement method, ExecutableType methodType, List<QueryParameter> parameters) {
         var returnType = methodType.getReturnType();
         if (CommonUtils.isVoid(returnType)) {
             return Optional.empty();
@@ -117,38 +79,16 @@ public final class JdbcRepositoryGenerator implements RepositoryGenerator {
         return JdbcTypes.JDBC_REPOSITORY;
     }
 
-    private record QueryReplace(int start, int end, String name) {}
-
+    @Override
     public MethodSpec generate(TypeElement repositoryElement, TypeSpec.Builder type, int methodNumber, ExecutableElement method, ExecutableType methodType, QueryWithParameters query, List<QueryParameter> parameters, @Nullable String resultMapperName, FieldFactory parameterMappers) {
         var batchParam = parameters.stream().filter(QueryParameter.BatchParameter.class::isInstance).findFirst().orElse(null);
-        var sql = query.rawQuery();
-        List<QueryReplace> replaceParams = query.parameters().stream()
-            .flatMap(p -> p.queryIndexes().stream().map(i -> new QueryReplace(i.start(), i.end(), p.sqlParameterName())))
-            .sorted(Comparator.comparingInt(QueryReplace::start))
-            .toList();
-        int sqlIndexDiff = 0;
-        for (var parameter : replaceParams) {
-            int queryIndexAdjusted = parameter.start() - sqlIndexDiff;
-            sql = sql.substring(0, queryIndexAdjusted) + "?" + sql.substring(queryIndexAdjusted + parameter.name().length() + 1);
-            sqlIndexDiff += parameter.name().length();
-        }
-
         var mb = DbUtils.queryMethodBuilder(method, methodType);
         var returnType = methodType.getReturnType();
         var connection = parameters.stream().filter(QueryParameter.ConnectionParameter.class::isInstance).findFirst()
             .map(p -> CodeBlock.of("$L", p.variable()))
             .orElse(CodeBlock.of("this._jdbcExecutor.currentConnection()"));
 
-        var queryContextFieldName = "QUERY_CONTEXT_" + methodNumber;
-        type.addField(
-            FieldSpec.builder(DbUtils.QUERY_CONTEXT, queryContextFieldName, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                .initializer("""
-                    new $T(
-                          $S,
-                          $S,
-                          $S
-                        )""", DbUtils.QUERY_CONTEXT, query.rawQuery(), sql, DbUtils.operationName(method))
-                .build());
+        var queryContextFieldName = addQueryContext(type, query, methodNumber, method);
         mb.addStatement("var _query = $L", queryContextFieldName);
         mb.addStatement("var _observation = this._jdbcExecutor.telemetry().observe(_query)");
         if (methodType.getReturnType().getKind() != TypeKind.VOID) {
@@ -240,25 +180,6 @@ public final class JdbcRepositoryGenerator implements RepositoryGenerator {
         });
         mb.addCode(";\n");
         return mb.build();
-    }
-
-    public void enrichWithExecutor(TypeElement repositoryElement, TypeSpec.Builder builder, MethodSpec.Builder constructorBuilder) {
-        builder.addField(JdbcTypes.CONNECTION_FACTORY, "_jdbcExecutor", Modifier.PRIVATE, Modifier.FINAL);
-        builder.addSuperinterface(JdbcTypes.JDBC_REPOSITORY);
-        builder.addMethod(MethodSpec.methodBuilder("executor")
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addAnnotation(Override.class)
-            .returns(JdbcTypes.CONNECTION_FACTORY)
-            .addCode("return this._jdbcExecutor;")
-            .build());
-
-        var executorTag = DbUtils.getTag(repositoryElement);
-        if (executorTag != null) {
-            constructorBuilder.addParameter(ParameterSpec.builder(JdbcTypes.CONNECTION_FACTORY, "_jdbcExecutor").addAnnotation(executorTag).build());
-        } else {
-            constructorBuilder.addParameter(JdbcTypes.CONNECTION_FACTORY, "_jdbcExecutor");
-        }
-        constructorBuilder.addStatement("this._jdbcExecutor = _jdbcExecutor");
     }
 
     private static String batchReturnTypeError(ExecutableElement method, TypeMirror returnType) {

@@ -14,6 +14,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -92,6 +93,14 @@ public class CommonUtils {
             result.add((ExecutableElement) element);
         }
         return result;
+    }
+
+    public static ExecutableElement findSinglePublicConstructor(TypeElement typeElement, Function<List<ExecutableElement>, ProcessingErrorException> notSingleError) {
+        var constructors = findConstructors(typeElement, m -> m.contains(Modifier.PUBLIC));
+        if (constructors.size() != 1) {
+            throw notSingleError.apply(constructors);
+        }
+        return constructors.get(0);
     }
 
     public static boolean hasDefaultConstructorAndFinal(Types types, TypeMirror typeMirror) {

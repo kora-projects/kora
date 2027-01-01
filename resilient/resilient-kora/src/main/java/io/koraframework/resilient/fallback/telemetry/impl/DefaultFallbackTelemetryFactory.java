@@ -2,49 +2,45 @@ package io.koraframework.resilient.fallback.telemetry.impl;
 
 import io.koraframework.resilient.fallback.telemetry.*;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultFallbackTelemetryFactory implements FallbackTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("resilient-fallback");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultFallbackLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultFallbackMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultFallbackMetricsFactory, DefaultFallbackLoggerFactory> signals;
 
     public DefaultFallbackTelemetryFactory(@Nullable Tracer tracer,
                                            @Nullable MeterRegistry meterRegistry,
                                            @Nullable DefaultFallbackLoggerFactory loggerFactory,
                                            @Nullable DefaultFallbackMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultFallbackMetricsFactory.INSTANCE), NoopFallbackMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultFallbackLoggerFactory.INSTANCE), NoopFallbackLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public FallbackTelemetry get(String name, FallbackTelemetryConfig config) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricsEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricsEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopFallbackTelemetry.INSTANCE;
         }
-        var loggerFactory = config.logging().enabled()
-            ? (this.loggerFactory != null ? this.loggerFactory : DefaultFallbackLoggerFactory.INSTANCE)
-            : NoopFallbackLoggerFactory.INSTANCE;
-        var metricsFactory = metricsEnabled
-            ? (this.metricsFactory != null ? this.metricsFactory : DefaultFallbackMetricsFactory.INSTANCE)
-            : NoopFallbackMetricsFactory.INSTANCE;
-        return build(name, config, traceEnabled ? this.tracer : NOOP_TRACER, metricsEnabled ? this.meterRegistry : NOOP_METER_REGISTRY, metricsFactory, loggerFactory);
+        return build(
+            name, config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected FallbackTelemetry build(String name,

@@ -4,7 +4,9 @@ import io.koraframework.http.common.header.MutableHttpHeaders;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
+import java.util.function.BiConsumer;
 
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
 
 /**
  * @see <a href="AbortMultipartUpload">https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html</a>
@@ -35,27 +37,17 @@ public class AbortMultipartUploadArgs {
 
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.ifMatchInitiatedTime != null) {
-            headers.add("x-amz-if-match-initiated-time", this.ifMatchInitiatedTime);
-        }
+        this.forEachHeader(headers::add);
     }
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.ifMatchInitiatedTime != null) {
-            headers.put("x-amz-if-match-initiated-time", this.ifMatchInitiatedTime);
-        }
+        this.forEachHeader(headers::put);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        header(headers, "x-amz-request-payer", this.requestPayer);
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
+        header(headers, "x-amz-if-match-initiated-time", this.ifMatchInitiatedTime);
     }
 
     public AbortMultipartUploadArgs setExpectedBucketOwner(@Nullable String expectedBucketOwner) {

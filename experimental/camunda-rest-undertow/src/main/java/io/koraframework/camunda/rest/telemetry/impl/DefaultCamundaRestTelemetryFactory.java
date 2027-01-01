@@ -4,65 +4,45 @@ import io.koraframework.camunda.rest.telemetry.CamundaRestTelemetry;
 import io.koraframework.camunda.rest.telemetry.CamundaRestTelemetryConfig;
 import io.koraframework.camunda.rest.telemetry.CamundaRestTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultCamundaRestTelemetryFactory implements CamundaRestTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("camunda-rest");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final DefaultCamundaRestLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultCamundaRestMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultCamundaRestMetricsFactory, DefaultCamundaRestLoggerFactory> signals;
 
     public DefaultCamundaRestTelemetryFactory(@Nullable Tracer tracer,
                                               @Nullable MeterRegistry meterRegistry,
                                               @Nullable DefaultCamundaRestLoggerFactory loggerFactory,
                                               @Nullable DefaultCamundaRestMetricsFactory metricsFactory) {
-        this.tracer = tracer;
-        this.meterRegistry = meterRegistry;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultCamundaRestMetricsFactory.INSTANCE), NoopCamundaRestMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultCamundaRestLoggerFactory.INSTANCE), NoopCamundaRestLoggerFactory.INSTANCE
+        );
     }
 
     @Override
     public CamundaRestTelemetry get(CamundaRestTelemetryConfig config) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopCamundaRestTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-
-        final DefaultCamundaRestMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultCamundaRestMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopCamundaRestMetricsFactory.INSTANCE;
-        }
-
-        final DefaultCamundaRestLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultCamundaRestLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopCamundaRestLoggerFactory.INSTANCE;
-        }
-
-        return build(config, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory);
+        return build(
+            config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config)
+        );
     }
 
     protected CamundaRestTelemetry build(CamundaRestTelemetryConfig config,

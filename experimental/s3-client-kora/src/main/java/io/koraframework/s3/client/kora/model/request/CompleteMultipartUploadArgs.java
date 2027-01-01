@@ -4,6 +4,10 @@ import io.koraframework.http.common.header.MutableHttpHeaders;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
+import java.util.function.BiConsumer;
+
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.header;
+import static io.koraframework.s3.client.kora.model.request.ArgsUtils.sseCustomerHeaders;
 
 /**
  * @see <a href="CompleteMultipartUpload">https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html</a>
@@ -77,45 +81,18 @@ public class CompleteMultipartUploadArgs {
 
 
     public void writeHeaders(MutableHttpHeaders headers) {
-        if (this.requestPayer != null) {
-            headers.add("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.add("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.ifMatch != null) {
-            headers.add("if-match", this.ifMatch);
-        }
-        if (this.sseCustomerAlgorithm != null) {
-            headers.add("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.add("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.add("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
+        this.forEachHeader(headers::add);
     }
 
     public void writeHeadersMap(Map<String, String> headers) {
-        if (this.requestPayer != null) {
-            headers.put("x-amz-request-payer", this.requestPayer);
-        }
-        if (this.expectedBucketOwner != null) {
-            headers.put("x-amz-expected-bucket-owner", this.expectedBucketOwner);
-        }
-        if (this.ifMatch != null) {
-            headers.put("if-match", this.ifMatch);
-        }
-        if (this.sseCustomerAlgorithm != null) {
-            headers.put("x-amz-server-side-encryption-customer-algorithm", this.sseCustomerAlgorithm);
-        }
-        if (this.sseCustomerKey != null) {
-            headers.put("x-amz-server-side-encryption-customer-key", this.sseCustomerKey);
-        }
-        if (this.sseCustomerKeyMD5 != null) {
-            headers.put("x-amz-server-side-encryption-customer-key-md5", this.sseCustomerKeyMD5);
-        }
+        this.forEachHeader(headers::put);
+    }
+
+    private void forEachHeader(BiConsumer<String, String> headers) {
+        header(headers, "x-amz-request-payer", this.requestPayer);
+        header(headers, "x-amz-expected-bucket-owner", this.expectedBucketOwner);
+        header(headers, "if-match", this.ifMatch);
+        sseCustomerHeaders(headers, this.sseCustomerAlgorithm, this.sseCustomerKey, this.sseCustomerKeyMD5);
     }
 
     public CompleteMultipartUploadArgs setExpectedBucketOwner(@Nullable String expectedBucketOwner) {

@@ -21,21 +21,13 @@ final class RangeBigIntegerValidator implements Validator<BigInteger> {
     private final Predicate<BigInteger> toPredicate;
 
     RangeBigIntegerValidator(double fromDouble, double toDouble, Range.Boundary boundary) {
-        if (toDouble < fromDouble)
-            throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + fromDouble + ", to=" + toDouble);
+        RangeBounds.requireOrdered(fromDouble, toDouble);
 
         this.from = BigDecimal.valueOf(fromDouble).toBigInteger();
         this.to = BigDecimal.valueOf(toDouble).toBigInteger();
         this.boundary = boundary;
-        this.fromPredicate = switch (boundary) {
-            case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(from) >= 0);
-            case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(from) > 0);
-        };
-
-        this.toPredicate = switch (boundary) {
-            case INCLUSIVE_EXCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.compareTo(to) < 0);
-            case EXCLUSIVE_INCLUSIVE, INCLUSIVE_INCLUSIVE -> (v -> v.compareTo(to) <= 0);
-        };
+        this.fromPredicate = RangeBounds.fromPredicate(boundary, v -> v.compareTo(from) >= 0, v -> v.compareTo(from) > 0);
+        this.toPredicate = RangeBounds.toPredicate(boundary, v -> v.compareTo(to) <= 0, v -> v.compareTo(to) < 0);
     }
 
     @Override

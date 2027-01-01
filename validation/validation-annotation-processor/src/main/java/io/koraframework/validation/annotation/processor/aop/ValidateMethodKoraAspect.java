@@ -20,6 +20,7 @@ import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 import static com.palantir.javapoet.CodeBlock.joining;
 import static io.koraframework.validation.annotation.processor.ValidMeta.Validated;
@@ -176,61 +177,14 @@ public class ValidateMethodKoraAspect implements KoraAspect {
             }
         }
 
-        for (int i = 1; i <= constraints.size(); i++) {
-            var constraint = constraints.get(i - 1);
-            var constraintFactory = aspectContext.fieldFactory().constructorParam(constraint.factory().type().typeMirror(), List.of());
-            var constraintType = constraint.factory().validator().typeMirror();
-
-            final CodeBlock createExec = CodeBlock.builder()
-                .add("$N.create", constraintFactory)
-                .add(constraint.factory().parameters().values().stream()
-                    .map(ValidateMethodKoraAspect::createParameter)
-                    .collect(joining(", ", "(", ")")))
-                .build();
-
-            var constraintField = aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
-            var constraintResultField = "_returnConstResult_" + i;
-            builder.addStatement("var $N = $N.validate($L, _returnCtx)", constraintResultField, constraintField, resultAccessor);
-            if (isFailFast) {
-                builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
-                if (MethodUtils.isCompletionStage(method)) {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                } else {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                }
-                builder.endControlFlow();
-            } else {
-                builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField)
-                    .addStatement("_returnViolations.addAll($N)", constraintResultField)
-                    .endControlFlow();
-            }
-            if (i + 1 < constraints.size()) {
-                builder.add("\n");
-            }
-        }
-
-        for (int i = 1; i <= validates.size(); i++) {
-            var validated = validates.get(i - 1);
-            var validatorField = validatorField(validated, aspectContext);
-            var validatedResultField = "_returnValidatorResult_" + i;
-            builder.addStatement("var $N = $N.validate($L, _returnCtx)", validatedResultField, validatorField, resultAccessor);
-            if (isFailFast) {
-                builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField);
-                if (MethodUtils.isCompletionStage(method)) {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                } else {
-                    builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatedResultField);
-                }
-                builder.endControlFlow();
-            } else {
-                builder.beginControlFlow("if (!$N.isEmpty())", validatedResultField)
-                    .addStatement("_returnViolations.addAll($N)", validatedResultField)
-                    .endControlFlow();
-            }
-            if (i + 1 < validates.size()) {
-                builder.add("\n");
-            }
-        }
+        var constraintFields = constraints.stream().map(constraint -> constraintField(constraint, aspectContext)).toList();
+        var validatorFields = validates.stream().map(validated -> validatorField(validated, aspectContext)).toList();
+        var validateArguments = CodeBlock.of("$L, _returnCtx", resultAccessor);
+        Function<String, CodeBlock> onViolations = isFailFast
+            ? violations -> CodeBlock.of("throw new $T($N)", EXCEPTION_TYPE, violations)
+            : violations -> CodeBlock.of("_returnViolations.addAll($N)", violations);
+        addValidatorCalls(builder, constraintFields, "_returnConstResult_", validateArguments, onViolations);
+        addValidatorCalls(builder, validatorFields, "_returnValidatorResult_", validateArguments, onViolations);
 
         if (haveValidators && !isFailFast) {
             builder.add("\n");
@@ -275,6 +229,15 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         if (!isFailFast) {
             builder.addStatement("var _argViolations = new $T<$T>()", ArrayList.class, VIOLATION_TYPE);
             builder.add("\n");
+        }
+
+        Function<String, CodeBlock> onViolations;
+        if (!isFailFast) {
+            onViolations = violations -> CodeBlock.of("_argViolations.addAll($N)", violations);
+        } else if (MethodUtils.isCompletionStage(method)) {
+            onViolations = violations -> CodeBlock.of("return $T.failedFuture(new $T($N))", CompletableFuture.class, EXCEPTION_TYPE, violations);
+        } else {
+            onViolations = violations -> CodeBlock.of("throw new $T($N)", EXCEPTION_TYPE, violations);
         }
 
         for (var parameter : method.getParameters()) {
@@ -332,69 +295,11 @@ public class ValidateMethodKoraAspect implements KoraAspect {
                     builder.addStatement("var $N = _argCtx.addPath($S)", argumentContext, paramName);
                 }
 
-                for (int i = 1; i <= constraints.size(); i++) {
-                    var constraint = constraints.get(i - 1);
-                    var constraintFactory = aspectContext.fieldFactory().constructorParam(constraint.factory().type().typeMirror(), List.of());
-                    var constraintType = constraint.factory().validator().typeMirror();
-
-                    final CodeBlock createExec = CodeBlock.builder()
-                        .add("$N.create", constraintFactory)
-                        .add(constraint.factory().parameters().values().stream()
-                            .map(ValidateMethodKoraAspect::createParameter)
-                            .collect(joining(", ", "(", ")")))
-                        .build();
-
-                    var constraintField = aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
-                    var constraintResultField = "_argConstResult_" + parameter + "_" + i;
-
-                    builder.addStatement("var $N = $N.validate($N, $N)",
-                        constraintResultField, constraintField, paramAccessor, argumentContext);
-                    if (isFailFast) {
-                        builder.beginControlFlow("if (!$N.isEmpty())", constraintResultField);
-                        if (MethodUtils.isCompletionStage(method)) {
-                            builder.addStatement("return $T.failedFuture(new $T($N))", CompletableFuture.class, EXCEPTION_TYPE, constraintResultField);
-                        } else {
-                            builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, constraintResultField);
-                        }
-                        builder.endControlFlow();
-                    } else {
-                        builder
-                            .beginControlFlow("if (!$N.isEmpty())", constraintResultField)
-                            .addStatement("_argViolations.addAll($N)", constraintResultField)
-                            .endControlFlow();
-                    }
-
-                    if (i + 1 < constraints.size()) {
-                        builder.add("\n");
-                    }
-                }
-
-                for (int i = 1; i <= validates.size(); i++) {
-                    var validated = validates.get(i - 1);
-                    var validatorField = validatorField(validated, aspectContext);
-                    var validatorResultField = "_argValidatorResult_" + parameter + "_" + i;
-
-                    builder.addStatement("var $N = $N.validate($N, $N)",
-                        validatorResultField, validatorField, paramAccessor, argumentContext);
-                    if (isFailFast) {
-                        builder.beginControlFlow("if (!$N.isEmpty())", validatorResultField);
-                        if (MethodUtils.isCompletionStage(method)) {
-                            builder.addStatement("return $T.failedFuture(new $T($N))", CompletableFuture.class, EXCEPTION_TYPE, validatorResultField);
-                        } else {
-                            builder.addStatement("throw new $T($N)", EXCEPTION_TYPE, validatorResultField);
-                        }
-                        builder.endControlFlow();
-                    } else {
-                        builder
-                            .beginControlFlow("if (!$N.isEmpty())", validatorResultField)
-                            .addStatement("_argViolations.addAll($N)", validatorResultField)
-                            .endControlFlow();
-                    }
-
-                    if (i + 1 < validates.size()) {
-                        builder.add("\n");
-                    }
-                }
+                var constraintFields = constraints.stream().map(constraint -> constraintField(constraint, aspectContext)).toList();
+                var validatorFields = validates.stream().map(validated -> validatorField(validated, aspectContext)).toList();
+                var validateArguments = CodeBlock.of("$N, $N", paramAccessor, argumentContext);
+                addValidatorCalls(builder, constraintFields, "_argConstResult_" + parameter + "_", validateArguments, onViolations);
+                addValidatorCalls(builder, validatorFields, "_argValidatorResult_" + parameter + "_", validateArguments, onViolations);
 
                 if ((isJsonNullable && isNotNull) || isNotNullable) {
                     builder.endControlFlow();
@@ -417,6 +322,37 @@ public class ValidateMethodKoraAspect implements KoraAspect {
         }
 
         return Optional.of(builder.build());
+    }
+
+    private static String constraintField(ValidMeta.Constraint constraint, AspectContext aspectContext) {
+        var constraintFactory = aspectContext.fieldFactory().constructorParam(constraint.factory().type().typeMirror(), List.of());
+        var constraintType = constraint.factory().validator().typeMirror();
+
+        final CodeBlock createExec = CodeBlock.builder()
+            .add("$N.create", constraintFactory)
+            .add(constraint.factory().parameters().values().stream()
+                .map(ValidateMethodKoraAspect::createParameter)
+                .collect(joining(", ", "(", ")")))
+            .build();
+
+        return aspectContext.fieldFactory().constructorInitialized(constraintType, createExec);
+    }
+
+    private static void addValidatorCalls(CodeBlock.Builder builder,
+                                          List<String> validatorFields,
+                                          String resultFieldPrefix,
+                                          CodeBlock validateArguments,
+                                          Function<String, CodeBlock> onViolations) {
+        for (int i = 1; i <= validatorFields.size(); i++) {
+            var resultField = resultFieldPrefix + i;
+            builder.addStatement("var $N = $N.validate($L)", resultField, validatorFields.get(i - 1), validateArguments);
+            builder.beginControlFlow("if (!$N.isEmpty())", resultField)
+                .addStatement(onViolations.apply(resultField))
+                .endControlFlow();
+            if (i + 1 < validatorFields.size()) {
+                builder.add("\n");
+            }
+        }
     }
 
     private String validatorField(Validated validated, AspectContext aspectContext) {

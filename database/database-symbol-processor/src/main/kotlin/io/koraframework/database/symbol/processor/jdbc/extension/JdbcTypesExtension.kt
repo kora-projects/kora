@@ -1,17 +1,14 @@
 package io.koraframework.database.symbol.processor.jdbc.extension
 
-import com.google.devtools.ksp.getClassDeclarationByName
-import com.google.devtools.ksp.getFunctionDeclarationsByName
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
-import com.google.devtools.ksp.symbol.Variance
+import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.jdbc.JdbcTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames.isList
-import io.koraframework.ksp.common.KspCommonUtils.parametrized
 
 // JdbcRowMapper<T>
 // JdbcResultSetMapper<T>
@@ -46,52 +43,12 @@ class JdbcTypesExtension() : KoraExtension {
                     return generatedByProcessor(resolver, rowType.declaration as KSClassDeclaration, "ListJdbcResultSetMapper")
                 }
 
-                val resultSetMapperDecl = resolver.getClassDeclarationByName(JdbcTypes.jdbcResultSetMapper.canonicalName)!!
-                val rowMapperDecl = resolver.getClassDeclarationByName(JdbcTypes.jdbcRowMapper.canonicalName)!!
-
-                val resultSetMapperType = resultSetMapperDecl.asType(
-                    listOf(
-                        resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(resultType), Variance.INVARIANT)
-                    )
-                )
-                val rowMapperType = rowMapperDecl.asType(
-                    listOf(
-                        resolver.getTypeArgument(resultType.arguments[0].type!!, Variance.INVARIANT)
-                    )
-                )
-
-                val functionDecl = resolver.getFunctionDeclarationsByName(JdbcTypes.jdbcResultSetMapper.canonicalName + ".listResultSetMapper").first()
-                val functionType = functionDecl.parametrized(resultSetMapperType, listOf(rowMapperType))
-                return {
-                    ExtensionResult.fromExecutable(functionDecl, functionType)
-                }
+                return DbUtils.rowMapperBasedResultSetMapper(resolver, JdbcTypes.jdbcResultSetMapper, JdbcTypes.jdbcRowMapper, "listResultSetMapper", resultType, rowType)
             } else {
                 if (resultType.declaration.isAnnotationPresent(JdbcTypes.jdbcEntity)) {
                     return generatedByProcessor(resolver, resultType.declaration as KSClassDeclaration, JdbcTypes.jdbcResultSetMapper)
                 }
-                return {
-                    val resultSetMapperDecl = resolver.getClassDeclarationByName(JdbcTypes.jdbcResultSetMapper.canonicalName)!!
-                    val rowMapperDecl = resolver.getClassDeclarationByName(JdbcTypes.jdbcRowMapper.canonicalName)!!
-
-                    val resultSetMapperType = resultSetMapperDecl.asType(
-                        listOf(
-                            resolver.getTypeArgument(
-                                resolver.createKSTypeReferenceFromKSType(resultType), Variance.INVARIANT
-                            )
-                        )
-                    )
-                    val rowMapperType = rowMapperDecl.asType(
-                        listOf(
-                            resolver.getTypeArgument(
-                                resolver.createKSTypeReferenceFromKSType(resultType), Variance.INVARIANT
-                            )
-                        )
-                    )
-
-                    val functionDecl = resolver.getFunctionDeclarationsByName(JdbcTypes.jdbcResultSetMapper.canonicalName + ".singleResultSetMapper").first()
-                    val functionType = functionDecl.parametrized(resultSetMapperType, listOf(rowMapperType))
-                    ExtensionResult.fromExecutable(functionDecl, functionType)
-                }
+                return DbUtils.rowMapperBasedResultSetMapper(resolver, JdbcTypes.jdbcResultSetMapper, JdbcTypes.jdbcRowMapper, "singleResultSetMapper", resultType, resultType)
             }
         }
         return null

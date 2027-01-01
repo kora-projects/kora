@@ -1,0 +1,338 @@
+package io.koraframework.resilient.circuitbreaker;
+
+import io.koraframework.resilient.circuitbreaker.exception.CallNotPermittedException;
+import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation;
+import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation.CallAcquireStatus;
+import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerObservation.CallResult;
+import io.koraframework.resilient.circuitbreaker.telemetry.CircuitBreakerTelemetry;
+import io.koraframework.resilient.common.ThrowableCallable;
+import io.koraframework.resilient.common.ThrowableRunnable;
+import org.jspecify.annotations.Nullable;
+
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
+
+abstract class AbstractKoraCircuitBreaker implements CircuitBreaker {
+
+    static final long HALF_OPEN_COUNTER_MASK = 0xFFFFL;
+    static final long CLOSED_STATE = 1L << 63;
+    private static final long HALF_OPEN_STATE = 1L << 62;
+    private static final long HALF_OPEN_INCREMENT_SUCCESS = 1L << 16;
+
+    final AtomicLong state = new AtomicLong(CLOSED_STATE);
+    final String name;
+    final CircuitBreakerConfig config;
+    private final CircuitBreakerPredicate failurePredicate;
+    private final CircuitBreakerTelemetry telemetry;
+    final long waitDurationInOpenStateInNanos;
+    private final LongSupplier currentTimeNanos;
+    private final long startedNanos;
+
+    AbstractKoraCircuitBreaker(String name, CircuitBreakerConfig config, CircuitBreakerPredicate failurePredicate, CircuitBreakerTelemetry telemetry, LongSupplier currentTimeNanos) {
+        this.name = name;
+        this.config = config;
+        this.failurePredicate = failurePredicate;
+        this.telemetry = telemetry;
+        this.waitDurationInOpenStateInNanos = toNanosSaturated(config.waitDurationInOpenState());
+        this.currentTimeNanos = currentTimeNanos;
+        this.startedNanos = currentTimeNanos.getAsLong();
+    }
+
+    State getState() {
+        if (!config.enabled()) {
+            return State.CLOSED;
+        } else {
+            return getState(state.get());
+        }
+    }
+
+    @Override
+    public <E extends Throwable> void accept(ThrowableRunnable<E> runnable) throws E, CallNotPermittedException {
+        internalAccept((ThrowableCallable<Object, E>) () -> {
+            runnable.run();
+            return null;
+        }, null);
+    }
+
+    @Override
+    public <T, E extends Throwable> T accept(ThrowableCallable<T, E> callable) throws E, CallNotPermittedException {
+        return internalAccept(callable, null);
+    }
+
+    @Override
+    public <T, E extends Throwable> T accept(ThrowableCallable<T, E> callable, ThrowableCallable<T, E> fallback) throws E, CallNotPermittedException {
+        return internalAccept(callable, fallback);
+    }
+
+    private <T, E extends Throwable> T internalAccept(ThrowableCallable<T, E> callable, @Nullable ThrowableCallable<T, E> fallback) throws E, CallNotPermittedException {
+        if (!config.enabled()) {
+            var observation = this.telemetry.observe();
+            try {
+                observation.recordCallAcquire(State.CLOSED, CallAcquireStatus.DISABLED);
+                var result = callable.call();
+                observation.recordCallResult(State.CLOSED, CallResult.SUCCESS);
+                return result;
+            } catch (Throwable e) {
+                observation.observeError(e);
+                observation.recordCallResult(State.CLOSED, CallResult.FAILURE);
+                throw e;
+            } finally {
+                observation.end();
+            }
+        }
+
+        try {
+            acquire();
+            var result = callable.call();
+            releaseOnSuccess();
+            return result;
+        } catch (CallNotPermittedException e) {
+            if (fallback == null) {
+                throw e;
+            }
+            recordFallback(e);
+        } catch (Throwable e) {
+            releaseOnError(e);
+            throw e;
+        }
+
+        return fallback.call();
+    }
+
+    State getState(long value) {
+        return switch ((int) (value >> 62 & 0x03)) {
+            case 0 -> State.OPEN;
+            case 1 -> State.HALF_OPEN;
+            default -> State.CLOSED;
+        };
+    }
+
+    int countHalfOpenSuccess(long value) {
+        return (int) ((value >> 16) & HALF_OPEN_COUNTER_MASK);
+    }
+
+    int countHalfOpenAcquired(long value) {
+        return (int) (value & HALF_OPEN_COUNTER_MASK);
+    }
+
+    long currentElapsedNanos() {
+        return Math.max(0, currentTimeNanos.getAsLong() - startedNanos);
+    }
+
+    void onStateChange(State prevState,
+                       State newState,
+                       @Nullable Throwable throwable,
+                       CircuitBreakerObservation observation) {
+        if (throwable != null) {
+            observation.observeError(throwable);
+        }
+        observation.recordStateChange(prevState, newState);
+    }
+
+    @Override
+    public void acquire() throws CallNotPermittedException {
+        if (!tryAcquire()) {
+            throw new CallNotPermittedException(getState(state.get()), name);
+        }
+    }
+
+    @Override
+    public boolean tryAcquire() {
+        var observation = this.telemetry.observe();
+        try {
+            return tryAcquire(observation);
+        } catch (Throwable e) {
+            observation.observeError(e);
+            throw e;
+        } finally {
+            observation.end();
+        }
+    }
+
+    private boolean tryAcquire(CircuitBreakerObservation observation) {
+        if (!config.enabled()) {
+            observation.recordCallAcquire(State.CLOSED, CallAcquireStatus.DISABLED);
+            return true;
+        }
+
+        final long stateLong = state.get();
+        final State state = getState(stateLong);
+        if (state == State.CLOSED) {
+            observation.recordCallAcquire(state, CallAcquireStatus.PERMITTED);
+            return true;
+        }
+
+        if (state == State.HALF_OPEN) {
+            final int acquired = countHalfOpenAcquired(stateLong);
+            if (acquired < config.permittedCallsInHalfOpenState()) {
+                final boolean isAcquired = this.state.compareAndSet(stateLong, stateLong + 1);
+                if (isAcquired) {
+                    observation.recordCallAcquire(state, CallAcquireStatus.PERMITTED);
+                    return true;
+                } else {
+                    return tryAcquire(observation);
+                }
+            } else {
+                observation.recordCallAcquire(state, CallAcquireStatus.REJECTED);
+                return false;
+            }
+        }
+
+        final long currentTimeInNanos = currentElapsedNanos();
+        final long beenInOpenState = currentTimeInNanos - stateLong;
+        // go to half open
+        if (beenInOpenState >= waitDurationInOpenStateInNanos) {
+            if (this.state.compareAndSet(stateLong, HALF_OPEN_STATE + 1)) {
+                clearWindowOnHalfOpen();
+                onStateChange(State.OPEN, State.HALF_OPEN, null, observation);
+                observation.recordCallAcquire(State.HALF_OPEN, CallAcquireStatus.PERMITTED);
+                return true;
+            } else {
+                // prob concurrently switched to half open and have to reacquire
+                return tryAcquire(observation);
+            }
+        } else {
+            observation.recordCallAcquire(state, CallAcquireStatus.REJECTED);
+            return false;
+        }
+    }
+
+    @Override
+    public void releaseOnSuccess() {
+        var observation = this.telemetry.observe();
+        try {
+            if (config.enabled()) {
+                transitionOnSuccess(observation);
+            }
+        } finally {
+            observation.end();
+        }
+    }
+
+    @Override
+    public void releaseOnError(Throwable throwable) {
+        var observation = this.telemetry.observe();
+        try {
+            if (!config.enabled()) {
+                return;
+            }
+
+            if (failurePredicate.isCircuitBreakerFailure(throwable)) {
+                transitionOnFailure(observation, throwable);
+            } else {
+                releaseIgnoredError();
+                observation.recordCallResult(getState(state.get()), CallResult.IGNORED_FAILURE);
+            }
+        } finally {
+            observation.end();
+        }
+    }
+
+    void clearWindow() {}
+
+    void clearWindowOnHalfOpen() {}
+
+    void transitionOnSuccess(CircuitBreakerObservation observation) {
+        State prevState;
+        State newState;
+        while (true) {
+            final long currentStateLong = state.get();
+            final long newStateLong = calculateStateOnSuccess(currentStateLong);
+            if (state.compareAndSet(currentStateLong, newStateLong)) {
+                prevState = getState(currentStateLong);
+                newState = getState(newStateLong);
+                break;
+            }
+        }
+
+        if (prevState != newState) {
+            clearWindow();
+            onStateChange(prevState, newState, null, observation);
+        }
+        observation.recordCallResult(prevState, CallResult.SUCCESS);
+    }
+
+    void transitionOnFailure(CircuitBreakerObservation observation, Throwable throwable) {
+        State prevState;
+        State newState;
+        while (true) {
+            final long currentStateLong = state.get();
+            final long newStateLong = calculateStateOnFailure(currentStateLong);
+            if (state.compareAndSet(currentStateLong, newStateLong)) {
+                prevState = getState(currentStateLong);
+                newState = getState(newStateLong);
+                break;
+            }
+        }
+
+        if (prevState != newState) {
+            clearWindow();
+            onStateChange(prevState, newState, throwable, observation);
+        } else {
+            observation.observeError(throwable);
+        }
+        observation.recordCallResult(prevState, CallResult.FAILURE);
+    }
+
+    long calculateStateOnSuccess(long currentState) {
+        final State state = getState(currentState);
+        if (state == State.HALF_OPEN) {
+            final int success = countHalfOpenSuccess(currentState) + 1;
+            final int permitted = config.permittedCallsInHalfOpenState();
+            if (success >= permitted) {
+                return CLOSED_STATE;
+            }
+
+            return currentState + HALF_OPEN_INCREMENT_SUCCESS;
+        } else {
+            //do nothing with open state
+            return currentState;
+        }
+    }
+
+    long calculateStateOnFailure(long currentState) {
+        final State state = getState(currentState);
+        if (state == State.HALF_OPEN) {
+            // if any error in half-open then go to open state
+            return currentElapsedNanos();
+        } else {
+            // do nothing with open state
+            return currentState;
+        }
+    }
+
+    void releaseIgnoredError() {
+        while (true) {
+            final long currentStateLong = state.get();
+            final State currentState = getState(currentStateLong);
+            if (currentState != State.HALF_OPEN) {
+                return;
+            }
+            if (countHalfOpenAcquired(currentStateLong) == 0) {
+                return;
+            }
+
+            if (state.compareAndSet(currentStateLong, currentStateLong - 1)) {
+                return;
+            }
+        }
+    }
+
+    private void recordFallback(CallNotPermittedException exception) {
+        var observation = this.telemetry.observe();
+        try {
+            observation.recordCallResult(exception.state(), CallResult.FALLBACK);
+        } finally {
+            observation.end();
+        }
+    }
+
+    static long toNanosSaturated(Duration duration) {
+        try {
+            return duration.toNanos();
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
+        }
+    }
+}

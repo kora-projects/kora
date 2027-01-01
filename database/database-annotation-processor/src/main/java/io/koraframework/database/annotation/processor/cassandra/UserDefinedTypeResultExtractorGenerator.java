@@ -1,10 +1,10 @@
 package io.koraframework.database.annotation.processor.cassandra;
 
 import com.palantir.javapoet.*;
-import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
+import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -34,23 +34,9 @@ public class UserDefinedTypeResultExtractorGenerator {
 
     public void generateMapper(TypeElement element, TypeMirror type) {
         var typeName = TypeName.get(type);
-        var packageName = elements.getPackageOf(element);
-
-        var typeSpec = TypeSpec.classBuilder(NameUtils.generatedType(element, CassandraTypes.RESULT_COLUMN_MAPPER))
-            .addOriginatingElement(element)
-            .addAnnotation(AnnotationUtils.generated(UserDefinedTypeResultExtractorGenerator.class))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addSuperinterface(ParameterizedTypeName.get(CassandraTypes.RESULT_COLUMN_MAPPER, typeName));
-        var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
         var entity = Objects.requireNonNull(DbEntity.parseEntity(this.types, type));
-        this.addMappers(typeSpec, constructor, entity);
 
-        var apply = MethodSpec.methodBuilder("apply")
-            .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(Override.class)
-            .addParameter(CassandraTypes.GETTABLE_BY_NAME, "_row")
-            .addParameter(int.class, "_index")
-            .returns(typeName);
+        var apply = applyBuilder(typeName);
         apply.addStatement("var _object = _row.getUdtValue(_index)");
         apply.beginControlFlow("if (_object == null)").addStatement("return null").endControlFlow();
         apply.addStatement("var _type = ($T) _row.getType(_index)", CassandraTypes.USER_DEFINED_TYPE);
@@ -59,31 +45,15 @@ public class UserDefinedTypeResultExtractorGenerator {
         apply.addCode(entity.buildInstance("_result"));
         apply.addStatement("return _result");
 
-        typeSpec.addMethod(apply.build());
-        typeSpec.addMethod(constructor.build());
-
-        var javaFile = JavaFile.builder(packageName.getQualifiedName().toString(), typeSpec.build()).build();
-        CommonUtils.safeWriteTo(this.processingEnv, javaFile);
+        this.writeMapper(element, NameUtils.generatedType(element, CassandraTypes.RESULT_COLUMN_MAPPER), typeName, entity, apply.build());
     }
 
     public void generateListMapper(TypeElement element, TypeMirror type) {
         var typeName = TypeName.get(type);
-        var packageName = elements.getPackageOf(element);
-        var typeSpec = TypeSpec.classBuilder(NameUtils.generatedType(element, "List_CassandraRowColumnMapper"))
-            .addOriginatingElement(element)
-            .addAnnotation(AnnotationUtils.generated(UserDefinedTypeResultExtractorGenerator.class))
-            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addSuperinterface(ParameterizedTypeName.get(CassandraTypes.RESULT_COLUMN_MAPPER, ParameterizedTypeName.get(CommonClassNames.list, typeName)));
-        var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
+        var listTypeName = ParameterizedTypeName.get(CommonClassNames.list, typeName);
         var entity = Objects.requireNonNull(DbEntity.parseEntity(this.types, type));
-        this.addMappers(typeSpec, constructor, entity);
 
-        var apply = MethodSpec.methodBuilder("apply")
-            .addModifiers(Modifier.PUBLIC)
-            .addAnnotation(Override.class)
-            .addParameter(CassandraTypes.GETTABLE_BY_NAME, "_row")
-            .addParameter(int.class, "_index")
-            .returns(ParameterizedTypeName.get(CommonClassNames.list, typeName));
+        var apply = applyBuilder(listTypeName);
         apply.addStatement("var _list = _row.getList(_index, $T.class)", CassandraTypes.UDT_VALUE);
         apply.beginControlFlow("if (_list == null)").addStatement("return null").endControlFlow();
         apply.addStatement("var _listType = ($T) _row.getType(_index)", CassandraTypes.LIST_TYPE);
@@ -97,10 +67,28 @@ public class UserDefinedTypeResultExtractorGenerator {
         apply.endControlFlow();
         apply.addStatement("return _resultList");
 
-        typeSpec.addMethod(apply.build());
+        this.writeMapper(element, NameUtils.generatedType(element, "List_CassandraRowColumnMapper"), listTypeName, entity, apply.build());
+    }
+
+    private static MethodSpec.Builder applyBuilder(TypeName resultType) {
+        return MethodSpec.methodBuilder("apply")
+            .addModifiers(Modifier.PUBLIC)
+            .addAnnotation(Override.class)
+            .addParameter(CassandraTypes.GETTABLE_BY_NAME, "_row")
+            .addParameter(int.class, "_index")
+            .returns(resultType);
+    }
+
+    private void writeMapper(TypeElement element, String mapperName, TypeName mappedType, DbEntity entity, MethodSpec apply) {
+        var mapperClassName = ClassName.get(this.elements.getPackageOf(element).getQualifiedName().toString(), mapperName);
+        var typeSpec = DbUtils.mapperBuilder(mapperClassName, entity, CassandraTypes.RESULT_COLUMN_MAPPER, mappedType, UserDefinedTypeResultExtractorGenerator.class);
+        var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
+        this.addMappers(typeSpec, constructor, entity);
+
+        typeSpec.addMethod(apply);
         typeSpec.addMethod(constructor.build());
 
-        var javaFile = JavaFile.builder(packageName.getQualifiedName().toString(), typeSpec.build()).build();
+        var javaFile = JavaFile.builder(mapperClassName.packageName(), typeSpec.build()).build();
         CommonUtils.safeWriteTo(this.processingEnv, javaFile);
     }
 

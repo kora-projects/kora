@@ -1442,4 +1442,12 @@ public abstract class AbstractGenerator<C, R> {
         }
         return false;
     }
+
+    protected static List<CodegenParameter> declaredParameters(CodegenOperation operation) {
+        return operation.allParams.stream()
+            .filter(p -> !p.isFormParam)
+            .filter(p -> !p.isHeaderParam || operation.implicitHeadersParams == null
+                || operation.implicitHeadersParams.stream().noneMatch(h -> h.paramName.equals(p.paramName)))
+            .toList();
+    }
 }

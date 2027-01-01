@@ -7,16 +7,8 @@ import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
 import io.koraframework.aop.symbol.processor.KoraAspect
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotations
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
 import io.koraframework.ksp.common.FunctionUtils.isFlow
-import io.koraframework.ksp.common.FunctionUtils.isFlux
-import io.koraframework.ksp.common.FunctionUtils.isFuture
-import io.koraframework.ksp.common.FunctionUtils.isMono
 import io.koraframework.ksp.common.FunctionUtils.isVoid
-import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.Future
 
 class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
 
@@ -32,15 +24,7 @@ class FallbackKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        if (ksFunction.isFuture()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, Future::class.java), ksFunction)
-        } else if (ksFunction.isCompletionStage()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, CompletionStage::class.java), ksFunction)
-        } else if (ksFunction.isMono()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, CommonClassNames.mono), ksFunction)
-        } else if (ksFunction.isFlux()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@Fallback", ksFunction, CommonClassNames.flux), ksFunction)
-        }
+        checkReturnTypeSupported(ksFunction, ANNOTATION_TYPE)
 
         val annotation = ksFunction.findAnnotations(ANNOTATION_TYPE).first()
 

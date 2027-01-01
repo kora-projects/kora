@@ -1,19 +1,18 @@
 package io.koraframework.json.ksp.reader
 
-import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.processing.Resolver
-import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.squareup.kotlinpoet.tags.TypeAliasTag
 import com.google.devtools.ksp.symbol.Nullability
-import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.*
 import io.koraframework.json.ksp.JsonTypes
 import io.koraframework.json.ksp.KnownType.KnownTypesEnum
 import io.koraframework.json.ksp.KnownType.KnownTypesEnum.*
+import io.koraframework.json.ksp.addConstructorProperty
+import io.koraframework.json.ksp.addMappedProperty
 import io.koraframework.json.ksp.jsonReaderName
 import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.CommonClassNames.isMap
@@ -239,34 +238,11 @@ class JsonReaderGenerator(val resolver: Resolver) {
             }
             val fieldName = this.readerFieldName(field)
             if (field.reader != null) {
-                val mapperType = field.reader.mapper
-                val fieldType: TypeName
-                if (mapperType != null) {
-                    fieldType = mapperType.toTypeName(typeParameterResolver)
-                    val readerProp = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-                    val readerDecl = mapperType.declaration as KSClassDeclaration
-                    if (!readerDecl.modifiers.contains(Modifier.OPEN)) {
-                        val constructors = readerDecl.getConstructors().toList()
-                        if (constructors.size == 1) {
-                            readerProp.initializer("%T()", mapperType.toTypeName(typeParameterResolver))
-                            typeBuilder.addProperty(readerProp.build())
-                            continue
-                        }
-                    }
-                } else {
-                    fieldType = JsonTypes.jsonWriter.parameterizedBy(field.typeMeta.type.toTypeName(typeParameterResolver))
-                }
-                val readerProp = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-                    .tag(field.reader.tag)
-                typeBuilder.addProperty(readerProp.build())
-                constructor.addParameter(fieldName, fieldType)
-                constructor.addStatement("this.%L = %L", fieldName, fieldName)
+                typeBuilder.addMappedProperty(constructor, fieldName, field.reader, JsonTypes.jsonWriter, field.typeMeta.type, typeParameterResolver)
             } else if (field.typeMeta is ReaderFieldType.UnknownTypeReaderMeta) {
                 val fieldType = JsonTypes.jsonReader.parameterizedBy(field.typeMeta.typeName.copy(nullable = false))
                 val readerField = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-                constructor.addParameter(fieldName, fieldType)
-                constructor.addStatement("this.%L = %L", fieldName, fieldName)
-                typeBuilder.addProperty(readerField.build())
+                typeBuilder.addConstructorProperty(constructor, readerField.build())
             }
         }
         typeBuilder.primaryConstructor(constructor.build())

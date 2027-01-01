@@ -19,21 +19,13 @@ final class RangeDoubleNumberValidator<T extends Number> implements Validator<T>
     private final Predicate<T> toPredicate;
 
     RangeDoubleNumberValidator(double from, double to, Range.Boundary boundary) {
-        if (to < from)
-            throw new IllegalArgumentException("Invalid range bounds: to must be >= from, got from=" + from + ", to=" + to);
+        RangeBounds.requireOrdered(from, to);
 
         this.from = from;
         this.to = to;
         this.boundary = boundary;
-        this.fromPredicate = switch (boundary) {
-            case INCLUSIVE_INCLUSIVE, INCLUSIVE_EXCLUSIVE -> (v -> v.doubleValue() >= from);
-            case EXCLUSIVE_INCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.doubleValue() > from);
-        };
-
-        this.toPredicate = switch (boundary) {
-            case INCLUSIVE_EXCLUSIVE, EXCLUSIVE_EXCLUSIVE -> (v -> v.doubleValue() < to);
-            case EXCLUSIVE_INCLUSIVE, INCLUSIVE_INCLUSIVE -> (v -> v.doubleValue() <= to);
-        };
+        this.fromPredicate = RangeBounds.fromPredicate(boundary, v -> v.doubleValue() >= from, v -> v.doubleValue() > from);
+        this.toPredicate = RangeBounds.toPredicate(boundary, v -> v.doubleValue() <= to, v -> v.doubleValue() < to);
     }
 
     @Override

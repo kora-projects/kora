@@ -1,6 +1,7 @@
 package io.koraframework.json.common;
 
 import io.koraframework.common.annotation.DefaultComponent;
+import io.koraframework.json.common.internal.JsonReadErrors;
 import io.koraframework.json.common.reader.ListJsonReader;
 import io.koraframework.json.common.reader.MapJsonReader;
 import io.koraframework.json.common.reader.SetJsonReader;
@@ -12,7 +13,6 @@ import io.koraframework.json.common.writer.RawJsonWriter;
 import io.koraframework.json.common.writer.SetJsonWriter;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.StreamWriteFeature;
-import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonFactoryBuilder;
 import tools.jackson.core.util.JsonRecyclerPools;
@@ -88,11 +88,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Short> shortJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_INT -> parser.getShortValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected an integer number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasInteger(parser) ? parser.getShortValue() : null;
     }
 
     @DefaultComponent
@@ -108,11 +104,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Integer> integerJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_INT -> parser.getIntValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected an integer number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasInteger(parser) ? parser.getIntValue() : null;
     }
 
     @DefaultComponent
@@ -128,11 +120,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Long> longJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_INT -> parser.getLongValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected an integer number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasInteger(parser) ? parser.getLongValue() : null;
     }
 
     @DefaultComponent
@@ -148,11 +136,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Double> doubleJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_FLOAT, VALUE_NUMBER_INT -> parser.getDoubleValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasNumber(parser) ? parser.getDoubleValue() : null;
     }
 
     @DefaultComponent
@@ -168,11 +152,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Float> floatJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_FLOAT, VALUE_NUMBER_INT -> parser.getFloatValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasNumber(parser) ? parser.getFloatValue() : null;
     }
 
     @DefaultComponent
@@ -188,11 +168,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<String> stringJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> parser.getString();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? parser.getString() : null;
     }
 
     @DefaultComponent
@@ -212,7 +188,7 @@ public interface JsonModule {
             case VALUE_NULL -> null;
             case VALUE_TRUE -> true;
             case VALUE_FALSE -> false;
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a boolean, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
+            case null, default -> throw JsonReadErrors.unexpectedValue(parser, "json", "a boolean");
         };
     }
 
@@ -229,11 +205,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<BigDecimal> bigDecimalJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_FLOAT, VALUE_NUMBER_INT -> parser.getDecimalValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasNumber(parser) ? parser.getDecimalValue() : null;
     }
 
 
@@ -250,11 +222,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<BigInteger> bigIntegerJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_NUMBER_INT -> parser.getBigIntegerValue();
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected an integer number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasInteger(parser) ? parser.getBigIntegerValue() : null;
     }
 
     @DefaultComponent
@@ -273,7 +241,7 @@ public interface JsonModule {
         return parser -> switch (parser.currentToken()) {
             case VALUE_NULL -> null;
             case VALUE_STRING -> parser.getBinaryValue();
-            default -> throw new StreamReadException(parser, "Failed to read json: expected a base64 string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
+            default -> throw JsonReadErrors.unexpectedValue(parser, "json", "a base64 string");
         };
     }
 
@@ -315,11 +283,7 @@ public interface JsonModule {
      */
     @DefaultComponent
     default JsonReader<LocalDate> localDateJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> LocalDate.parse(parser.getValueAsString(), DateTimeFormatter.ISO_DATE);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? LocalDate.parse(parser.getValueAsString(), DateTimeFormatter.ISO_DATE) : null;
     }
 
     @DefaultComponent
@@ -340,11 +304,7 @@ public interface JsonModule {
      */
     @DefaultComponent
     default JsonReader<LocalTime> localTimeJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> LocalTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_LOCAL_TIME);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? LocalTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_LOCAL_TIME) : null;
     }
 
     @DefaultComponent
@@ -365,11 +325,7 @@ public interface JsonModule {
      */
     @DefaultComponent
     default JsonReader<LocalDateTime> localDateTimeJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> LocalDateTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? LocalDateTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_LOCAL_DATE_TIME) : null;
     }
 
     @DefaultComponent
@@ -390,11 +346,7 @@ public interface JsonModule {
      */
     @DefaultComponent
     default JsonReader<OffsetTime> offsetTimeJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> OffsetTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_OFFSET_TIME);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? OffsetTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_OFFSET_TIME) : null;
     }
 
     @DefaultComponent
@@ -415,11 +367,7 @@ public interface JsonModule {
      */
     @DefaultComponent
     default JsonReader<OffsetDateTime> offsetDateTimeJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> OffsetDateTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? OffsetDateTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_OFFSET_DATE_TIME) : null;
     }
 
     @DefaultComponent
@@ -440,11 +388,7 @@ public interface JsonModule {
      */
     @DefaultComponent
     default JsonReader<ZonedDateTime> zonedDateTimeJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> ZonedDateTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_ZONED_DATE_TIME);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? ZonedDateTime.parse(parser.getValueAsString(), DateTimeFormatter.ISO_ZONED_DATE_TIME) : null;
     }
 
     @DefaultComponent
@@ -460,11 +404,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Instant> instantJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> DateTimeFormatter.ISO_INSTANT.parse(parser.getValueAsString()).query(Instant::from);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? DateTimeFormatter.ISO_INSTANT.parse(parser.getValueAsString()).query(Instant::from) : null;
     }
 
     @DefaultComponent
@@ -480,11 +420,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Year> yearJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> Year.parse(parser.getValueAsString(), KoraDateTimeFormatters.ISO_YEAR);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? Year.parse(parser.getValueAsString(), KoraDateTimeFormatters.ISO_YEAR) : null;
     }
 
     @DefaultComponent
@@ -500,11 +436,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<YearMonth> yearMonthJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> YearMonth.parse(parser.getValueAsString(), KoraDateTimeFormatters.ISO_YEAR_MONTH);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? YearMonth.parse(parser.getValueAsString(), KoraDateTimeFormatters.ISO_YEAR_MONTH) : null;
     }
 
     @DefaultComponent
@@ -520,11 +452,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<MonthDay> monthDayJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> MonthDay.parse(parser.getValueAsString(), KoraDateTimeFormatters.ISO_MONTH_DAY);
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? MonthDay.parse(parser.getValueAsString(), KoraDateTimeFormatters.ISO_MONTH_DAY) : null;
 
     }
 
@@ -554,7 +482,7 @@ public interface JsonModule {
                 yield Month.of(Integer.parseInt(valueAsString));
             }
             case VALUE_NUMBER_INT -> Month.of(parser.getValueAsInt());
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string or integer number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
+            case null, default -> throw JsonReadErrors.unexpectedValue(parser, "json", "a string or integer number");
         };
     }
 
@@ -584,7 +512,7 @@ public interface JsonModule {
                 yield DayOfWeek.of(Integer.parseInt(valueAsString));
             }
             case VALUE_NUMBER_INT -> DayOfWeek.of(parser.getValueAsInt());
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string or integer number, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
+            case null, default -> throw JsonReadErrors.unexpectedValue(parser, "json", "a string or integer number");
         };
     }
 
@@ -601,11 +529,7 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<ZoneId> zoneIdJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> ZoneId.of(parser.getValueAsString());
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
-        };
+        return parser -> hasString(parser) ? ZoneId.of(parser.getValueAsString()) : null;
     }
 
     @DefaultComponent
@@ -621,36 +545,30 @@ public interface JsonModule {
 
     @DefaultComponent
     default JsonReader<Duration> durationJsonReader() {
-        return parser -> switch (parser.currentToken()) {
-            case VALUE_NULL -> null;
-            case VALUE_STRING -> Duration.parse(parser.getValueAsString());
-            case null, default -> throw new StreamReadException(parser, "Failed to read json: expected a string, but got " + actualValue(parser) + " (at " + jsonPath(parser) + ")");
+        return parser -> hasString(parser) ? Duration.parse(parser.getValueAsString()) : null;
+    }
+
+    private static boolean hasInteger(JsonParser parser) {
+        return switch (parser.currentToken()) {
+            case VALUE_NULL -> false;
+            case VALUE_NUMBER_INT -> true;
+            case null, default -> throw JsonReadErrors.unexpectedValue(parser, "json", "an integer number");
         };
     }
 
-    private static String actualValue(JsonParser parser) {
-        var token = parser.currentToken();
-        if (token == null) {
-            return "nothing (end of input)";
-        }
-        var value = parser.getValueAsString();
-        if (value != null && value.length() > 128) {
-            value = value.substring(0, 128) + "...(truncated)";
-        }
-        return switch (token) {
-            case VALUE_NULL -> "null";
-            case START_OBJECT -> "an object";
-            case START_ARRAY -> "an array";
-            case VALUE_STRING -> "a string \"" + value + "\"";
-            case VALUE_NUMBER_INT -> "a number " + value;
-            case VALUE_NUMBER_FLOAT -> "a fractional number " + value;
-            case VALUE_TRUE, VALUE_FALSE -> "a boolean " + value;
-            default -> "token " + token;
+    private static boolean hasNumber(JsonParser parser) {
+        return switch (parser.currentToken()) {
+            case VALUE_NULL -> false;
+            case VALUE_NUMBER_FLOAT, VALUE_NUMBER_INT -> true;
+            case null, default -> throw JsonReadErrors.unexpectedValue(parser, "json", "a number");
         };
     }
 
-    private static String jsonPath(JsonParser parser) {
-        var pointer = parser.streamReadContext().pathAsPointer().toString();
-        return pointer.isEmpty() ? "<root>" : pointer;
+    private static boolean hasString(JsonParser parser) {
+        return switch (parser.currentToken()) {
+            case VALUE_NULL -> false;
+            case VALUE_STRING -> true;
+            case null, default -> throw JsonReadErrors.unexpectedValue(parser, "json", "a string");
+        };
     }
 }

@@ -28,7 +28,6 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
     private val koraQuartzJobClassName: ClassName = ClassName("io.koraframework.scheduling.quartz", "KoraQuartzJob")
     private val schedulingTelemetryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetry")
     private val schedulingTelemetryFactoryClassName: ClassName = ClassName("io.koraframework.scheduling.common.telemetry", "SchedulingTelemetryFactory")
-    private val schedulingJobConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig")
     private val jobTelemetryConfigClassName = ClassName("io.koraframework.scheduling.common", "SchedulingJobConfig", "JobTelemetryConfig")
     private val triggerClassName: ClassName = ClassName("org.quartz", "Trigger")
     private val schedulerClassName: ClassName = ClassName("org.quartz", "Scheduler")
@@ -176,20 +175,10 @@ class QuartzSchedulingGenerator(val env: SymbolProcessorEnvironment) {
     }
 
     private fun generateCronConfigRecord(type: KSClassDeclaration, function: KSFunctionDeclaration, defaultCron: String): ClassName {
-        val configClassName = type.getOuterClassesAsPrefix() + type.simpleName.getShortName() + "_" + function.simpleName.getShortName() + "_CronConfig"
-        val configType = TypeSpec.interfaceBuilder(configClassName)
-            .addAnnotation(CommonClassNames.configMapperAnnotation)
-            .generated(QuartzSchedulingGenerator::class)
-            .addSuperinterface(schedulingJobConfigClassName)
-
-        if (defaultCron.isBlank()) {
-            configType.addFunction(FunSpec.builder("cron").addModifiers(KModifier.ABSTRACT).returns(STRING).build())
-        } else {
-            configType.addFunction(FunSpec.builder("cron").returns(STRING).addStatement("return %S", defaultCron).build())
-        }
-
-        FileSpec.get(type.packageName.asString(), configType.build()).writeTo(env.codeGenerator, false, listOf(type.containingFile!!))
-        return ClassName(type.packageName.asString(), configClassName)
-
+        val configType = schedulingConfigType(QuartzSchedulingGenerator::class, type, function, "CronConfig")
+            .addFunction(cronFunction(defaultCron))
+            .build()
+        FileSpec.get(type.packageName.asString(), configType).writeTo(env.codeGenerator, false, listOf(type.containingFile!!))
+        return ClassName(type.packageName.asString(), configType.name!!)
     }
 }

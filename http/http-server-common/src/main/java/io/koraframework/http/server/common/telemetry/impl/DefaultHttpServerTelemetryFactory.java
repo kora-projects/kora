@@ -4,24 +4,20 @@ import io.koraframework.http.server.common.telemetry.HttpServerTelemetry;
 import io.koraframework.http.server.common.telemetry.HttpServerTelemetryConfig;
 import io.koraframework.http.server.common.telemetry.HttpServerTelemetryFactory;
 import io.koraframework.micrometer.common.NoopMeterRegistry;
+import io.koraframework.telemetry.common.TelemetrySignals;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.TracerProvider;
 import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
 
 public class DefaultHttpServerTelemetryFactory implements HttpServerTelemetryFactory {
 
     public static final Tracer NOOP_TRACER = TracerProvider.noop().get("http-server");
     public static final MeterRegistry NOOP_METER_REGISTRY = NoopMeterRegistry.INSTANCE;
 
-    @Nullable
-    private final MeterRegistry meterRegistry;
-    @Nullable
-    private final Tracer tracer;
-    @Nullable
-    private final DefaultHttpServerLoggerFactory loggerFactory;
-    @Nullable
-    private final DefaultHttpServerMetricsFactory metricsFactory;
+    private final TelemetrySignals<DefaultHttpServerMetricsFactory, DefaultHttpServerLoggerFactory> signals;
     @Nullable
     private final DefaultHttpServerBodyConverter bodyLogger;
 
@@ -30,43 +26,28 @@ public class DefaultHttpServerTelemetryFactory implements HttpServerTelemetryFac
                                              @Nullable DefaultHttpServerLoggerFactory loggerFactory,
                                              @Nullable DefaultHttpServerMetricsFactory metricsFactory,
                                              @Nullable DefaultHttpServerBodyConverter bodyLogger) {
-        this.meterRegistry = meterRegistry;
-        this.tracer = tracer;
-        this.loggerFactory = loggerFactory;
-        this.metricsFactory = metricsFactory;
+        this.signals = new TelemetrySignals<>(
+            tracer, NOOP_TRACER,
+            meterRegistry, NOOP_METER_REGISTRY,
+            Objects.requireNonNullElse(metricsFactory, DefaultHttpServerMetricsFactory.INSTANCE), NoopHttpServerMetricsFactory.INSTANCE,
+            Objects.requireNonNullElse(loggerFactory, DefaultHttpServerLoggerFactory.INSTANCE), NoopHttpServerLoggerFactory.INSTANCE
+        );
         this.bodyLogger = bodyLogger;
     }
 
     @Override
     public HttpServerTelemetry get(String name, int port, HttpServerTelemetryConfig config) {
-        var traceEnabled = this.tracer != null && config.tracing().enabled();
-        var metricEnabled = this.meterRegistry != null && config.metrics().enabled();
-        if (!traceEnabled && !metricEnabled && !config.logging().enabled()) {
+        if (!this.signals.isAnyEnabled(config)) {
             return NoopHttpServerTelemetry.INSTANCE;
         }
-
-        var tracer = traceEnabled ? this.tracer : NOOP_TRACER;
-        var meterRegistry = metricEnabled ? this.meterRegistry : NOOP_METER_REGISTRY;
-
-        final DefaultHttpServerMetricsFactory enabledMetricsFactory;
-        if (metricEnabled) {
-            enabledMetricsFactory = this.metricsFactory != null
-                ? this.metricsFactory
-                : DefaultHttpServerMetricsFactory.INSTANCE;
-        } else {
-            enabledMetricsFactory = NoopHttpServerMetricsFactory.INSTANCE;
-        }
-
-        final DefaultHttpServerLoggerFactory enabledLoggerFactory;
-        if (config.logging().enabled()) {
-            enabledLoggerFactory = this.loggerFactory != null
-                ? this.loggerFactory
-                : DefaultHttpServerLoggerFactory.INSTANCE;
-        } else {
-            enabledLoggerFactory = NoopHttpServerLoggerFactory.INSTANCE;
-        }
-
-        return build(name, port, config, tracer, meterRegistry, enabledMetricsFactory, enabledLoggerFactory, bodyLogger != null ? bodyLogger : new DefaultHttpServerBodyConverter());
+        return build(
+            name, port, config,
+            this.signals.tracer(config),
+            this.signals.meterRegistry(config),
+            this.signals.metricsFactory(config),
+            this.signals.loggerFactory(config),
+            bodyLogger != null ? bodyLogger : new DefaultHttpServerBodyConverter()
+        );
     }
 
     protected HttpServerTelemetry build(String name,

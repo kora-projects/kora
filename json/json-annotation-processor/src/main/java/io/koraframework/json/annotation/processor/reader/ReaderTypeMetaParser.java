@@ -31,36 +31,9 @@ public class ReaderTypeMetaParser {
     }
 
     public JsonClassReaderMeta parse(TypeElement jsonClass, TypeMirror typeMirror) throws ProcessingErrorException {
-        if (jsonClass.getKind() != ElementKind.CLASS && jsonClass.getKind() != ElementKind.RECORD) {
-            throw new ProcessingErrorException("""
-                JsonReader can't be generated for type:
-                  %s
-
-                Problem:
-                  @JsonReader can be generated only for concrete classes and records.
-
-                Hint:
-                  Interfaces, annotations, enums, primitives, and arrays don't have a constructor that can be used to create an object from JSON.
-
-                Fix:
-                  Move @JsonReader/@Json to a concrete class or record, or provide a custom JsonReader<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
-        if (jsonClass.getModifiers().contains(Modifier.ABSTRACT)) {
-            throw new ProcessingErrorException("""
-                JsonReader can't be generated for abstract type:
-                  %s
-
-                Problem:
-                  Abstract classes can't be instantiated while reading JSON.
-
-                Hint:
-                  Kora can generate readers for concrete classes and records. Polymorphic sealed hierarchies must use the supported sealed JSON configuration.
-
-                Fix:
-                  Make the type concrete, use a supported sealed hierarchy, or provide a custom JsonReader<%s> component.
-                """.formatted(jsonClass, jsonClass), jsonClass);
-        }
+        JsonUtils.requireConcreteClass(jsonClass, "Reader",
+            "don't have a constructor that can be used to create an object from JSON.",
+            "Abstract classes can't be instantiated while reading JSON.");
 
         var jsonConstructor = Objects.requireNonNull(this.findJsonConstructor(jsonClass));
         var fields = new ArrayList<FieldMeta>(jsonConstructor.getParameters().size());

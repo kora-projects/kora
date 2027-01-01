@@ -1,30 +1,22 @@
 package io.koraframework.database.annotation.processor.cassandra.extension;
 
-import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
-import io.koraframework.annotation.processor.common.GenericTypeResolver;
 import io.koraframework.annotation.processor.common.NameUtils;
+import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.cassandra.CassandraTypes;
-import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 import org.jspecify.annotations.Nullable;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
-import java.util.Map;
 
 public class CassandraTypesExtension implements KoraExtension {
 
@@ -123,12 +115,7 @@ public class CassandraTypesExtension implements KoraExtension {
         if (AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
             return KoraExtensionDependencyGenerator.generatedFrom(elements, rowTypeElement, CassandraTypes.RESULT_SET_MAPPER);
         }
-        return () -> {
-            var singleResultSetMapper = findStaticMethod(CassandraTypes.RESULT_SET_MAPPER, "singleResultSetMapper");
-            var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
-            var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, resultType), singleResultSetMapper.asType());
-            return ExtensionResult.fromExecutable(singleResultSetMapper, executableType);
-        };
+        return () -> DbUtils.rowMapperBasedResultSetMapper(this.types, this.elements, CassandraTypes.RESULT_SET_MAPPER, "singleResultSetMapper", resultType);
     }
 
     @Nullable
@@ -142,18 +129,10 @@ public class CassandraTypesExtension implements KoraExtension {
             return () -> {
                 var tn = (ParameterizedTypeName) TypeName.get(listType);
                 var rowType = dt.getTypeArguments().get(0);
-                var singleResultSetMapper = findStaticMethod(CassandraTypes.ASYNC_RESULT_SET_MAPPER, "list");
-                var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
-                var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, rowType), singleResultSetMapper.asType());
-                return ExtensionResult.fromExecutable(singleResultSetMapper, executableType);
+                return DbUtils.rowMapperBasedResultSetMapper(this.types, this.elements, CassandraTypes.ASYNC_RESULT_SET_MAPPER, "list", rowType);
             };
         }
-        return () -> {
-            var singleResultSetMapper = findStaticMethod(CassandraTypes.ASYNC_RESULT_SET_MAPPER, "one");
-            var tp = (TypeVariable) singleResultSetMapper.getTypeParameters().get(0).asType();
-            var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, listType), singleResultSetMapper.asType());
-            return ExtensionResult.fromExecutable(singleResultSetMapper, executableType);
-        };
+        return () -> DbUtils.rowMapperBasedResultSetMapper(this.types, this.elements, CassandraTypes.ASYNC_RESULT_SET_MAPPER, "one", listType);
     }
 
     private KoraExtensionDependencyGenerator listResultSetMapper(DeclaredType typeMirror, ParameterizedTypeName listType, DeclaredType rowTypeMirror) {
@@ -161,21 +140,6 @@ public class CassandraTypesExtension implements KoraExtension {
         if (AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
             return KoraExtensionDependencyGenerator.generatedFromWithName(elements, rowTypeElement, NameUtils.generatedType(rowTypeElement, "ListCassandraResultSetMapper"));
         }
-        return () -> {
-            var listResultSetMapper = findStaticMethod(CassandraTypes.RESULT_SET_MAPPER, "listResultSetMapper");
-            var tp = (TypeVariable) listResultSetMapper.getTypeParameters().get(0).asType();
-            var executableType = (ExecutableType) GenericTypeResolver.resolve(this.types, Map.of(tp, rowTypeMirror), listResultSetMapper.asType());
-            return ExtensionResult.fromExecutable(listResultSetMapper, executableType);
-        };
-    }
-
-    private ExecutableElement findStaticMethod(ClassName className, String methodName) {
-        return this.elements.getTypeElement(className.canonicalName()).getEnclosedElements()
-            .stream()
-            .filter(e -> e.getKind() == ElementKind.METHOD && e.getModifiers().contains(Modifier.STATIC))
-            .map(ExecutableElement.class::cast)
-            .filter(m -> m.getSimpleName().contentEquals(methodName))
-            .findFirst()
-            .orElseThrow();
+        return () -> DbUtils.rowMapperBasedResultSetMapper(this.types, this.elements, CassandraTypes.RESULT_SET_MAPPER, "listResultSetMapper", rowTypeMirror);
     }
 }

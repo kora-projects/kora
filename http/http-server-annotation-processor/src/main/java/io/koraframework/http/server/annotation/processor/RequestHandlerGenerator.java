@@ -34,6 +34,22 @@ import static io.koraframework.http.server.annotation.processor.RequestHandlerGe
 
 public class RequestHandlerGenerator {
 
+    private static final Map<String, String> HEADER_VALUE_TYPES = Map.of(
+        "java.lang.String", "String",
+        "java.lang.Integer", "Integer",
+        "java.lang.Long", "Long",
+        "java.lang.Double", "Double",
+        "java.util.UUID", "Uuid"
+    );
+    private static final Map<String, String> QUERY_VALUE_TYPES = Map.of(
+        "java.lang.String", "String",
+        "java.lang.Integer", "Integer",
+        "java.lang.Long", "Long",
+        "java.lang.Double", "Double",
+        "java.lang.Boolean", "Boolean",
+        "java.util.UUID", "Uuid"
+    );
+
     private final ProcessingEnvironment processingEnvironment;
 
     public RequestHandlerGenerator(ProcessingEnvironment processingEnvironment) {
@@ -234,207 +250,12 @@ public class RequestHandlerGenerator {
     }
 
     private CodeBlock defineHeaderParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName) {
-        var code = CodeBlock.builder();
-        var typeString = TypeName.get(parameter.type).withoutAnnotations().toString();
-        switch (typeString) {
-            case "java.lang.String" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderStringNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderString($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Optional<java.lang.String>" ->
-                code.add("$L = $T.ofNullable($T.parseHeaderStringNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.List<java.lang.String>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderStringListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderStringList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.String>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderStringSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderStringSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-
-            case "int" -> code.add("$L = $T.parseHeaderInteger($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Integer>" ->
-                code.add("$L = $T.ofNullable($T.parseHeaderIntegerNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Integer" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderIntegerNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderInteger($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Integer>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderIntegerListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderIntegerList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Integer>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderIntegerSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderIntegerSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-
-            case "long" -> code.add("$L = $T.parseHeaderLong($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Long>" ->
-                code.add("$L = $T.ofNullable($T.parseHeaderLongNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Long" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderLongNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderLong($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Long>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderLongListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderLongList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Long>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderLongSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderLongSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-
-            case "double" -> code.add("$L = $T.parseHeaderDouble($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Double>" ->
-                code.add("$L = $T.ofNullable($T.parseHeaderDoubleNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Double" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderDoubleNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderDouble($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Double>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderDoubleListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderDoubleList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Double>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderDoubleSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderDoubleSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-
-            case "java.util.Optional<java.util.UUID>" ->
-                code.add("$L = $T.ofNullable($T.parseHeaderUuidNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.UUID" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderUuidNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderUuid($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.util.UUID>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderUuidListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderUuidList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.util.UUID>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseHeaderUuidSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseHeaderUuidSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-
-            default -> {
-                if (CommonUtils.isOptional(parameter.type)) {
-                    var optionalParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(optionalParameter)
-                    );
-
-                    var parameterReaderName = "_" + parameter.variableElement.getSimpleName().toString() + "Reader";
-
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-                    code.add("$L = $T.ofNullable($T.parseHeaderStringNullable($N, $S)).map($L::read);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
-                    return code.build();
-                }
-
-                if (CommonUtils.isList(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
-
-                    final String parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
-                    if (isNullable(parameter)) {
-                        code.add("$L = $T.parseHeaderSomeListNullable($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
-                    } else {
-                        code.add("$L = $T.parseHeaderSomeList($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
-                    }
-
-                    return code.build();
-                }
-
-                if (CommonUtils.isSet(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
-
-                    final String parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
-                    if (isNullable(parameter)) {
-                        code.add("$L = $T.parseHeaderSomeSetNullable($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
-                    } else {
-                        code.add("$L = $T.parseHeaderSomeSet($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, parameterReaderName);
-                    }
-
-                    return code.build();
-                }
-
-                var parameterReaderType = ParameterizedTypeName.get(
-                    HttpServerClassNames.stringParameterReader,
-                    TypeName.get(parameter.type).box()
-                );
-                var parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
-                if (isNullable(parameter)) {
-                    var transitParameterName = "_" + parameter.variableElement.getSimpleName() + "RawValue";
-                    code.add("var $N = $T.parseHeaderStringNullable($N, $S);\n", transitParameterName, requestHandlerUtils, requestName, parameter.name);
-                    code.add("$L = $L == null ? null : $L.read($L);", parameter.variableElement, transitParameterName, parameterReaderName, transitParameterName);
-                } else {
-                    code.add("$L = $L.read($T.parseHeaderString($N, $S));", parameter.variableElement, parameterReaderName, requestHandlerUtils, requestName, parameter.name);
-                }
-                return code.build();
-            }
+        var defined = this.defineMappedParameter(parameter, methodBuilder, requestName, "Header", HEADER_VALUE_TYPES);
+        if (defined != null) {
+            return defined;
         }
-        return code.build();
+
+        return this.readParameter(parameter, methodBuilder, requestName, "parseHeaderString");
     }
 
     private CodeBlock defineCookieParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName) {
@@ -464,260 +285,110 @@ public class RequestHandlerGenerator {
 
             default -> {
                 if (CommonUtils.isOptional(parameter.type)) {
-                    var optionalParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(optionalParameter)
-                    );
-
-                    var parameterReaderName = "_" + parameter.variableElement.getSimpleName().toString() + "Reader";
-
-                    methodBuilder.addParameter(parameterReaderType, parameterReaderName);
+                    var parameterReaderName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
                     code.add("var $L_cookie = $T.parseCookieStringNullable($N, $S);\n", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
                     code.add("$L = $T.ofNullable($L_cookie).map($L::read);", parameter.variableElement, Optional.class, parameter.variableElement, parameterReaderName);
                     return code.build();
                 }
 
-                var parameterReaderType = ParameterizedTypeName.get(
-                    HttpServerClassNames.stringParameterReader,
-                    TypeName.get(parameter.type).box()
-                );
-                var parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-                methodBuilder.addParameter(parameterReaderType, parameterReaderName);
-
-                if (isNullable(parameter)) {
-                    var transitParameterName = "_" + parameter.variableElement.getSimpleName() + "RawValue";
-                    code.add("var $N = $T.parseCookieStringNullable($N, $S);\n", transitParameterName, requestHandlerUtils, requestName, parameter.name);
-                    code.add("$L = $L == null ? null : $L.read($L);", parameter.variableElement, transitParameterName, parameterReaderName, transitParameterName);
-                } else {
-                    code.add("$L = $L.read($T.parseCookieString($N, $S));", parameter.variableElement, parameterReaderName, requestHandlerUtils, requestName, parameter.name);
-                }
-                return code.build();
+                return this.readParameter(parameter, methodBuilder, requestName, "parseCookieString");
             }
         }
         return code.build();
     }
 
     private CodeBlock defineQueryParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName) {
-        var code = CodeBlock.builder();
-        var typeString = TypeName.get(parameter.type).withoutAnnotations().toString();
-        switch (typeString) {
-            case "java.util.UUID" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryUuidNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryUuid($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Optional<java.util.UUID>" ->
-                code.add("$L = $T.ofNullable($T.parseQueryUuidNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.List<java.util.UUID>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryUuidListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryUuidList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.util.UUID>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryUuidSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryUuidSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
+        var defined = this.defineMappedParameter(parameter, methodBuilder, requestName, "Query", QUERY_VALUE_TYPES);
+        if (defined != null) {
+            return defined;
+        }
 
-            case "int" -> code.add("$L = $T.parseQueryInteger($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Integer>" ->
-                code.add("$L = $T.ofNullable($T.parseQueryIntegerNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Integer" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryIntegerNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryInteger($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Integer>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryIntegerListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryIntegerList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Integer>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryIntegerSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryIntegerSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
+        var readerParameterName = this.addReaderParameter(parameter, parameter.type, methodBuilder);
+        if (isNullable(parameter)) {
+            return CodeBlock.of("$L = $T.ofNullable($T.parseQueryStringNullable($N, $S)).map($L::read).orElse(null);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, readerParameterName);
+        }
+        return CodeBlock.of("$L = $L.read($T.parseQueryString($N, $S));", parameter.variableElement, readerParameterName, requestHandlerUtils, requestName, parameter.name);
+    }
 
-            case "long" -> code.add("$L = $T.parseQueryLong($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Long>" ->
-                code.add("$L = $T.ofNullable($T.parseQueryLongNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Long" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryLongNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryLong($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Long>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryLongListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryLongList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Long>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryLongSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryLongSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
+    @Nullable
+    private CodeBlock defineMappedParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName, String source, Map<String, String> valueTypes) {
+        var supported = this.defineSupportedParameter(parameter, requestName, source, valueTypes);
+        if (supported != null) {
+            return supported;
+        }
 
-            case "double" -> code.add("$L = $T.parseQueryDouble($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Double>" ->
-                code.add("$L = $T.ofNullable($T.parseQueryDoubleNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Double" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryDoubleNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryDouble($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Double>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryDoubleListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryDoubleList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Double>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryDoubleSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryDoubleSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
+        if (CommonUtils.isOptional(parameter.type)) {
+            var readerParameterName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
+            return CodeBlock.of("$L = $T.ofNullable($T.$N($N, $S)).map($L::read);", parameter.variableElement, Optional.class, requestHandlerUtils, "parse" + source + "StringNullable", requestName, parameter.name, readerParameterName);
+        }
 
-            case "java.util.Optional<java.lang.String>" ->
-                code.add("$L = $T.ofNullable($T.parseQueryStringNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.String" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryStringNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryString($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.String>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryStringListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryStringList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.String>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryStringSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryStringSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
+        if (CommonUtils.isList(parameter.type)) {
+            return this.readCollection(parameter, methodBuilder, requestName, "parse" + source + "SomeList");
+        }
 
-            case "boolean" -> code.add("$L = $T.parseQueryBoolean($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-            case "java.util.Optional<java.lang.Boolean>" ->
-                code.add("$L = $T.ofNullable($T.parseQueryBooleanNullable($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name);
-            case "java.lang.Boolean" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryBooleanNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryBoolean($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.List<java.lang.Boolean>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryBooleanListNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryBooleanList($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
-            case "java.util.Set<java.lang.Boolean>" -> {
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.parseQueryBooleanSetNullable($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                } else {
-                    code.add("$L = $T.parseQueryBooleanSet($N, $S);", parameter.variableElement, requestHandlerUtils, requestName, parameter.name);
-                }
-            }
+        if (CommonUtils.isSet(parameter.type)) {
+            return this.readCollection(parameter, methodBuilder, requestName, "parse" + source + "SomeSet");
+        }
 
+        return null;
+    }
+
+    @Nullable
+    private CodeBlock defineSupportedParameter(Parameter parameter, String requestName, String source, Map<String, String> valueTypes) {
+        var type = TypeName.get(parameter.type).withoutAnnotations();
+        var containerType = "";
+        var valueType = type.box();
+        if (type instanceof ParameterizedTypeName parameterized && parameterized.typeArguments().size() == 1) {
+            containerType = parameterized.rawType().toString();
+            valueType = parameterized.typeArguments().getFirst();
+        }
+
+        var valueName = valueTypes.get(valueType.toString());
+        if (valueName == null) {
+            return null;
+        }
+
+        var parseMethod = "parse" + source + valueName;
+        switch (containerType) {
+            case "" -> {}
+            case "java.util.List" -> parseMethod += "List";
+            case "java.util.Set" -> parseMethod += "Set";
+            case "java.util.Optional" -> {
+                return CodeBlock.of("$L = $T.ofNullable($T.$N($N, $S));", parameter.variableElement, Optional.class, requestHandlerUtils, parseMethod + "Nullable", requestName, parameter.name);
+            }
             default -> {
-                final String readerParameterName = "_" + parameter.variableElement.getSimpleName() + "Reader";
-
-                if (CommonUtils.isOptional(parameter.type)) {
-                    var optionalParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(optionalParameter)
-                    );
-
-                    methodBuilder.addParameter(parameterReaderType, readerParameterName);
-                    code.add("$L = $T.ofNullable($T.parseQueryStringNullable($N, $S)).map($L::read);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, readerParameterName);
-                    return code.build();
-                }
-
-                if (CommonUtils.isList(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
-                    if (isNullable(parameter)) {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
-                        code.add("$L = $T.parseQuerySomeListNullable($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
-                    } else {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
-                        code.add("$L = $T.parseQuerySomeList($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
-                    }
-
-                    return code.build();
-                }
-
-                if (CommonUtils.isSet(parameter.type)) {
-                    var listParameter = ((DeclaredType) parameter.type).getTypeArguments().get(0);
-                    var parameterReaderType = ParameterizedTypeName.get(
-                        HttpServerClassNames.stringParameterReader,
-                        TypeName.get(listParameter)
-                    );
-                    if (isNullable(parameter)) {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
-                        code.add("$L = $T.parseQuerySomeSetNullable($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
-                    } else {
-                        methodBuilder.addParameter(parameterReaderType, readerParameterName);
-                        code.add("$L = $T.parseQuerySomeSet($N, $S, $L);",
-                            parameter.variableElement, requestHandlerUtils, requestName, parameter.name, readerParameterName);
-                    }
-
-                    return code.build();
-                }
-
-                var parameterReaderType = ParameterizedTypeName.get(
-                    HttpServerClassNames.stringParameterReader,
-                    TypeName.get(parameter.type).box()
-                );
-                methodBuilder.addParameter(parameterReaderType, readerParameterName);
-
-                if (isNullable(parameter)) {
-                    code.add("$L = $T.ofNullable($T.parseQueryStringNullable($N, $S)).map($L::read).orElse(null);", parameter.variableElement, Optional.class, requestHandlerUtils, requestName, parameter.name, readerParameterName);
-                } else {
-                    code.add("$L = $L.read($T.parseQueryString($N, $S));", parameter.variableElement, readerParameterName, requestHandlerUtils, requestName, parameter.name);
-                }
-                return code.build();
+                return null;
             }
         }
-        return code.build();
+
+        if (!type.isPrimitive() && isNullable(parameter)) {
+            parseMethod += "Nullable";
+        }
+        return CodeBlock.of("$L = $T.$N($N, $S);", parameter.variableElement, requestHandlerUtils, parseMethod, requestName, parameter.name);
+    }
+
+    private String addReaderParameter(Parameter parameter, TypeMirror valueType, MethodSpec.Builder methodBuilder) {
+        var parameterReaderName = "_" + parameter.variableElement.getSimpleName() + "Reader";
+        methodBuilder.addParameter(ParameterizedTypeName.get(HttpServerClassNames.stringParameterReader, TypeName.get(valueType).box()), parameterReaderName);
+        return parameterReaderName;
+    }
+
+    private CodeBlock readCollection(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName, String parseMethod) {
+        var parameterReaderName = this.addReaderParameter(parameter, ((DeclaredType) parameter.type).getTypeArguments().get(0), methodBuilder);
+        return CodeBlock.of("$L = $T.$N($N, $S, $L);",
+            parameter.variableElement, requestHandlerUtils, isNullable(parameter) ? parseMethod + "Nullable" : parseMethod, requestName, parameter.name, parameterReaderName);
+    }
+
+    private CodeBlock readParameter(Parameter parameter, MethodSpec.Builder methodBuilder, String requestName, String parseMethod) {
+        var parameterReaderName = this.addReaderParameter(parameter, parameter.type, methodBuilder);
+        if (!isNullable(parameter)) {
+            return CodeBlock.of("$L = $L.read($T.$N($N, $S));", parameter.variableElement, parameterReaderName, requestHandlerUtils, parseMethod, requestName, parameter.name);
+        }
+        var transitParameterName = "_" + parameter.variableElement.getSimpleName() + "RawValue";
+        return CodeBlock.builder()
+            .add("var $N = $T.$N($N, $S);\n", transitParameterName, requestHandlerUtils, parseMethod + "Nullable", requestName, parameter.name)
+            .add("$L = $L == null ? null : $L.read($L);", parameter.variableElement, transitParameterName, parameterReaderName, transitParameterName)
+            .build();
     }
 
     private boolean isNullable(Parameter parameter) {

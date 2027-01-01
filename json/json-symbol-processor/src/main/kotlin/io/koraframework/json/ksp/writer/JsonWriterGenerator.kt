@@ -1,8 +1,6 @@
 package io.koraframework.json.ksp.writer
 
-import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.processing.Resolver
-import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.TypeParameterResolver
@@ -10,6 +8,8 @@ import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toTypeVariableName
 import io.koraframework.json.ksp.JsonTypes
+import io.koraframework.json.ksp.addConstructorProperty
+import io.koraframework.json.ksp.addMappedProperty
 import io.koraframework.json.ksp.KnownType.KnownTypesEnum
 import io.koraframework.json.ksp.KnownType.KnownTypesEnum.*
 import io.koraframework.json.ksp.discriminatorField
@@ -88,36 +88,13 @@ class JsonWriterGenerator(private val resolver: Resolver) {
         for (field in classMeta.fields) {
             val fieldName = this.writerFieldName(field)
             if (field.writer != null) {
-                val mapperType = field.writer.mapper
-                val fieldType: TypeName
-                if (mapperType != null) {
-                    fieldType = mapperType.toTypeName(typeParameterResolver)
-                    val writerProp = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-                    val writerDeclaration = mapperType.declaration as KSClassDeclaration
-                    if (!writerDeclaration.modifiers.contains(com.google.devtools.ksp.symbol.Modifier.OPEN)) {
-                        val constructors = writerDeclaration.getConstructors().toList()
-                        if (constructors.size == 1) {
-                            writerProp.initializer("%T()", mapperType.toTypeName(typeParameterResolver))
-                            typeBuilder.addProperty(writerProp.build())
-                            continue
-                        }
-                    }
-                } else {
-                    fieldType = JsonTypes.jsonWriter.parameterizedBy(field.typeMeta.type.toTypeName(typeParameterResolver))
-                }
-                val writerProp = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-                    .tag(field.writer.tag)
-                typeBuilder.addProperty(writerProp.build())
-                constructor.addParameter(fieldName, fieldType)
-                constructor.addStatement("this.%L = %L", fieldName, fieldName)
+                typeBuilder.addMappedProperty(constructor, fieldName, field.writer, JsonTypes.jsonWriter, field.typeMeta.type, typeParameterResolver)
             } else if (field.typeMeta is WriterFieldType.UnknownWriterFieldType) {
                 val fieldType = JsonTypes.jsonWriter.parameterizedBy(
                     field.typeMeta.type.toTypeName(typeParameterResolver).copy(nullable = false)
                 )
                 val writerField = PropertySpec.builder(fieldName, fieldType, KModifier.PRIVATE)
-                typeBuilder.addProperty(writerField.build())
-                constructor.addParameter(fieldName, fieldType)
-                constructor.addStatement("this.%L = %L", fieldName, fieldName)
+                typeBuilder.addConstructorProperty(constructor, writerField.build())
             }
         }
         typeBuilder.primaryConstructor(constructor.build())

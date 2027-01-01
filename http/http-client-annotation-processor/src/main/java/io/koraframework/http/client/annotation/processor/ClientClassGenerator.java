@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -242,108 +243,28 @@ public class ClientClassGenerator {
         b.addCode("\n");
         for (var p : methodData.parameters()) {
             switch (p) {
-                case Parameter.HeaderParameter(var parameter, var headerName) -> {
-                    boolean nullable = CommonUtils.isNullable(parameter);
-                    if (nullable) {
-                        b.beginControlFlow("if ($L != null)", parameter);
-                    }
-
-                    var targetLiteral = parameter.getSimpleName().toString();
-                    var type = methodData.parameterType(parameter);
-                    var isList = CommonUtils.isCollection(type);
-                    if (isList) {
-                        type = ((DeclaredType) type).getTypeArguments().get(0);
-                        var paramName = "_" + targetLiteral + "_element";
-                        b.beginControlFlow("for (var $L : $L)", paramName, targetLiteral);
-                        targetLiteral = paramName;
-                    }
-
-                    var isMap = CommonUtils.isMap(type);
-                    if (isMap) {
-                        var keyType = ((DeclaredType) type).getTypeArguments().get(0);
-                        if (!String.class.getCanonicalName().equals(keyType.toString())) {
-                            throw new ProcessingErrorException(mapKeyError("@Header", keyType.toString()), method);
-                        }
-
-                        type = ((DeclaredType) type).getTypeArguments().get(1);
-                        b.beginControlFlow("for (var $L_header : $L.entrySet())", targetLiteral, targetLiteral);
-                        b.beginControlFlow("if($L_header.getKey() != null && !$L_header.getKey().isBlank() && $L_header.getValue() != null)", targetLiteral, targetLiteral, targetLiteral);
-                        if (requiresConverter(type)) {
-                            b.addStatement("_headers.add($L_header.getKey(), this.$L.convert($L_header.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
-                        } else {
-                            b.addStatement("_headers.add($L_header.getKey(), $L_header.getValue())", targetLiteral, targetLiteral);
-                        }
-                        b.endControlFlow().endControlFlow();
+                case Parameter.HeaderParameter(var parameter, var headerName) -> this.forEachHeaderValue(b, methodData, parameter, (type, targetLiteral) -> {
+                    if (CommonUtils.isMap(type)) {
+                        var entry = targetLiteral + "_header";
+                        this.addMapHeaders(b, methodData, parameter, (DeclaredType) type, targetLiteral, "@Header", entry, CodeBlock.of("$L.getKey(), ", entry));
                     } else if (ClassName.get(type).equals(httpHeaders)) {
                         b.beginControlFlow("for (var $L_header : $L)", targetLiteral, targetLiteral);
                         b.addStatement("_headers.add($L_header.getKey(), $L_header.getValue())", targetLiteral, targetLiteral);
                         b.endControlFlow();
                     } else {
-                        if (requiresConverter(type)) {
-                            b.addCode("_headers.add($S, this.$L.convert($L));\n", headerName, getConverterName(methodData, parameter), targetLiteral);
-                        } else {
-                            b.addCode("_headers.add($S, $T.toString($L));\n", headerName, Objects.class, targetLiteral);
-                        }
+                        this.addHeaderValue(b, methodData, parameter, type, targetLiteral, CodeBlock.of("$S, ", headerName));
                     }
-
-                    if (isList) {
-                        b.endControlFlow();
-                    }
-
-                    if (nullable) {
-                        b.endControlFlow();
-                    }
-                }
-                case Parameter.CookieParameter(var parameter, var cookieName) -> {
-                    boolean nullable = CommonUtils.isNullable(parameter);
-                    if (nullable) {
-                        b.beginControlFlow("if ($L != null)", parameter);
-                    }
-
-                    var targetLiteral = parameter.getSimpleName().toString();
-                    var type = methodData.parameterType(parameter);
-                    var isList = CommonUtils.isCollection(type);
-                    if (isList) {
-                        type = ((DeclaredType) type).getTypeArguments().get(0);
-                        var paramName = "_" + targetLiteral + "_element";
-                        b.beginControlFlow("for (var $L : $L)", paramName, targetLiteral);
-                        targetLiteral = paramName;
-                    }
-
-                    var isMap = CommonUtils.isMap(type);
-                    if (isMap) {
-                        var keyType = ((DeclaredType) type).getTypeArguments().get(0);
-                        if (!String.class.getCanonicalName().equals(keyType.toString())) {
-                            throw new ProcessingErrorException(mapKeyError("@Cookie", keyType.toString()), method);
-                        }
-
-                        type = ((DeclaredType) type).getTypeArguments().get(1);
-                        b.beginControlFlow("for (var $L_cookie : $L.entrySet())", targetLiteral, targetLiteral);
-                        b.beginControlFlow("if($L_cookie.getKey() != null && !$L_cookie.getKey().isBlank() && $L_cookie.getValue() != null)", targetLiteral, targetLiteral, targetLiteral);
-                        if (requiresConverter(type)) {
-                            b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + this.$L.convert($L_cookie.getValue()))", targetLiteral, getConverterName(methodData, parameter), targetLiteral);
-                        } else {
-                            b.addStatement("_headers.add(\"Cookie\", $L_cookie.getKey() + \"=\" + $L_cookie.getValue())", targetLiteral, targetLiteral);
-                        }
-                        b.endControlFlow().endControlFlow();
+                });
+                case Parameter.CookieParameter(var parameter, var cookieName) -> this.forEachHeaderValue(b, methodData, parameter, (type, targetLiteral) -> {
+                    if (CommonUtils.isMap(type)) {
+                        var entry = targetLiteral + "_cookie";
+                        this.addMapHeaders(b, methodData, parameter, (DeclaredType) type, targetLiteral, "@Cookie", entry, CodeBlock.of("\"Cookie\", $L.getKey() + \"=\" + ", entry));
                     } else if (ClassName.get(type).equals(httpCookie)) {
                         b.addStatement("_headers.add(\"Cookie\", $L.toValue())", targetLiteral);
                     } else {
-                        if (requiresConverter(type)) {
-                            b.addCode("_headers.add(\"Cookie\", \"$L=\" + this.$L.convert($L));\n", cookieName, getConverterName(methodData, parameter), targetLiteral);
-                        } else {
-                            b.addCode("_headers.add(\"Cookie\", \"$L=\" + $T.toString($L));\n", cookieName, Objects.class, targetLiteral);
-                        }
+                        this.addHeaderValue(b, methodData, parameter, type, targetLiteral, CodeBlock.of("\"Cookie\", \"$L=\" + ", cookieName));
                     }
-
-                    if (isList) {
-                        b.endControlFlow();
-                    }
-
-                    if (nullable) {
-                        b.endControlFlow();
-                    }
-                }
+                });
                 default -> {}
             }
         }
@@ -382,6 +303,58 @@ public class ClientClassGenerator {
             .addStatement("throw new $T(__e)", httpClientUnknownException);
         b.endControlFlow();// try response
         return b.build();
+    }
+
+    private void forEachHeaderValue(MethodSpec.Builder b, MethodData methodData, VariableElement parameter, BiConsumer<TypeMirror, String> addValue) {
+        boolean nullable = CommonUtils.isNullable(parameter);
+        if (nullable) {
+            b.beginControlFlow("if ($L != null)", parameter);
+        }
+
+        var targetLiteral = parameter.getSimpleName().toString();
+        var type = methodData.parameterType(parameter);
+        var isList = CommonUtils.isCollection(type);
+        if (isList) {
+            type = ((DeclaredType) type).getTypeArguments().get(0);
+            var paramName = "_" + targetLiteral + "_element";
+            b.beginControlFlow("for (var $L : $L)", paramName, targetLiteral);
+            targetLiteral = paramName;
+        }
+
+        addValue.accept(type, targetLiteral);
+
+        if (isList) {
+            b.endControlFlow();
+        }
+
+        if (nullable) {
+            b.endControlFlow();
+        }
+    }
+
+    private void addMapHeaders(MethodSpec.Builder b, MethodData methodData, VariableElement parameter, DeclaredType mapType, String targetLiteral, String annotation, String entry, CodeBlock valuePrefix) {
+        var keyType = mapType.getTypeArguments().get(0);
+        if (!String.class.getCanonicalName().equals(keyType.toString())) {
+            throw new ProcessingErrorException(mapKeyError(annotation, keyType.toString()), methodData.element());
+        }
+
+        var valueType = mapType.getTypeArguments().get(1);
+        b.beginControlFlow("for (var $L : $L.entrySet())", entry, targetLiteral);
+        b.beginControlFlow("if($L.getKey() != null && !$L.getKey().isBlank() && $L.getValue() != null)", entry, entry, entry);
+        if (requiresConverter(valueType)) {
+            b.addStatement("_headers.add($Lthis.$L.convert($L.getValue()))", valuePrefix, getConverterName(methodData, parameter), entry);
+        } else {
+            b.addStatement("_headers.add($L$L.getValue())", valuePrefix, entry);
+        }
+        b.endControlFlow().endControlFlow();
+    }
+
+    private void addHeaderValue(MethodSpec.Builder b, MethodData methodData, VariableElement parameter, TypeMirror type, String targetLiteral, CodeBlock valuePrefix) {
+        if (requiresConverter(type)) {
+            b.addCode("_headers.add($Lthis.$L.convert($L));\n", valuePrefix, getConverterName(methodData, parameter), targetLiteral);
+        } else {
+            b.addCode("_headers.add($L$T.toString($L));\n", valuePrefix, Objects.class, targetLiteral);
+        }
     }
 
     private CodeBlock mapStreamingResponse(TypeSpec.Builder builder, MethodData methodData, TypeMirror returnType) {

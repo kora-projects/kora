@@ -1,5 +1,7 @@
 package io.koraframework.database.symbol.processor.cassandra
 
+import com.google.devtools.ksp.symbol.KSAnnotated
+import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ksp.toTypeName
@@ -7,6 +9,7 @@ import io.koraframework.database.symbol.processor.QueryWithParameters
 import io.koraframework.database.symbol.processor.model.QueryParameter
 import io.koraframework.ksp.common.FieldFactory
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
+import io.koraframework.ksp.common.MappingData
 import io.koraframework.ksp.common.parseMappingData
 
 object StatementSetterGenerator {
@@ -35,29 +38,11 @@ object StatementSetterGenerator {
                 val sqlParameter = queryWithParameters.find(i)!!
                 val isNullable = parameter.type.isMarkedNullable
                 if (isNullable) {
-                    beginControlFlow("if (%N == null)", parameterName)
-                    for (idx in sqlParameter.sqlIndexes) {
-                        addStatement("_stmt.setToNull(%L)", idx)
-                    }
-                    nextControlFlow("else")
+                    beginNullCheck(CodeBlock.of("%N", parameterName), sqlParameter.sqlIndexes)
                 }
-                val nativeType = CassandraNativeTypes.findNativeType(parameter.type.toTypeName())
                 val mapping = parameter.variable.parseMappingData().getMapping(CassandraTypes.parameterColumnMapper)
-                if (nativeType != null && mapping == null) {
-                    for (idx in sqlParameter.sqlIndexes) {
-                        addStatement("%L", nativeType.bind("_stmt", CodeBlock.of("%N", parameterName), CodeBlock.of("%L", idx)));
-                    }
-                } else if (mapping?.mapper != null) {
-                    val mapper = parameterMappers.get(mapping.mapper!!, mapping.tag)
-                    for (idx in sqlParameter.sqlIndexes) {
-                        addStatement("%N.apply(_stmt, %L, %N)", mapper, idx, parameter.variable.name!!.asString())
-                    }
-                } else {
-                    val mapper = parameterMappers.get(CassandraTypes.parameterColumnMapper, parameter.type, parameter.variable)
-                    for (idx in sqlParameter.sqlIndexes) {
-                        addStatement("%N.apply(_stmt, %L, %N)", mapper, idx, parameter.variable.name!!.asString())
-                    }
-                }
+                val variableName = CodeBlock.of("%N", parameter.variable.name!!.asString())
+                bindColumn(parameter.type, mapping, parameter.variable, CodeBlock.of("%N", parameterName), variableName, sqlParameter.sqlIndexes, parameterMappers)
                 if (isNullable) {
                     endControlFlow();
                 }
@@ -75,29 +60,10 @@ object StatementSetterGenerator {
                     if (parameterNullable) add("?")
                     controlFlow(".%L.let {", field.accessor(parameterNullable || fieldNullable)) {
                         if (parameterNullable || fieldNullable) {
-                            beginControlFlow("if (it == null)")
-                            for (idx in sqlParameter.sqlIndexes) {
-                                addStatement("_stmt.setToNull(%L)", idx)
-                            }
-                            nextControlFlow("else")
+                            beginNullCheck(CodeBlock.of("it"), sqlParameter.sqlIndexes)
                         }
-                        val nativeType = CassandraNativeTypes.findNativeType(field.type.toTypeName());
                         val mapping = field.mapping.getMapping(CassandraTypes.parameterColumnMapper)
-                        if (nativeType != null && mapping == null) {
-                            for (idx in sqlParameter.sqlIndexes) {
-                                addStatement("%L", nativeType.bind("_stmt", CodeBlock.of("it"), CodeBlock.of("%L", idx)))
-                            }
-                        } else if (mapping?.mapper != null) {
-                            val mapper = parameterMappers.get(mapping.mapper!!, mapping.tag)
-                            for (idx in sqlParameter.sqlIndexes) {
-                                addStatement("%N.apply(_stmt, %L, it)", mapper, idx)
-                            }
-                        } else {
-                            val mapper = parameterMappers.get(CassandraTypes.parameterColumnMapper, field.type, field.property);
-                            for (idx in sqlParameter.sqlIndexes) {
-                                addStatement("%N.apply(_stmt, %L, it)", mapper, idx)
-                            }
-                        }
+                        bindColumn(field.type, mapping, field.property, CodeBlock.of("it"), CodeBlock.of("it"), sqlParameter.sqlIndexes, parameterMappers)
                         if (parameterNullable || fieldNullable) {
                             endControlFlow()
                         }
@@ -116,25 +82,10 @@ object StatementSetterGenerator {
                 }
                 controlFlow(".let {") {
                     if (parameterNullable) {
-                        beginControlFlow("if (it == null)")
-                        for (idx in sqlParameter.sqlIndexes) {
-                            addStatement("_stmt.setToNull(%L)", idx)
-                        }
-                        nextControlFlow("else")
+                        beginNullCheck(CodeBlock.of("it"), sqlParameter.sqlIndexes)
                     }
-                    val mappersData = parameter.entity.classDeclaration.parseMappingData()
-                    val mapping = mappersData.getMapping(parameter.entity.type)
-                    if (mapping?.mapper != null) {
-                        val mapper = parameterMappers[mapping.mapper!!, mappersData.tag]
-                        for (idx in sqlParameter.sqlIndexes) {
-                            addStatement("%N.apply(_stmt, %L, it)", mapper, idx)
-                        }
-                    } else {
-                        val mapper = parameterMappers[CassandraTypes.parameterColumnMapper, parameter.entity.type, parameter.entity.classDeclaration];
-                        for (idx in sqlParameter.sqlIndexes) {
-                            addStatement("%N.apply(_stmt, %L, it)", mapper, idx)
-                        }
-                    }
+                    val mapping = parameter.entity.classDeclaration.parseMappingData().getMapping(parameter.entity.type)
+                    applyMapper(mapping, parameter.entity.type, parameter.entity.classDeclaration, CodeBlock.of("it"), sqlParameter.sqlIndexes, parameterMappers)
                     if (parameterNullable) {
                         endControlFlow()
                     }
@@ -150,6 +101,51 @@ object StatementSetterGenerator {
             addStatement("val _s = _batch.build()")
         } else {
             addStatement("val _s = _stmt.build()")
+        }
+    }
+
+    private fun CodeBlock.Builder.beginNullCheck(value: CodeBlock, sqlIndexes: List<Int>) {
+        beginControlFlow("if (%L == null)", value)
+        for (idx in sqlIndexes) {
+            addStatement("_stmt.setToNull(%L)", idx)
+        }
+        nextControlFlow("else")
+    }
+
+    private fun CodeBlock.Builder.bindColumn(
+        type: KSType,
+        mapping: MappingData?,
+        element: KSAnnotated,
+        nativeValue: CodeBlock,
+        mapperValue: CodeBlock,
+        sqlIndexes: List<Int>,
+        parameterMappers: FieldFactory
+    ) {
+        val nativeType = CassandraNativeTypes.findNativeType(type.toTypeName())
+        if (nativeType != null && mapping == null) {
+            for (idx in sqlIndexes) {
+                addStatement("%L", nativeType.bind("_stmt", nativeValue, CodeBlock.of("%L", idx)))
+            }
+        } else {
+            applyMapper(mapping, type, element, mapperValue, sqlIndexes, parameterMappers)
+        }
+    }
+
+    private fun CodeBlock.Builder.applyMapper(
+        mapping: MappingData?,
+        type: KSType,
+        element: KSAnnotated,
+        value: CodeBlock,
+        sqlIndexes: List<Int>,
+        parameterMappers: FieldFactory
+    ) {
+        val mapper = if (mapping?.mapper != null) {
+            parameterMappers.get(mapping.mapper!!, mapping.tag)
+        } else {
+            parameterMappers.get(CassandraTypes.parameterColumnMapper, type, element)
+        }
+        for (idx in sqlIndexes) {
+            addStatement("%N.apply(_stmt, %L, %L)", mapper, idx, value)
         }
     }
 }

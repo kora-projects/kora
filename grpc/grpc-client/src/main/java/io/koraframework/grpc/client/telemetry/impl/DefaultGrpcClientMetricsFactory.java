@@ -2,15 +2,13 @@ package io.koraframework.grpc.client.telemetry.impl;
 
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
-import io.micrometer.core.instrument.Tag;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.ServerAttributes;
 import io.opentelemetry.semconv.incubating.RpcIncubatingAttributes;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Objects;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -77,32 +75,20 @@ public class DefaultGrpcClientMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Timer.Builder createDuration(DurationKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-            var tags = new ArrayList<Tag>(7 + this.context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(RpcIncubatingAttributes.RPC_SYSTEM_NAME.getKey(), RpcIncubatingAttributes.RpcSystemNameIncubatingValues.GRPC));
-            tags.add(Tag.of(RpcIncubatingAttributes.RPC_SERVICE.getKey(), metricKey.service()));
-            tags.add(Tag.of(RpcIncubatingAttributes.RPC_METHOD.getKey(), metricKey.method()));
-            tags.add(Tag.of(RpcIncubatingAttributes.RPC_RESPONSE_STATUS_CODE.getKey(), metricKey.statusCode().name()));
-            tags.add(Tag.of(ServerAttributes.SERVER_ADDRESS.getKey(), metricKey.serverAddress()));
-            tags.add(Tag.of(ServerAttributes.SERVER_PORT.getKey(), String.valueOf(metricKey.serverPort())));
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            for (var entry : this.context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(entry.getKey(), entry.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = Tags.of(
+                    RpcIncubatingAttributes.RPC_SYSTEM_NAME.getKey(), RpcIncubatingAttributes.RpcSystemNameIncubatingValues.GRPC,
+                    RpcIncubatingAttributes.RPC_SERVICE.getKey(), metricKey.service(),
+                    RpcIncubatingAttributes.RPC_METHOD.getKey(), metricKey.method(),
+                    RpcIncubatingAttributes.RPC_RESPONSE_STATUS_CODE.getKey(), metricKey.statusCode().name(),
+                    ServerAttributes.SERVER_ADDRESS.getKey(), metricKey.serverAddress(),
+                    ServerAttributes.SERVER_PORT.getKey(), String.valueOf(metricKey.serverPort()))
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
+
             return Timer.builder("rpc.client.call.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
     }
 }

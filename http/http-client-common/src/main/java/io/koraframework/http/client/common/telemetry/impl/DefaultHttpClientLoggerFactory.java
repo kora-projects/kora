@@ -3,6 +3,7 @@ package io.koraframework.http.client.common.telemetry.impl;
 import io.koraframework.http.client.common.request.HttpClientRequest;
 import io.koraframework.http.client.common.response.HttpClientResponse;
 import io.koraframework.http.common.HttpResultCode;
+import io.koraframework.http.common.header.HttpHeaders;
 import io.koraframework.logging.common.masking.MaskingStrategy;
 import io.koraframework.http.common.telemetry.MaskingUtils;
 import io.koraframework.logging.common.arg.StructuredArgumentWriter;
@@ -10,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import tools.jackson.core.JsonGenerator;
 
 import java.nio.ByteBuffer;
 import java.util.Locale;
@@ -97,19 +99,11 @@ public class DefaultHttpClientLoggerFactory {
                 : null;
             var arg = (StructuredArgumentWriter) gen -> {
                 gen.writeStartObject();
-                if (rq.uri().getAuthority() != null) {
-                    gen.writeStringProperty("authority", rq.uri().getAuthority());
-                }
-                gen.writeStringProperty("operation", operation);
+                writeAuthorityAndOperation(gen, rq, operation);
                 if (finalQuery != null && !finalQuery.isEmpty()) {
                     gen.writeStringProperty("queryParams", MaskingUtils.toMaskedString(maskedQueryParams, maskingStrategy, finalQuery));
                 }
-                if (finalHeaders != null && !finalHeaders.isEmpty()) {
-                    gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, finalHeaders));
-                }
-                if (finalBody != null) {
-                    gen.writeStringProperty("body", finalBody);
-                }
+                writeHeadersAndBody(gen, finalHeaders, finalBody);
                 gen.writeEndObject();
             };
 
@@ -151,21 +145,13 @@ public class DefaultHttpClientLoggerFactory {
 
             var arg = (StructuredArgumentWriter) gen -> {
                 gen.writeStartObject();
-                if (rq.uri().getAuthority() != null) {
-                    gen.writeStringProperty("authority", rq.uri().getAuthority());
-                }
-                gen.writeStringProperty("operation", operation);
+                writeAuthorityAndOperation(gen, rq, operation);
                 gen.writeStringProperty("resultCode", HttpResultCode.fromStatusCode(rs.code()).string());
                 gen.writeNumberProperty("processingTime", processingTookNanos / 1_000_000);
                 if (statusCode != null) {
                     gen.writeNumberProperty("statusCode", statusCode);
                 }
-                if (finalHeaders != null && !finalHeaders.isEmpty()) {
-                    gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, finalHeaders));
-                }
-                if (finalBody != null) {
-                    gen.writeStringProperty("body", finalBody);
-                }
+                writeHeadersAndBody(gen, finalHeaders, finalBody);
                 gen.writeEndObject();
             };
             responseLog.atLevel(level)
@@ -182,10 +168,7 @@ public class DefaultHttpClientLoggerFactory {
             var exceptionTypeString = exception.getClass().getCanonicalName();
             var arg = (StructuredArgumentWriter) gen -> {
                 gen.writeStartObject();
-                if (rq.uri().getAuthority() != null) {
-                    gen.writeStringProperty("authority", rq.uri().getAuthority());
-                }
-                gen.writeStringProperty("operation", operation);
+                writeAuthorityAndOperation(gen, rq, operation);
                 gen.writeStringProperty("resultCode", HttpResultCode.CONNECTION_ERROR.string());
                 gen.writeNumberProperty("processingTime", processingTime / 1_000_000);
                 if (exceptionTypeString != null) {
@@ -197,6 +180,22 @@ public class DefaultHttpClientLoggerFactory {
                 .addKeyValue("httpResponse", arg)
                 .addKeyValue("clientConfigPath", this.context.clientConfigPath())
                 .log("HttpClient error received");
+        }
+
+        private static void writeAuthorityAndOperation(JsonGenerator gen, HttpClientRequest rq, String operation) {
+            if (rq.uri().getAuthority() != null) {
+                gen.writeStringProperty("authority", rq.uri().getAuthority());
+            }
+            gen.writeStringProperty("operation", operation);
+        }
+
+        private void writeHeadersAndBody(JsonGenerator gen, @Nullable HttpHeaders headers, @Nullable String body) {
+            if (headers != null && !headers.isEmpty()) {
+                gen.writeStringProperty("headers", MaskingUtils.toMaskedString(maskedHeaders, maskingStrategy, headers));
+            }
+            if (body != null) {
+                gen.writeStringProperty("body", body);
+            }
         }
 
         protected boolean shouldWritePathFull(Logger logger) {

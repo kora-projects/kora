@@ -113,31 +113,7 @@ class ClientApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
         if (hasRawBodyHeaders(operation)) {
             b.addParameter(httpHeadersParameter())
         }
-        for (param in operation.allParams) {
-            if (param.isFormParam) {
-                continue  // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch({ h -> h.paramName.equals(param.paramName) })) {
-                continue
-            }
-            b.addParameter(this.buildParameter(ctx, operation, param))
-        }
-        if (operation.hasFormParams) {
-            val className = ClassName(
-                apiPackage, ctx.get("classname") as String, StringUtils.capitalize(operation.operationId) + "FormParam"
-            )
-            val mapper = ClassName(
-                apiPackage, ctx.get("classname") as String + "ClientRequestMappers", StringUtils.capitalize(operation.operationId) + "FormParamRequestMapper"
-            )
-            val parameter = ParameterSpec.builder("form", className)
-                .addAnnotation(
-                    AnnotationSpec.builder(Classes.mapping.asKt())
-                        .addMember("value = %T::class", mapper)
-                        .build()
-                )
-                .build()
-            b.addParameter(parameter)
-        }
+        b.addParameters(buildOperationParameters(ctx, operation))
         return b.build()
     }
 

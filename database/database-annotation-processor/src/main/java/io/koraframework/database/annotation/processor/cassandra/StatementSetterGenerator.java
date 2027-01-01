@@ -9,7 +9,9 @@ import io.koraframework.database.annotation.processor.QueryWithParameters;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
 import org.jspecify.annotations.Nullable;
 
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.type.TypeMirror;
 import java.util.List;
 import java.util.Objects;
 
@@ -34,29 +36,9 @@ public class StatementSetterGenerator {
                 var isNullable = CommonUtils.isNullable(parameter.variable());
                 var sqlParameter = Objects.requireNonNull(sqlWithParameters.find(i));
                 if (isNullable) {
-                    b.add("if ($L == null) {\n", parameter.variable());
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        b.add("  _stmt.setToNull($L);\n", idx);
-                    }
-                    b.add("} else {$>\n");
+                    beginNullCheck(b, parameter.variable(), sqlParameter.sqlIndexes());
                 }
-                var nativeType = CassandraNativeTypes.findNativeType(ClassName.get(parameter.type()));
-                var mapping = CommonUtils.parseMapping(parameter.variable()).getMapping(CassandraTypes.PARAMETER_COLUMN_MAPPER);
-                if (nativeType != null && mapping == null) {
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        b.add(nativeType.bind("_stmt", parameterName, idx)).add(";\n");
-                    }
-                } else if (mapping != null && mapping.mapperClass() != null) {
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        var mapper = parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, mapping, parameter.type());
-                        b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, parameter.variable());
-                    }
-                } else {
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        var mapper = parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, parameter.type(), parameter.variable());
-                        b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, parameter.variable());
-                    }
-                }
+                bindColumn(b, parameter.type(), parameter.variable(), parameterName, parameter.variable(), sqlParameter.sqlIndexes(), parameterMappers);
                 if (isNullable) {
                     b.add("$<\n}\n");
                 }
@@ -70,29 +52,9 @@ public class StatementSetterGenerator {
                     }
                     var fieldAccessor = CodeBlock.of("$N.$N()", parameterName, field.accessor()).toString();
                     if (isNullable) {
-                        b.add("if ($L == null) {\n", fieldAccessor);
-                        for (var idx : sqlParameter.sqlIndexes()) {
-                            b.add("  _stmt.setToNull($L);\n", idx);
-                        }
-                        b.add("} else {$>\n");
+                        beginNullCheck(b, fieldAccessor, sqlParameter.sqlIndexes());
                     }
-                    var nativeType = CassandraNativeTypes.findNativeType(TypeName.get(field.type()));
-                    var mapping = CommonUtils.parseMapping(field.element()).getMapping(CassandraTypes.PARAMETER_COLUMN_MAPPER);
-                    if (nativeType != null && mapping == null) {
-                        for (var idx : sqlParameter.sqlIndexes()) {
-                            b.add(nativeType.bind("_stmt", fieldAccessor, idx)).add(";\n");
-                        }
-                    } else if (mapping != null && mapping.mapperClass() != null) {
-                        for (var idx : sqlParameter.sqlIndexes()) {
-                            var mapper = parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, mapping, field.type());
-                            b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, fieldAccessor);
-                        }
-                    } else {
-                        for (var idx : sqlParameter.sqlIndexes()) {
-                            var mapper = parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, field.type(), field.element());
-                            b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, fieldAccessor);
-                        }
-                    }
+                    bindColumn(b, field.type(), field.element(), fieldAccessor, fieldAccessor, sqlParameter.sqlIndexes(), parameterMappers);
                     if (isNullable) {
                         b.add("$<\n}\n");
                     }
@@ -106,25 +68,11 @@ public class StatementSetterGenerator {
                 var isNullable = CommonUtils.isNullable(ep.variable());
                 var fieldAccessor = CodeBlock.of("$N", parameterName).toString();
                 if (isNullable) {
-                    b.add("if ($L == null) {\n", fieldAccessor);
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        b.add("  _stmt.setToNull($L);\n", idx);
-                    }
-                    b.add("} else {$>\n");
+                    beginNullCheck(b, fieldAccessor, sqlParameter.sqlIndexes());
                 }
 
                 var mapping = CommonUtils.parseMapping(ep.entity().typeElement()).getMapping(CassandraTypes.PARAMETER_COLUMN_MAPPER);
-                if (mapping != null && mapping.mapperClass() != null) {
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        var mapper = parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, mapping, ep.type());
-                        b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, fieldAccessor);
-                    }
-                } else {
-                    for (var idx : sqlParameter.sqlIndexes()) {
-                        var mapper = parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, ep.type(), ep.entity().typeElement());
-                        b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, fieldAccessor);
-                    }
-                }
+                applyMapper(b, mapping, ep.type(), ep.entity().typeElement(), fieldAccessor, sqlParameter.sqlIndexes(), parameterMappers);
                 if (isNullable) {
                     b.add("$<\n}\n");
                 }
@@ -141,4 +89,32 @@ public class StatementSetterGenerator {
         return b.build();
     }
 
+    private static void beginNullCheck(CodeBlock.Builder b, Object value, List<Integer> sqlIndexes) {
+        b.add("if ($L == null) {\n", value);
+        for (var idx : sqlIndexes) {
+            b.add("  _stmt.setToNull($L);\n", idx);
+        }
+        b.add("} else {$>\n");
+    }
+
+    private static void bindColumn(CodeBlock.Builder b, TypeMirror type, Element element, String nativeValue, Object mapperValue, List<Integer> sqlIndexes, FieldFactory parameterMappers) {
+        var nativeType = CassandraNativeTypes.findNativeType(TypeName.get(type));
+        var mapping = CommonUtils.parseMapping(element).getMapping(CassandraTypes.PARAMETER_COLUMN_MAPPER);
+        if (nativeType != null && mapping == null) {
+            for (var idx : sqlIndexes) {
+                b.add(nativeType.bind("_stmt", nativeValue, idx)).add(";\n");
+            }
+        } else {
+            applyMapper(b, mapping, type, element, mapperValue, sqlIndexes, parameterMappers);
+        }
+    }
+
+    private static void applyMapper(CodeBlock.Builder b, CommonUtils.@Nullable MappingData mapping, TypeMirror type, Element element, Object value, List<Integer> sqlIndexes, FieldFactory parameterMappers) {
+        for (var idx : sqlIndexes) {
+            var mapper = mapping != null && mapping.mapperClass() != null
+                ? parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, mapping, type)
+                : parameterMappers.get(CassandraTypes.PARAMETER_COLUMN_MAPPER, type, element);
+            b.add("$L.apply(_stmt, $L, $L);\n", mapper, idx, value);
+        }
+    }
 }

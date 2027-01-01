@@ -2,7 +2,7 @@ package io.koraframework.kora.app.ksp
 
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
-import com.google.devtools.ksp.symbol.KSTypeArgument
+import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.kora.app.ksp.component.ComponentDependency
@@ -130,24 +130,9 @@ object GraphResolutionHelper {
             }
             when (template) {
                 is ComponentDeclaration.FromModuleComponent -> {
-                    val match = ComponentTemplateHelper.match(ctx, template.method.typeParameters, template.type, dependencyClaim.type)
-                    if (match !is ComponentTemplateHelper.TemplateMatch.Some) {
-                        continue
-                    }
-                    val map = match.map
-                    val realReturnType = ComponentTemplateHelper.replace(ctx.resolver, template.type, map)!!
-                    if (!dependencyClaim.type.isAssignableFrom(realReturnType)) {
-                        continue
-                    }
-
-                    val realParams = mutableListOf<KSType>()
-                    for (methodParameterType in template.methodParameterTypes) {
-                        realParams.add(ComponentTemplateHelper.replace(ctx.resolver, methodParameterType, map)!!)
-                    }
-                    val realTypeParameters = mutableListOf<KSTypeArgument>()
-                    for (typeParameter in template.method.typeParameters) {
-                        realTypeParameters.add(ComponentTemplateHelper.replace(ctx.resolver, typeParameter, map)!!)
-                    }
+                    val (realReturnType, map) = matchTemplate(ctx, template.method.typeParameters, template, dependencyClaim) ?: continue
+                    val realParams = template.methodParameterTypes.map { ComponentTemplateHelper.replace(ctx.resolver, it, map)!! }
+                    val realTypeParameters = template.method.typeParameters.map { ComponentTemplateHelper.replace(ctx.resolver, it, map)!! }
                     result.add(
                         ComponentDeclaration.FromModuleComponent(
                             realReturnType,
@@ -163,24 +148,9 @@ object GraphResolutionHelper {
                 }
 
                 is ComponentDeclaration.AnnotatedComponent -> {
-                    val match = ComponentTemplateHelper.match(ctx, template.classDeclaration.typeParameters, template.type, dependencyClaim.type)
-                    if (match !is ComponentTemplateHelper.TemplateMatch.Some) {
-                        continue
-                    }
-                    val map = match.map
-                    val realReturnType = ComponentTemplateHelper.replace(ctx.resolver, template.type, map)!!
-                    if (!dependencyClaim.type.isAssignableFrom(realReturnType)) {
-                        continue
-                    }
-
-                    val realParams = mutableListOf<KSType>()
-                    for (methodParameterType in template.methodParameterTypes) {
-                        realParams.add(ComponentTemplateHelper.replace(ctx.resolver, methodParameterType, map)!!)
-                    }
-                    val realTypeParameters = mutableListOf<KSTypeArgument>()
-                    for (typeParameter in template.classDeclaration.typeParameters) {
-                        realTypeParameters.add(ComponentTemplateHelper.replace(ctx.resolver, typeParameter, map)!!)
-                    }
+                    val (realReturnType, map) = matchTemplate(ctx, template.classDeclaration.typeParameters, template, dependencyClaim) ?: continue
+                    val realParams = template.methodParameterTypes.map { ComponentTemplateHelper.replace(ctx.resolver, it, map)!! }
+                    val realTypeParameters = template.classDeclaration.typeParameters.map { ComponentTemplateHelper.replace(ctx.resolver, it, map)!! }
                     result.add(
                         ComponentDeclaration.AnnotatedComponent(
                             realReturnType,
@@ -196,16 +166,7 @@ object GraphResolutionHelper {
                 }
 
                 is ComponentDeclaration.PromisedProxyComponent -> {
-                    val match = ComponentTemplateHelper.match(ctx, template.classDeclaration.typeParameters, template.type, dependencyClaim.type)
-                    if (match !is ComponentTemplateHelper.TemplateMatch.Some) {
-                        continue
-                    }
-                    val map = match.map
-                    val realReturnType = ComponentTemplateHelper.replace(ctx.resolver, template.type, map)!!
-                    if (!dependencyClaim.type.isAssignableFrom(realReturnType)) {
-                        continue
-                    }
-
+                    val (realReturnType, _) = matchTemplate(ctx, template.classDeclaration.typeParameters, template, dependencyClaim) ?: continue
                     result.add(template.copy(type = realReturnType))
                 }
 
@@ -216,20 +177,8 @@ object GraphResolutionHelper {
                     }
 
                     val classDeclaration = sourceMethod.returnType!!.resolve().declaration
-                    val match = ComponentTemplateHelper.match(ctx, classDeclaration.typeParameters, template.type, dependencyClaim.type)
-                    if (match !is ComponentTemplateHelper.TemplateMatch.Some) {
-                        continue
-                    }
-                    val map = match.map
-                    val realReturnType = ComponentTemplateHelper.replace(ctx.resolver, template.type, map)!!
-                    if (!dependencyClaim.type.isAssignableFrom(realReturnType)) {
-                        continue
-                    }
-
-                    val realParams = mutableListOf<KSType>()
-                    for (methodParameterType in template.methodParameterTypes) {
-                        realParams.add(ComponentTemplateHelper.replace(ctx.resolver, methodParameterType, map)!!)
-                    }
+                    val (realReturnType, map) = matchTemplate(ctx, classDeclaration.typeParameters, template, dependencyClaim) ?: continue
+                    val realParams = template.methodParameterTypes.map { ComponentTemplateHelper.replace(ctx.resolver, it, map)!! }
                     result.add(
                         ComponentDeclaration.FromExtensionComponent(
                             realReturnType,
@@ -256,6 +205,23 @@ object GraphResolutionHelper {
             return nonDefault
         }
         return result
+    }
+
+    private fun matchTemplate(
+        ctx: ProcessingContext,
+        typeParameters: List<KSTypeParameter>,
+        template: ComponentDeclaration,
+        dependencyClaim: DependencyClaim
+    ): Pair<KSType, Map<ComponentTemplateHelper.TypeParameterWrapper, KSType>>? {
+        val match = ComponentTemplateHelper.match(ctx, typeParameters, template.type, dependencyClaim.type)
+        if (match !is ComponentTemplateHelper.TemplateMatch.Some) {
+            return null
+        }
+        val realReturnType = ComponentTemplateHelper.replace(ctx.resolver, template.type, match.map)!!
+        if (!dependencyClaim.type.isAssignableFrom(realReturnType)) {
+            return null
+        }
+        return realReturnType to match.map
     }
 
     fun findInterceptorDeclarations(ctx: ProcessingContext, sourceDeclarations: ComponentDeclarations, type: KSType): List<DeclarationWithIndex> {

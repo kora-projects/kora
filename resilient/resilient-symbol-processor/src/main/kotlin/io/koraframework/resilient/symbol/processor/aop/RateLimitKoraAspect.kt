@@ -1,26 +1,14 @@
 package io.koraframework.resilient.symbol.processor.aop
 
-import com.google.devtools.ksp.getClassDeclarationByName
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.aop.symbol.processor.KoraAspect
-import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
-import io.koraframework.ksp.common.AnnotationUtils.findValue
-import io.koraframework.ksp.common.CommonClassNames
-import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
 import io.koraframework.ksp.common.FunctionUtils.isFlow
-import io.koraframework.ksp.common.FunctionUtils.isFlux
-import io.koraframework.ksp.common.FunctionUtils.isFuture
-import io.koraframework.ksp.common.FunctionUtils.isMono
 import io.koraframework.ksp.common.FunctionUtils.isVoid
-import io.koraframework.ksp.common.exception.ProcessingErrorException
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.Future
 
 class RateLimitKoraAspect(val resolver: Resolver) : KoraAspect {
 
@@ -35,26 +23,10 @@ class RateLimitKoraAspect(val resolver: Resolver) : KoraAspect {
     }
 
     override fun apply(ksFunction: KSFunctionDeclaration, superCall: String, aspectContext: KoraAspect.AspectContext): KoraAspect.ApplyResult {
-        if (ksFunction.isFuture()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@RateLimited", ksFunction, Future::class.java), ksFunction)
-        } else if (ksFunction.isCompletionStage()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@RateLimited", ksFunction, CompletionStage::class.java), ksFunction)
-        } else if (ksFunction.isMono()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@RateLimited", ksFunction, CommonClassNames.mono), ksFunction)
-        } else if (ksFunction.isFlux()) {
-            throw ProcessingErrorException(unsupportedReturnTypeError("@RateLimited", ksFunction, CommonClassNames.flux), ksFunction)
-        }
+        checkReturnTypeSupported(ksFunction, ANNOTATION_TYPE)
 
-        val rateLimiterType = ksFunction.findAnnotation(ANNOTATION_TYPE)!!
-            .findValue<KSType>("value")!!
-        val baseRateLimiter = resolver.getClassDeclarationByName(RATE_LIMITER.canonicalName)!!.asStarProjectedType()
-        if (!baseRateLimiter.isAssignableFrom(rateLimiterType)) {
-            throw ProcessingErrorException(invalidResilientContractError("@RateLimited", ksFunction, RATE_LIMITER.canonicalName), ksFunction)
-        }
-        val fieldRateLimiter = aspectContext.fieldFactory.constructorParam(
-            rateLimiterType.toTypeName(),
-            listOf()
-        )
+        val rateLimiterType = resolver.resolveContract(ksFunction, ANNOTATION_TYPE, RATE_LIMITER)
+        val fieldRateLimiter = aspectContext.fieldFactory.constructorParam(rateLimiterType.toTypeName(), listOf())
 
         val body = if (ksFunction.isFlow()) {
             buildBodyFlow(ksFunction, superCall, fieldRateLimiter)

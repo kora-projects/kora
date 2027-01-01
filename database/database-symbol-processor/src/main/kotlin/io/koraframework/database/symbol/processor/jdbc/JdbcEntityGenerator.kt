@@ -5,8 +5,8 @@ import com.google.devtools.ksp.symbol.KSDeclaration
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
-import com.squareup.kotlinpoet.ksp.writeTo
 import io.koraframework.database.symbol.processor.DbEntityReader
+import io.koraframework.database.symbol.processor.DbUtils.writeMapper
 import io.koraframework.database.symbol.processor.jdbc.extension.JdbcTypesExtension
 import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
@@ -57,16 +57,10 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         val mapperName = entity.type.declaration.listResultSetMapperName()
         val entityTypeName = entity.type.toTypeName().copy(false)
         val resultTypeName = List::class.asClassName().parameterizedBy(entityTypeName)
-        val type = TypeSpec.classBuilder(mapperName)
-            .addOriginatingKSFile(entity.classDeclaration)
-            .generated(JdbcTypesExtension::class)
-            .addSuperinterface(JdbcTypes.jdbcResultSetMapper.parameterizedBy(resultTypeName))
+        val type = mapperBuilder(mapperName, entity, JdbcTypes.jdbcResultSetMapper, resultTypeName)
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_rs", JdbcTypes.resultSet)
-            .returns(resultTypeName)
+        val apply = applyBuilder(resultTypeName)
         apply.controlFlow("if (!_rs.next())") {
             addStatement("return listOf()")
         }
@@ -84,11 +78,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         )
         apply.addStatement("return _result")
 
-
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.type.declaration.containingFile))
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     private fun generateAggregatingListResultSetMapper(entity: DbEntity, aggregating: Boolean) {
@@ -124,16 +114,10 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         }
         val collection = collections[0]
         val entityTypeName = entity.type.toTypeName().copy(false)
-        val type = TypeSpec.classBuilder(mapperName)
-            .addOriginatingKSFile(entity.classDeclaration)
-            .generated(JdbcTypesExtension::class)
-            .addSuperinterface(JdbcTypes.jdbcResultSetMapper.parameterizedBy(resultTypeName))
+        val type = mapperBuilder(mapperName, entity, JdbcTypes.jdbcResultSetMapper, resultTypeName)
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_rs", JdbcTypes.resultSet)
-            .returns(returnTypeName)
+        val apply = applyBuilder(returnTypeName)
         apply.controlFlow("if (!_rs.next())") {
             addCode(emptyResult)
         }
@@ -165,10 +149,7 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         )
         apply.addCode(returnResult)
 
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.type.declaration.containingFile))
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateResultSetMapper(entity: DbEntity, aggregating: Boolean) {
@@ -191,16 +172,10 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
             )
             return
         }
-        val type = TypeSpec.classBuilder(mapperName)
-            .addOriginatingKSFile(entity.classDeclaration)
-            .generated(JdbcTypesExtension::class)
-            .addSuperinterface(JdbcTypes.jdbcResultSetMapper.parameterizedBy(entityTypeName))
+        val type = mapperBuilder(mapperName, entity, JdbcTypes.jdbcResultSetMapper, entityTypeName)
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_rs", JdbcTypes.resultSet)
-            .returns(entityTypeName.copy(true))
+        val apply = applyBuilder(entityTypeName.copy(true))
 
         apply.controlFlow("if (!_rs.next())") {
             addStatement("return null")
@@ -215,26 +190,16 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         }
         apply.addStatement("return _result")
 
-
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.type.declaration.containingFile))
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
 
     fun generateRowMapper(entity: DbEntity, aggregating: Boolean) {
         val mapperName = entity.type.declaration.rowMapperName()
         val entityTypeName = entity.type.toTypeName()
-        val type = TypeSpec.classBuilder(mapperName)
-            .addOriginatingKSFile(entity.classDeclaration)
-            .generated(JdbcTypesExtension::class)
-            .addSuperinterface(JdbcTypes.jdbcRowMapper.parameterizedBy(entityTypeName))
+        val type = mapperBuilder(mapperName, entity, JdbcTypes.jdbcRowMapper, entityTypeName)
 
         val constructor = FunSpec.constructorBuilder()
-        val apply = FunSpec.builder("apply")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("_rs", JdbcTypes.resultSet)
-            .returns(entityTypeName)
+        val apply = applyBuilder(entityTypeName)
 
         val read = this.entityReader.readEntity("_result", entity)
         read.enrich(type, constructor)
@@ -247,12 +212,18 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         apply.addCode(read.block)
         apply.addStatement("return _result")
 
-
-        type.primaryConstructor(constructor.build())
-        type.addFunction(apply.build())
-
-        FileSpec.get(mapperName.packageName, type.build()).writeTo(codeGenerator, aggregating, listOfNotNull(entity.type.declaration.containingFile))
+        writeMapper(codeGenerator, mapperName, entity, type, constructor, apply, aggregating)
     }
+
+    private fun mapperBuilder(mapperName: ClassName, entity: DbEntity, mapperInterface: ClassName, mappedType: TypeName) = TypeSpec.classBuilder(mapperName)
+        .addOriginatingKSFile(entity.classDeclaration)
+        .generated(JdbcTypesExtension::class)
+        .addSuperinterface(mapperInterface.parameterizedBy(mappedType))
+
+    private fun applyBuilder(returnType: TypeName) = FunSpec.builder("apply")
+        .addModifiers(KModifier.OVERRIDE)
+        .addParameter("_rs", JdbcTypes.resultSet)
+        .returns(returnType)
 
     private fun parseIndexes(entity: DbEntity, rsName: String): CodeBlock {
         val cb = CodeBlock.builder()

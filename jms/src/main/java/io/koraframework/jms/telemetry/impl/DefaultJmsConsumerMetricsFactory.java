@@ -1,13 +1,11 @@
 package io.koraframework.jms.telemetry.impl;
 
-import io.micrometer.core.instrument.Tag;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.incubating.MessagingIncubatingAttributes;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -49,38 +47,17 @@ public class DefaultJmsConsumerMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Timer.Builder createMetricConsumerDuration(DurationKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-
-            var staticTags = new ArrayList<Tag>(4 + this.context.config().metrics().tags().size() + extraTags);
-            staticTags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.JMS));
-            staticTags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "process"));
-            staticTags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.destination()));
-            var errorType = "";
-            if (metricKey.errorType() != null) {
-                errorType = metricKey.errorType().getCanonicalName();
-                if (errorType == null) {
-                    errorType = metricKey.errorType().getName();
-                }
-            }
-            staticTags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorType));
-
-            for (var tag : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(tag.getKey(), tag.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    staticTags.add(extraTag);
-                }
-            }
+            var tags = Tags.of(
+                    MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.JMS,
+                    MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "process",
+                    MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.destination())
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Timer.builder("messaging.process.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(staticTags);
+                .tags(tags);
         }
     }
 }

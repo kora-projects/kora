@@ -1,15 +1,12 @@
 package io.koraframework.s3.client.aws.telemetry.impl;
 
-import io.micrometer.core.instrument.Tag;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.incubating.AwsIncubatingAttributes;
 import io.opentelemetry.semconv.incubating.RpcIncubatingAttributes;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -63,34 +60,20 @@ public class DefaultAwsS3ClientMetricsFactory {
                                                            String operation,
                                                            String bucket,
                                                            @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-            var tags = new ArrayList<Tag>(7 + this.context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(RpcIncubatingAttributes.RPC_SYSTEM_NAME.getKey(), "s3"));
-            for (var e : this.context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            tags.add(Tag.of(RpcIncubatingAttributes.RPC_METHOD.getKey(), metricKey.operation()));
-            tags.add(Tag.of(AwsIncubatingAttributes.AWS_S3_BUCKET.getKey(), metricKey.bucket()));
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            tags.add(Tag.of(DefaultAwsS3ClientTelemetry.SYSTEM_CONFIG_PATH, this.context.clientConfigPath()));
-            tags.add(Tag.of(DefaultAwsS3ClientTelemetry.SYSTEM_NAME_SIMPLE, this.context.clientSimpleName()));
-            tags.add(Tag.of(DefaultAwsS3ClientTelemetry.SYSTEM_NAME_CANONICAL, this.context.clientCanonicalName()));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = Tags.of(RpcIncubatingAttributes.RPC_SYSTEM_NAME.getKey(), "s3")
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(
+                    RpcIncubatingAttributes.RPC_METHOD.getKey(), metricKey.operation(),
+                    AwsIncubatingAttributes.AWS_S3_BUCKET.getKey(), metricKey.bucket(),
+                    DefaultAwsS3ClientTelemetry.SYSTEM_CONFIG_PATH, this.context.clientConfigPath(),
+                    DefaultAwsS3ClientTelemetry.SYSTEM_NAME_SIMPLE, this.context.clientSimpleName(),
+                    DefaultAwsS3ClientTelemetry.SYSTEM_NAME_CANONICAL, this.context.clientCanonicalName())
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(metricKey.extraTags());
 
             return Timer.builder("rpc.client.call.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
     }
 }

@@ -14,7 +14,6 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -58,11 +57,8 @@ public final class MapstructKoraExtension implements KoraExtension {
             if (implementation == null) {
                 throw new ProcessingErrorException(missingMapstructImplementationError(element, packageName, expectedName), element);
             }
-            var constructor = CommonUtils.findConstructors(implementation, m -> m.contains(Modifier.PUBLIC));
-            if (constructor.size() != 1) {
-                throw new ProcessingErrorException(invalidMapstructConstructorError(element, implementation, constructor.size()), implementation);
-            }
-            var implementationConstructor = constructor.get(0);
+            var implementationConstructor = CommonUtils.findSinglePublicConstructor(implementation, constructors ->
+                new ProcessingErrorException(invalidMapstructConstructorError(element, implementation, constructors.size()), implementation));
             return new ExtensionResult.CodeBlockResult(
                 implementationConstructor,
                 dependencies -> CodeBlock.of("new $T($L)", ClassName.get(implementation), dependencies),

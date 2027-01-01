@@ -17,8 +17,12 @@ public interface Observation {
     void observeError(Throwable e);
 
     static ScopedValue.Carrier scoped(Observation observation) {
+        return scoped(observation, observation.span().getSpanContext().isValid() ? Context.current().with(observation.span()) : Context.current());
+    }
+
+    static ScopedValue.Carrier scoped(Observation observation, Context context) {
         return ScopedValue
             .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, observation.span().getSpanContext().isValid() ? Context.current().with(observation.span()) : Context.current());
+            .where(OpentelemetryContext.VALUE, context);
     }
 }

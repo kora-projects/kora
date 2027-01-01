@@ -4,7 +4,6 @@ import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.cql.BoundStatement;
 import com.datastax.oss.driver.api.core.cql.PreparedStatement;
 import io.koraframework.common.telemetry.Observation;
-import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.database.cassandra.mapper.result.CassandraResultSetMapper;
 import io.koraframework.database.cassandra.mapper.result.CassandraRowMapper;
 import io.koraframework.database.common.QueryContext;
@@ -31,37 +30,22 @@ public interface CassandraExecutor {
     DatabaseTelemetry telemetry();
 
     default <T> T query(QueryContext queryContext, Function<PreparedStatement, T> callback) {
-        var observation = this.telemetry().observe(queryContext);
-        return ScopedValue.where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
-            .call(() -> {
-                observation.observeConnection();
-                var stmt = this.currentSession().prepare(queryContext.sql());
-                observation.observeStatement();
-                try {
-                    var result = callback.apply(stmt);
-                    return result;
-                } catch (Exception e) {
-                    observation.observeError(e);
-                    throw e;
-                } finally {
-                    observation.end();
-                }
-            });
+        return this.execute(queryContext, session -> session.prepare(queryContext.sql()), callback);
     }
 
     default <T> T query(CassandraQuery query, Function<BoundStatement, T> callback) {
-        var queryContext = new QueryContext(query.sourceCql(), query.cql());
+        return this.execute(new QueryContext(query.sourceCql(), query.cql()), query::prepare, callback);
+    }
+
+    private <S, T> T execute(QueryContext queryContext, Function<CqlSession, S> prepare, Function<S, T> callback) {
         var observation = this.telemetry().observe(queryContext);
-        return ScopedValue.where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeConnection();
-                var stmt = query.prepare(this.currentSession());
+                var stmt = prepare.apply(this.currentSession());
                 observation.observeStatement();
                 try {
-                    var result = callback.apply(stmt);
-                    return result;
+                    return callback.apply(stmt);
                 } catch (Exception e) {
                     observation.observeError(e);
                     throw e;

@@ -6,8 +6,11 @@ import io.koraframework.database.jdbc.mapper.parameter.JdbcParameterColumnMapper
 import io.koraframework.database.jdbc.mapper.result.JdbcResultColumnMapper;
 import io.koraframework.database.jdbc.mapper.result.JdbcResultSetMapper;
 import io.koraframework.database.jdbc.mapper.result.JdbcRowMapper;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.time.*;
 import java.util.Optional;
@@ -22,178 +25,82 @@ public interface JdbcMapperModule extends DatabaseModule {
 
     @DefaultComponent
     default JdbcRowMapper<Boolean> booleanJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getBoolean(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getBoolean(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<Short> shortJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getShort(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getShort(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<Byte> byteJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getByte(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getByte(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<Integer> integerJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getInt(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getInt(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<Long> longJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getLong(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getLong(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<Double> doubleJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getDouble(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getDouble(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<Float> floatJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getFloat(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getFloat(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<String> stringJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getString(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getString(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<byte[]> byteArrayJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getBytes(1);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getBytes(1));
     }
 
     @DefaultComponent
     default JdbcRowMapper<BigDecimal> bigDecimalJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, BigDecimal.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, BigDecimal.class));
     }
 
     @DefaultComponent
     default JdbcRowMapper<UUID> uuidJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, UUID.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, UUID.class));
     }
 
     @DefaultComponent
     default JdbcRowMapper<LocalDate> localDateJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, LocalDate.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, LocalDate.class));
     }
 
     @DefaultComponent
     default JdbcRowMapper<LocalTime> localTimeJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, LocalTime.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, LocalTime.class));
     }
 
     @DefaultComponent
     default JdbcRowMapper<LocalDateTime> localDateTimeJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, LocalDateTime.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, LocalDateTime.class));
     }
 
     @DefaultComponent
     default JdbcRowMapper<OffsetTime> offsetTimeJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, OffsetTime.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, OffsetTime.class));
     }
 
     @DefaultComponent
     default JdbcRowMapper<OffsetDateTime> offsetDateTimeJdbcRowMapper() {
-        return rs -> {
-            var value = rs.getObject(1, OffsetDateTime.class);
-            if (rs.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return rs -> nullIfWasNull(rs, rs.getObject(1, OffsetDateTime.class));
     }
 
     // Parameter Mappers
@@ -376,177 +283,85 @@ public interface JdbcMapperModule extends DatabaseModule {
     // Result Mappers
     @DefaultComponent
     default JdbcResultColumnMapper<Boolean> booleanJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getBoolean(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getBoolean(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<Short> shortJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getShort(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getShort(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<Byte> byteJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getByte(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getByte(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<Integer> integerJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getInt(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getInt(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<Long> longJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getLong(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getLong(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<Double> doubleJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getDouble(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getDouble(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<Float> floatJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getFloat(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getFloat(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<String> stringJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getString(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getString(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<byte[]> byteArrayJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getBytes(index);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getBytes(index));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<BigDecimal> bigDecimalJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, BigDecimal.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, BigDecimal.class));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<UUID> uuidJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, UUID.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, UUID.class));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<LocalDate> localDateJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, LocalDate.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, LocalDate.class));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<LocalTime> localTimeJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, LocalTime.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, LocalTime.class));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<LocalDateTime> localDateTimeJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, LocalDateTime.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, LocalDateTime.class));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<OffsetTime> offsetTimeJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, OffsetTime.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, OffsetTime.class));
     }
 
     @DefaultComponent
     default JdbcResultColumnMapper<OffsetDateTime> offsetDateTimeJdbcResultColumnMapper() {
-        return (row, index) -> {
-            var value = row.getObject(index, OffsetDateTime.class);
-            if (row.wasNull()) {
-                return null;
-            }
-            return value;
-        };
+        return (row, index) -> nullIfWasNull(row, row.getObject(index, OffsetDateTime.class));
+    }
+
+    private static <T> @Nullable T nullIfWasNull(ResultSet resultSet, T value) throws SQLException {
+        return resultSet.wasNull() ? null : value;
     }
 }

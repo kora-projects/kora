@@ -2,9 +2,12 @@ package io.koraframework.database.annotation.processor;
 
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.*;
+import io.koraframework.database.annotation.processor.entity.DbEntity;
 import io.koraframework.database.annotation.processor.model.QueryParameter;
+import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
 import org.jspecify.annotations.Nullable;
 
+import javax.annotation.processing.Filer;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -12,11 +15,14 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -99,6 +105,31 @@ public class DbUtils {
                 collectInterfaces(types, collectedElements, interfaceElement);
             }
         }
+    }
+
+    public static ExtensionResult rowMapperBasedResultSetMapper(Types types, Elements elements, ClassName resultSetMapper, String factoryMethod, TypeMirror rowType) {
+        var factory = CommonUtils.findMethods(elements.getTypeElement(resultSetMapper.canonicalName()), m -> m.contains(Modifier.STATIC))
+            .stream()
+            .filter(m -> m.getSimpleName().contentEquals(factoryMethod))
+            .findFirst()
+            .orElseThrow();
+        var tp = (TypeVariable) factory.getTypeParameters().get(0).asType();
+        var executableType = (ExecutableType) GenericTypeResolver.resolve(types, Map.of(tp, rowType), factory.asType());
+        return ExtensionResult.fromExecutable(factory, executableType);
+    }
+
+    public static TypeSpec.Builder mapperBuilder(ClassName mapperName, DbEntity entity, ClassName mapperInterface, TypeName mappedType, Class<?> generator) {
+        return TypeSpec.classBuilder(mapperName)
+            .addOriginatingElement(entity.typeElement())
+            .addAnnotation(AnnotationUtils.generated(generator))
+            .addSuperinterface(ParameterizedTypeName.get(mapperInterface, mappedType))
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL);
+    }
+
+    public static void writeMapper(Filer filer, ClassName mapperName, TypeSpec.Builder type, MethodSpec.Builder constructor, MethodSpec.Builder apply) throws IOException {
+        type.addMethod(constructor.build());
+        type.addMethod(apply.build());
+        JavaFile.builder(mapperName.packageName(), type.build()).build().writeTo(filer);
     }
 
     public static String operationName(ExecutableElement method) {

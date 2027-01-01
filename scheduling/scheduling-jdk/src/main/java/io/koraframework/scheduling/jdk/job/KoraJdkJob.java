@@ -1,15 +1,13 @@
 package io.koraframework.scheduling.jdk.job;
 
 import io.koraframework.application.graph.Lifecycle;
-import io.koraframework.common.telemetry.Observation;
-import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.koraframework.common.util.TimeUtils;
+import io.koraframework.scheduling.common.SchedulingJobRunner;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetry;
 import io.koraframework.scheduling.jdk.SchedulingJdkExecutor;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.locks.ReentrantLock;
@@ -117,29 +115,13 @@ public abstract class KoraJdkJob implements Lifecycle {
             } finally {
                 this.lock.unlock();
             }
-            ScopedValue.where(io.koraframework.logging.common.MDC.VALUE, new io.koraframework.logging.common.MDC())
-                .where(OpentelemetryContext.VALUE, io.opentelemetry.context.Context.root())
-                .run(() -> {
-                    MDC.clear();
-                    var observation = this.telemetry.observe();
-                    ScopedValue.where(Observation.VALUE, observation)
-                        .where(OpentelemetryContext.VALUE, io.opentelemetry.context.Context.root().with(observation.span()))
-                        .run(() -> {
-                            observation.observeRun();
-                            try {
-                                this.command.run();
-                            } catch (Throwable e) {
-                                observation.observeError(e);
-                                // Not rethrown: that would cancel the repeating schedule, so nothing else would log it
-                                if (!this.telemetry.isLoggingEnabled()) {
-                                    logger.warn("JDK Job '{}#{}' execution failed",
-                                        telemetry.jobClass().getCanonicalName(), telemetry.jobMethod(), e);
-                                }
-                            } finally {
-                                observation.end();
-                            }
-                        });
-                });
+            SchedulingJobRunner.run(this.telemetry, this.command, e -> {
+                // Not rethrown: that would cancel the repeating schedule, so nothing else would log it
+                if (!this.telemetry.isLoggingEnabled()) {
+                    logger.warn("JDK Job '{}#{}' execution failed",
+                        telemetry.jobClass().getCanonicalName(), telemetry.jobMethod(), e);
+                }
+            });
             this.lock.lock();
             try {
                 if (this.started && this.generation == generation && this.rescheduleAfterRun()) {

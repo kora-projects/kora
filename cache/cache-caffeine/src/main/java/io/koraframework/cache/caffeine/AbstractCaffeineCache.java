@@ -1,6 +1,7 @@
 package io.koraframework.cache.caffeine;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import io.koraframework.cache.caffeine.telemetry.CaffeineCacheObservation;
 import io.koraframework.cache.caffeine.telemetry.CaffeineCacheTelemetry;
 import io.koraframework.cache.caffeine.telemetry.CaffeineCacheTelemetryFactory;
 import org.jspecify.annotations.NullMarked;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static io.koraframework.cache.caffeine.telemetry.CaffeineCacheTelemetry.Operation.*;
 
@@ -43,16 +45,11 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
 
         var observation = this.telemetry.observe(GET);
         observation.observeKey(key);
-        try {
+        return observed(observation, () -> {
             var value = caffeine.getIfPresent(key);
             observation.observeValue(value);
             return value;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     @Override
@@ -66,16 +63,11 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
 
         var observation = this.telemetry.observe(GET_MANY);
         observation.observeKeys(keys);
-        try {
+        return observed(observation, () -> {
             var values = caffeine.getAllPresent(keys);
             observation.observeValues(values);
             return values;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     @Override
@@ -85,16 +77,11 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
         }
 
         var observation = this.telemetry.observe(GET_ALL);
-        try {
+        return observed(observation, () -> {
             var values = Collections.unmodifiableMap(caffeine.asMap());
             observation.observeValues(values);
             return values;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     @Override
@@ -108,16 +95,11 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
 
         var observation = this.telemetry.observe(COMPUTE_IF_ABSENT);
         observation.observeKey(key);
-        try {
+        return observed(observation, () -> {
             var value = caffeine.get(key, mappingFunction);
             observation.observeValue(value);
             return value;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
@@ -132,19 +114,14 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
 
         var observation = this.telemetry.observe(COMPUTE_IF_ABSENT_MANY);
         observation.observeKeys(keys);
-        try {
+        return observed(observation, () -> {
             var value = caffeine.getAll(keys, ks -> mappingFunction.apply((Set<K>) ks));
             if (value == null) {
                 value = Collections.emptyMap();
             }
             observation.observeValues(value);
             return value;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     public V put(K key, V value) {
@@ -158,15 +135,10 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
         var observation = this.telemetry.observe(PUT);
         observation.observeKey(key);
         observation.observeValue(value);
-        try {
+        return observed(observation, () -> {
             caffeine.put(key, value);
             return value;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     @Override
@@ -181,15 +153,10 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
         var observation = this.telemetry.observe(PUT_MANY);
         observation.observeKeys(keyAndValues.keySet());
         observation.observeValues(keyAndValues);
-        try {
+        return observed(observation, () -> {
             caffeine.putAll(keyAndValues);
             return keyAndValues;
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+        });
     }
 
     @Override
@@ -203,14 +170,10 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
 
         var observation = this.telemetry.observe(INVALIDATE);
         observation.observeKey(key);
-        try {
+        observed(observation, () -> {
             caffeine.invalidate(key);
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+            return null;
+        });
     }
 
     @Override
@@ -224,14 +187,10 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
 
         var observation = this.telemetry.observe(INVALIDATE_MANY);
         observation.observeKeys(keys);
-        try {
+        observed(observation, () -> {
             caffeine.invalidateAll(keys);
-        } catch (Exception e) {
-            observation.observeError(e);
-            throw e;
-        } finally {
-            observation.end();
-        }
+            return null;
+        });
     }
 
     @Override
@@ -241,9 +200,16 @@ public abstract class AbstractCaffeineCache<K, V> implements CaffeineCache<K, V>
         }
 
         var observation = this.telemetry.observe(INVALIDATE_ALL);
-        try {
+        observed(observation, () -> {
             observation.observeKeys(List.of());
             caffeine.invalidateAll();
+            return null;
+        });
+    }
+
+    private static <T extends @Nullable Object> T observed(CaffeineCacheObservation observation, Supplier<T> operation) {
+        try {
+            return operation.get();
         } catch (Exception e) {
             observation.observeError(e);
             throw e;

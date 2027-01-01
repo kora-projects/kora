@@ -1,0 +1,37 @@
+package io.koraframework.resilient.symbol.processor.aop
+
+import com.google.devtools.ksp.getClassDeclarationByName
+import com.google.devtools.ksp.processing.Resolver
+import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.squareup.kotlinpoet.ClassName
+import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
+import io.koraframework.ksp.common.AnnotationUtils.findValue
+import io.koraframework.ksp.common.CommonClassNames
+import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
+import io.koraframework.ksp.common.FunctionUtils.isFlux
+import io.koraframework.ksp.common.FunctionUtils.isFuture
+import io.koraframework.ksp.common.FunctionUtils.isMono
+import io.koraframework.ksp.common.exception.ProcessingErrorException
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.Future
+
+internal fun checkReturnTypeSupported(function: KSFunctionDeclaration, annotationType: ClassName) {
+    val unsupportedType: Any = when {
+        function.isFuture() -> Future::class.java
+        function.isCompletionStage() -> CompletionStage::class.java
+        function.isMono() -> CommonClassNames.mono
+        function.isFlux() -> CommonClassNames.flux
+        else -> return
+    }
+    throw ProcessingErrorException(unsupportedReturnTypeError("@${annotationType.simpleName}", function, unsupportedType), function)
+}
+
+internal fun Resolver.resolveContract(function: KSFunctionDeclaration, annotationType: ClassName, baseContract: ClassName): KSType {
+    val contract = function.findAnnotation(annotationType)!!.findValue<KSType>("value")!!
+    val baseContractType = getClassDeclarationByName(baseContract.canonicalName)!!.asStarProjectedType()
+    if (!baseContractType.isAssignableFrom(contract)) {
+        throw ProcessingErrorException(invalidResilientContractError("@${annotationType.simpleName}", function, baseContract.canonicalName), function)
+    }
+    return contract
+}

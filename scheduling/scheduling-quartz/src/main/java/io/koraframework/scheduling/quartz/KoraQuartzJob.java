@@ -3,9 +3,7 @@ package io.koraframework.scheduling.quartz;
 import org.quartz.InterruptableJob;
 import org.quartz.JobExecutionContext;
 import org.quartz.Trigger;
-import org.slf4j.MDC;
-import io.koraframework.common.telemetry.Observation;
-import io.koraframework.common.telemetry.OpentelemetryContext;
+import io.koraframework.scheduling.common.SchedulingJobRunner;
 import io.koraframework.scheduling.common.telemetry.SchedulingTelemetry;
 
 import java.util.List;
@@ -42,25 +40,7 @@ public abstract class KoraQuartzJob implements InterruptableJob {
         var thread = Thread.currentThread();
         this.executingThreads.add(thread);
         try {
-            ScopedValue.where(io.koraframework.logging.common.MDC.VALUE, new io.koraframework.logging.common.MDC())
-                .where(OpentelemetryContext.VALUE, io.opentelemetry.context.Context.root())
-                .run(() -> {
-                    MDC.clear();
-                    var observation = this.telemetry.observe();
-                    ScopedValue.where(Observation.VALUE, observation)
-                        .where(OpentelemetryContext.VALUE, io.opentelemetry.context.Context.root().with(observation.span()))
-                        .run(() -> {
-                            observation.observeRun();
-                            try {
-                                this.job.accept(jobExecutionContext);
-                            } catch (Throwable e) {
-                                observation.observeError(e);
-                                throw e;
-                            } finally {
-                                observation.end();
-                            }
-                        });
-                });
+            SchedulingJobRunner.run(this.telemetry, () -> this.job.accept(jobExecutionContext));
         } finally {
             this.executingThreads.remove(thread);
         }

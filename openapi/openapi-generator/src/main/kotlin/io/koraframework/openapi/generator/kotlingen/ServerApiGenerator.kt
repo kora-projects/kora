@@ -86,13 +86,7 @@ class ServerApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
             b.addParameter("_headers", Classes.httpHeaders.asKt())
             hasParams = true
         }
-        for (param in operation.allParams) {
-            if (param.isFormParam) {
-                continue // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.any { it.paramName.equals(param.paramName) }) {
-                continue
-            }
+        for (param in declaredParameters(operation)) {
             b.addParameter(this.buildParameter(ctx, operation, param))
             if (hasParams) {
                 b.addCode(", ")
@@ -101,19 +95,7 @@ class ServerApiGenerator() : AbstractKotlinGenerator<OperationsMap>() {
             hasParams = true
         }
         if (operation.hasFormParams) {
-            val className = ClassName(
-                apiPackage, ctx.get("classname") as String + "Controller", StringUtils.capitalize(operation.operationId) + "FormParam"
-            )
-            val mapper = ClassName(
-                apiPackage, ctx.get("classname") as String + "ServerRequestMappers", StringUtils.capitalize(operation.operationId) + "FormParamRequestMapper"
-            )
-            var parameter = ParameterSpec.builder("form", className)
-                .addAnnotation(
-                    AnnotationSpec.builder(Classes.mapping.asKt())
-                        .addMember("value = %T::class", mapper)
-                        .build()
-                )
-                .build()
+            var parameter = buildFormParameter(ctx, operation)
             if (params.enableValidation) {
                 parameter = parameter.toBuilder().addAnnotation(Classes.valid.asKt()).build()
             }

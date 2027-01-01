@@ -2,11 +2,11 @@ package io.koraframework.cache.redis;
 
 import io.koraframework.cache.redis.mapper.RedisCacheKeyMapper;
 import io.koraframework.cache.redis.mapper.RedisCacheValueMapper;
+import io.koraframework.cache.redis.telemetry.RedisCacheObservation;
 import io.koraframework.cache.redis.telemetry.RedisCacheTelemetry;
 import io.koraframework.cache.redis.telemetry.RedisCacheTelemetry.Operation;
 import io.koraframework.cache.redis.telemetry.RedisCacheTelemetryFactory;
 import io.koraframework.common.telemetry.Observation;
-import io.koraframework.common.telemetry.OpentelemetryContext;
 import io.opentelemetry.context.Context;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -82,9 +82,7 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.GET);
-        return ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeKey(key);
                 try {
@@ -118,9 +116,7 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.GET_MANY);
-        return ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 try {
                     observation.observeKeys(keys);
@@ -176,9 +172,7 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.PUT);
-        return ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeKey(key);
                 observation.observeValue(value);
@@ -223,9 +217,7 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.PUT_MANY);
-        return ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeKeys(keyAndValues.keySet());
                 observation.observeValues(keyAndValues);
@@ -273,9 +265,7 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.COMPUTE_IF_ABSENT);
-        return ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 observation.observeKey(key);
                 try {
@@ -342,9 +332,7 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.COMPUTE_IF_ABSENT_MANY);
-        return ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> {
                 final Map<K, V> fromCache = new HashMap<>();
                 try {
@@ -432,21 +420,13 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.INVALIDATE);
-        ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
+        Observation.scoped(observation, Context.current().with(observation.span()))
             .run(() -> {
                 observation.observeKey(key);
-                try {
+                runInvalidation(observation, () -> {
                     final byte[] keyAsBytes = mapKey(key);
                     redisClient.del(keyAsBytes);
-                } catch (CompletionException e) {
-                    observation.observeError(e.getCause());
-                } catch (Exception e) {
-                    observation.observeError(e);
-                } finally {
-                    observation.end();
-                }
+                });
             });
     }
 
@@ -460,25 +440,15 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.INVALIDATE_MANY);
-        ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
-            .run(() -> {
-                try {
-                    observation.observeKeys(keys);
-                    final byte[][] keysAsBytes = keys.stream()
-                        .map(this::mapKey)
-                        .toArray(byte[][]::new);
+        Observation.scoped(observation, Context.current().with(observation.span()))
+            .run(() -> runInvalidation(observation, () -> {
+                observation.observeKeys(keys);
+                final byte[][] keysAsBytes = keys.stream()
+                    .map(this::mapKey)
+                    .toArray(byte[][]::new);
 
-                    redisClient.del(keysAsBytes);
-                } catch (CompletionException e) {
-                    observation.observeError(e.getCause());
-                } catch (Exception e) {
-                    observation.observeError(e);
-                } finally {
-                    observation.end();
-                }
-            });
+                redisClient.del(keysAsBytes);
+            }));
     }
 
     @Override
@@ -488,33 +458,35 @@ public abstract class AbstractRedisCache<K, V> implements RedisCache<K, V> {
         }
 
         var observation = this.telemetry.observe(Operation.INVALIDATE_ALL);
-        ScopedValue
-            .where(Observation.VALUE, observation)
-            .where(OpentelemetryContext.VALUE, Context.current().with(observation.span()))
-            .run(() -> {
-                try {
-                    observation.observeKeys(List.of());
-                    final List<byte[]> keys;
-                    if (keyPrefix == null) {
-                        logger.warn("Redis Cache key prefix is empty! Initiating flushAll for invalidateAll command.");
-                        redisClient.flushAll();
-                    } else {
-                        keys = redisClient.scan(keyPrefix);
-                        if (keys.isEmpty()) {
-                            return;
-                        }
-
-                        observation.observeKeys(keys);
-                        redisClient.del(keys);
+        Observation.scoped(observation, Context.current().with(observation.span()))
+            .run(() -> runInvalidation(observation, () -> {
+                observation.observeKeys(List.of());
+                final List<byte[]> keys;
+                if (keyPrefix == null) {
+                    logger.warn("Redis Cache key prefix is empty! Initiating flushAll for invalidateAll command.");
+                    redisClient.flushAll();
+                } else {
+                    keys = redisClient.scan(keyPrefix);
+                    if (keys.isEmpty()) {
+                        return;
                     }
-                } catch (CompletionException e) {
-                    observation.observeError(e.getCause());
-                } catch (Exception e) {
-                    observation.observeError(e);
-                } finally {
-                    observation.end();
+
+                    observation.observeKeys(keys);
+                    redisClient.del(keys);
                 }
-            });
+            }));
+    }
+
+    private void runInvalidation(RedisCacheObservation observation, Runnable invalidation) {
+        try {
+            invalidation.run();
+        } catch (CompletionException e) {
+            observation.observeError(e.getCause());
+        } catch (Exception e) {
+            observation.observeError(e);
+        } finally {
+            observation.end();
+        }
     }
 
     private byte[] mapKey(K key) {

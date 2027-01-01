@@ -12,8 +12,10 @@ import org.openapitools.codegen.model.OperationsMap;
 import javax.lang.model.element.Modifier;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Function;
 
 import static io.koraframework.openapi.generator.CodegenParams.ClientResponseMode.SUCCESSFUL;
 import static io.koraframework.openapi.generator.SecurityData.hasNonAnonymousRequirements;
@@ -31,15 +33,13 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
             if (operation.getHasFormParams()) {
                 b.addType(buildFormParamsRecord(ctx, operation));
             }
-            var optionalParams = operation.optionalParams.stream()
-                .filter(p -> !p.isPathParam)
-                .filter(p -> !p.isFormParam)
-                .filter(p -> !(p.isHeaderParam && operation.implicitHeadersParams.stream().anyMatch(h -> p.paramName.equals(h.paramName))))
+            var optionalParams = declaredParameters(operation).stream()
+                .filter(p -> !p.isPathParam && !p.required)
                 .toList();
             if (!optionalParams.isEmpty()) {
                 writeJavaClientApiOptionalParams(ctx, operation, optionalParams);
-                b.addMethod(buildRequiredArgsCall(ctx, operation, optionalParams));
-                b.addMethod(buildRequiredArgsWithArgsCall(ctx, operation, optionalParams));
+                b.addMethod(buildRequiredArgsCall(ctx, operation));
+                b.addMethod(buildRequiredArgsWithArgsCall(ctx, operation));
             }
         }
         for (var response : successfulResponseExceptionResponses(ctx)) {
@@ -49,136 +49,48 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
         return JavaFile.builder(apiPackage, b.build()).build();
     }
 
-    private MethodSpec buildRequiredArgsCall(OperationsMap ctx, CodegenOperation operation, List<CodegenParameter> optionalParams) {
-        var returnType = clientReturnType(ctx, operation);
-        var b = MethodSpec.methodBuilder(operation.operationId)
-            .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .returns(returnType)
-            .addCode("return this.$N(", operation.operationId);
-        if (operation.isDeprecated) {
-            b.addAnnotation(Deprecated.class);
-        }
-        var paramsCounter = 0;
-        if (operation.hasAuthMethods && params.authAsMethodArgument) {
-            for (var param : this.buildAuthParameters(operation)) {
-                b.addParameter(param);
-                if (paramsCounter > 0) {
-                    b.addCode(", ");
-                }
-                paramsCounter++;
-                b.addCode("$N", param.name());
-            }
-        }
-        if (hasRawBodyHeaders(operation)) {
-            if (paramsCounter > 0) {
-                b.addCode(", ");
-            }
-            b.addParameter(httpHeadersParameter());
-            b.addCode("additionalHeaders");
-            paramsCounter++;
-        }
-
-        for (int i = 0; i < operation.allParams.size(); i++) {
-            var p = operation.allParams.get(i);
-            if (p.isFormParam) {
-                continue;
-            }
-            if (p.isHeaderParam && operation.implicitHeadersParams.stream().anyMatch(h -> p.paramName.equals(h.paramName))) {
-                continue;
-            }
-            if (paramsCounter > 0) {
-                b.addCode(", ");
-            }
-            if (p.isPathParam) {
-                var type = asType(ctx, operation, p);
-                b.addParameter(type, p.paramName);
-                b.addCode(p.paramName);
-                paramsCounter++;
-                continue;
-            }
-            var type = asType(ctx, operation, p);
-            if (p.required) {
-                b.addParameter(type, p.paramName);
-                b.addCode(p.paramName);
-            } else {
-                b.addCode("($T) null", type.box());
-            }
-            paramsCounter++;
-        }
-        if (operation.getHasFormParams()) {
-            if (paramsCounter > 0) {
-                b.addCode(", ");
-            }
-            b.addParameter(ClassName.get(apiPackage, (String) ctx.get("classname"), StringUtils.capitalize(operation.operationId) + "FormParam"), "form");
-            b.addCode("form");
-        }
-        return b.addCode(");\n").build();
+    private MethodSpec buildRequiredArgsCall(OperationsMap ctx, CodegenOperation operation) {
+        return buildDelegatingOverload(ctx, operation, p -> CodeBlock.of("($T) null", asType(ctx, operation, p).box()))
+            .build();
     }
 
-    private MethodSpec buildRequiredArgsWithArgsCall(OperationsMap ctx, CodegenOperation operation, List<CodegenParameter> optionalParams) {
-        var returnType = clientReturnType(ctx, operation);
+    private MethodSpec buildRequiredArgsWithArgsCall(OperationsMap ctx, CodegenOperation operation) {
+        return buildDelegatingOverload(ctx, operation, p -> CodeBlock.of("optionalArguments.$N()", p.paramName))
+            .addParameter(optionalArgsClassName(ctx, operation), "optionalArguments")
+            .build();
+    }
+
+    private MethodSpec.Builder buildDelegatingOverload(OperationsMap ctx, CodegenOperation operation, Function<CodegenParameter, CodeBlock> replacementArgument) {
         var b = MethodSpec.methodBuilder(operation.operationId)
             .addModifiers(Modifier.PUBLIC, Modifier.DEFAULT)
-            .returns(returnType)
-            .addCode("return this.$N(", operation.operationId);
+            .returns(clientReturnType(ctx, operation));
         if (operation.isDeprecated) {
             b.addAnnotation(Deprecated.class);
         }
-        var paramsCounter = 0;
+        var arguments = new ArrayList<CodeBlock>();
         if (operation.hasAuthMethods && params.authAsMethodArgument) {
             for (var param : this.buildAuthParameters(operation)) {
                 b.addParameter(param);
-                if (paramsCounter > 0) {
-                    b.addCode(", ");
-                }
-                paramsCounter++;
-                b.addCode("$N", param.name());
+                arguments.add(CodeBlock.of("$N", param.name()));
             }
         }
         if (hasRawBodyHeaders(operation)) {
-            if (paramsCounter > 0) {
-                b.addCode(", ");
-            }
             b.addParameter(httpHeadersParameter());
-            b.addCode("additionalHeaders");
-            paramsCounter++;
+            arguments.add(CodeBlock.of("additionalHeaders"));
         }
-        for (int i = 0; i < operation.allParams.size(); i++) {
-            var p = operation.allParams.get(i);
-            if (p.isFormParam) {
-                continue;
-            }
-            if (p.isHeaderParam && operation.implicitHeadersParams.stream().anyMatch(h -> p.paramName.equals(h.paramName))) {
-                continue;
-            }
-            if (paramsCounter > 0) {
-                b.addCode(", ");
-            }
-            if (p.isPathParam) {
-                var type = asType(ctx, operation, p);
-                b.addParameter(type, p.paramName);
-                b.addCode(p.paramName);
-                paramsCounter++;
-                continue;
-            }
-            if (optionalParams.stream().anyMatch(o -> p.paramName.equals(o.paramName))) {
-                b.addCode("optionalArguments.$N()", p.paramName);
+        for (var p : declaredParameters(operation)) {
+            if (p.isPathParam || p.required) {
+                b.addParameter(asType(ctx, operation, p), p.paramName);
+                arguments.add(CodeBlock.of(p.paramName));
             } else {
-                var type = asType(ctx, operation, p);
-                b.addParameter(type, p.paramName);
-                b.addCode(p.paramName);
+                arguments.add(replacementArgument.apply(p));
             }
-            paramsCounter++;
         }
         if (operation.getHasFormParams()) {
-            if (paramsCounter > 0) {
-                b.addCode(", ");
-            }
             b.addParameter(ClassName.get(apiPackage, (String) ctx.get("classname"), StringUtils.capitalize(operation.operationId) + "FormParam"), "form");
-            b.addCode("form");
+            arguments.add(CodeBlock.of("form"));
         }
-        b.addParameter(optionalArgsClassName(ctx, operation), "optionalArguments");
-        return b.addCode(");\n").build();
+        return b.addCode("return this.$N($L);\n", operation.operationId, CodeBlock.join(arguments, ", "));
     }
 
     private void writeJavaClientApiOptionalParams(OperationsMap ctx, CodegenOperation operation, List<CodegenParameter> optionalParams) {
@@ -351,30 +263,7 @@ public class ClientApiGenerator extends AbstractJavaGenerator<OperationsMap> {
         if (hasRawBodyHeaders(operation)) {
             b.addParameter(httpHeadersParameter());
         }
-        for (var param : operation.allParams) {
-            if (param.isFormParam) {
-                continue; // form params are handled separately
-            }
-            if (param.isHeaderParam && operation.implicitHeadersParams != null && operation.implicitHeadersParams.stream().anyMatch(h -> h.paramName.equals(param.paramName))) {
-                continue;
-            }
-            b.addParameter(this.buildParameter(ctx, operation, param));
-        }
-        if (operation.getHasFormParams()) {
-            var className = ClassName.get(
-                apiPackage, (String) ctx.get("classname"), StringUtils.capitalize(operation.operationId) + "FormParam"
-            );
-            var mapper = ClassName.get(
-                apiPackage, ctx.get("classname") + "ClientRequestMappers", StringUtils.capitalize(operation.operationId) + "FormParamRequestMapper"
-            );
-            var parameter = ParameterSpec.builder(className, "form")
-                .addAnnotation(AnnotationSpec.builder(Classes.mapping)
-                    .addMember("value", "$T.class", mapper)
-                    .build()
-                )
-                .build();
-            b.addParameter(parameter);
-        }
+        b.addParameters(buildOperationParameters(ctx, operation));
         return b.build();
     }
 
