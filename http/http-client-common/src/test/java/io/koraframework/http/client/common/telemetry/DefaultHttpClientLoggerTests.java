@@ -179,18 +179,19 @@ public class DefaultHttpClientLoggerTests {
     }
 
     private void expectLogLevel(Logger responseLogger, Level level) {
-        switch (level) {
-            case TRACE:
-                when(responseLogger.isTraceEnabled()).thenReturn(true);
-            case DEBUG:
-                when(responseLogger.isDebugEnabled()).thenReturn(true);
-            case INFO:
-                when(responseLogger.isInfoEnabled()).thenReturn(true);
-            case WARN:
-                when(responseLogger.isWarnEnabled()).thenReturn(true);
-            case ERROR:
-                when(responseLogger.isErrorEnabled()).thenReturn(true);
+        if (level.toInt() <= Level.TRACE.toInt()) {
+            when(responseLogger.isTraceEnabled()).thenReturn(true);
         }
+        if (level.toInt() <= Level.DEBUG.toInt()) {
+            when(responseLogger.isDebugEnabled()).thenReturn(true);
+        }
+        if (level.toInt() <= Level.INFO.toInt()) {
+            when(responseLogger.isInfoEnabled()).thenReturn(true);
+        }
+        if (level.toInt() <= Level.WARN.toInt()) {
+            when(responseLogger.isWarnEnabled()).thenReturn(true);
+        }
+        when(responseLogger.isErrorEnabled()).thenReturn(true);
         when(responseLogger.atLevel(level)).thenReturn(eventBuilder);
     }
 }

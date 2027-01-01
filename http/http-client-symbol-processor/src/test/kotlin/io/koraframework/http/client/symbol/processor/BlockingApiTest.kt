@@ -365,7 +365,7 @@ class BlockingApiTest : AbstractHttpClientTest() {
             
             """.trimIndent()
         )
-        Assertions.assertThat(client.objectClass.primaryConstructor!!.parameters[3].hasAnnotation<Tag>())
+        Assertions.assertThat(client.objectClass.primaryConstructor!!.parameters[3].hasAnnotation<Tag>()).isTrue()
 
         reset(httpClient)
         onRequest("GET", "http://test-url:8080/test") { rs -> rs.withCode(200) }

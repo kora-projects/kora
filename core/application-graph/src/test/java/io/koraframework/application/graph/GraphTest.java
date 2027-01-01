@@ -201,9 +201,9 @@ class GraphTest {
 
         graph.object5Factory.nextIsInitError();
 
-        try {
-            graph.refresh(graph.node2());
-        } catch (Exception e) {}
+        assertThatThrownBy(() -> graph.refresh(graph.node2()))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage("mock");
 
         graph.factory5().lastCreated().verifyInitialized();
         graph.factory2().lastCreated().verifyInitialized();
@@ -353,9 +353,9 @@ class GraphTest {
 
         graph.object5Factory.nextIsInitError();
 
-        try {
-            graph.refresh(graph.node2());
-        } catch (Exception e) {}
+        assertThatThrownBy(() -> graph.refresh(graph.node2()))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage("mock");
 
         graph.factory2().verifyCount(2);
         graph.factory5().verifyCount(2);

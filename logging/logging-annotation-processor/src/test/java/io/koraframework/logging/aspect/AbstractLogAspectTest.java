@@ -107,7 +107,6 @@ public abstract class AbstractLogAspectTest extends AbstractAnnotationProcessorT
         verifyData(outData, expectedData);
     }
 
-    @SuppressWarnings("fallthrough")
     protected void reset(Logger log, Level level) {
         Mockito.reset(log);
         mockLevel(log, level);
@@ -117,22 +116,23 @@ public abstract class AbstractLogAspectTest extends AbstractAnnotationProcessorT
         if (level == null) {
             return;
         }
-        switch (level) {
-            case TRACE:
-                when(log.isTraceEnabled()).thenReturn(true);
-                when(log.isEnabledForLevel(TRACE)).thenReturn(true);
-            case DEBUG:
-                when(log.isDebugEnabled()).thenReturn(true);
-                when(log.isEnabledForLevel(DEBUG)).thenReturn(true);
-            case INFO:
-                when(log.isInfoEnabled()).thenReturn(true);
-                when(log.isEnabledForLevel(INFO)).thenReturn(true);
-            case WARN:
-                when(log.isWarnEnabled()).thenReturn(true);
-                when(log.isEnabledForLevel(WARN)).thenReturn(true);
-            case ERROR:
-                when(log.isErrorEnabled()).thenReturn(true);
-                when(log.isEnabledForLevel(ERROR)).thenReturn(true);
+        if (level.toInt() <= TRACE.toInt()) {
+            when(log.isTraceEnabled()).thenReturn(true);
+            when(log.isEnabledForLevel(TRACE)).thenReturn(true);
         }
+        if (level.toInt() <= DEBUG.toInt()) {
+            when(log.isDebugEnabled()).thenReturn(true);
+            when(log.isEnabledForLevel(DEBUG)).thenReturn(true);
+        }
+        if (level.toInt() <= INFO.toInt()) {
+            when(log.isInfoEnabled()).thenReturn(true);
+            when(log.isEnabledForLevel(INFO)).thenReturn(true);
+        }
+        if (level.toInt() <= WARN.toInt()) {
+            when(log.isWarnEnabled()).thenReturn(true);
+            when(log.isEnabledForLevel(WARN)).thenReturn(true);
+        }
+        when(log.isErrorEnabled()).thenReturn(true);
+        when(log.isEnabledForLevel(ERROR)).thenReturn(true);
     }
 }

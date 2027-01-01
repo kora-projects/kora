@@ -327,11 +327,8 @@ public class HttpClientQueryParametersTest extends AbstractHttpClientTest {
 
     private static Map<String, String> mapOf(String... kv) {
         var m = new LinkedHashMap<String, String>();
-        for (int i = 0; i < kv.length; i++) {
-            var k = kv[i];
-            i++;
-            var v = kv[i];
-            m.put(k, v);
+        for (int i = 0; i < kv.length; i += 2) {
+            m.put(kv[i], kv[i + 1]);
         }
         return m;
     }

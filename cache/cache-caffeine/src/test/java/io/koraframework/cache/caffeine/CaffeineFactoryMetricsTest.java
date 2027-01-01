@@ -7,7 +7,9 @@ import org.mockito.Mockito;
 
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.when;
 
 class CaffeineFactoryMetricsTest {
@@ -33,8 +35,8 @@ class CaffeineFactoryMetricsTest {
 
         var cache = new CaffeineFactory(registry).<String, String>build("test", config);
         cache.put("key", "value");
-        cache.getIfPresent("key");
-        cache.getIfPresent("absent");
+        assertEquals("value", cache.getIfPresent("key"));
+        assertNull(cache.getIfPresent("absent"));
 
         assertFalse(registry.find("cache.gets").meters().isEmpty(), "cache.gets must be reported");
         assertFalse(registry.find("cache.puts").meters().isEmpty(), "cache.puts must be reported");
