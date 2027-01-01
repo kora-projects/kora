@@ -426,9 +426,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
         }
         b.add("\n\n")
         methodData.parameters.filterIsInstance<Parameter.HeaderParameter>().forEach {
-            var parameterType = it.parameter.type.resolveUnaliased()
-            var literalName = it.parameter.name!!.asString()
-            val iterable = parameterType.isCollection()
+            val parameterType = it.parameter.type.resolveUnaliased()
+            val literalName = it.parameter.name!!.asString()
             val nullable = parameterType.isMarkedNullable
             if (nullable) {
                 b.beginControlFlow("if (%N != null)", it.parameter.name?.asString().toString())
@@ -439,56 +438,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
                 b.addStatement("_headers.add(_e.key, _e.value)", getConverterName(methodData, it.parameter))
                 b.endControlFlow()
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
-                if (!keyType!!.isClass(String::class.asClassName())) {
-                    throw ProcessingErrorException(mapKeyError("@Header", keyType.toString()), method)
-                }
-
-                b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
-                    .beginControlFlow("if(!_k.isNullOrBlank())")
-
-                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
-                if (argType.isMarkedNullable) {
-                    b.beginControlFlow("if(_v != null)")
-                }
-
-                if (!requiresConverter(argType)) {
-                    b.addStatement("_headers.add(_k, _v%L)", toStringCall(argType))
-                } else {
-                    b.addStatement("_headers.add(_k, this.%L.convert(_v))", getConverterName(methodData, it.parameter))
-                }
-
-                if (argType.isMarkedNullable) {
-                    b.endControlFlow()
-                }
-                b.endControlFlow().endControlFlow()
+                addMapHeaders(b, methodData, it.parameter, parameterType, "@Header", "_k, ")
             } else {
-                if (iterable) {
-                    val argType = parameterType.arguments[0].type?.resolveUnaliased()
-                    val iteratorName = literalName + "_iterator"
-                    val paramName = "_" + literalName + "_element"
-                    b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
-                        .beginControlFlow("while (%N.hasNext())", it.parameter.name!!.asString() + "_iterator")
-                        .addStatement("val %N = %N.next()", paramName, iteratorName)
-                    literalName = paramName
-
-                    if (argType != null) {
-                        parameterType = argType
-                        if (argType.isMarkedNullable) {
-                            b.add("if (%L != null) ", literalName)
-                        }
-                    }
-                }
-
-                if (!requiresConverter(parameterType)) {
-                    b.addStatement("_headers.add(%S, %N%L)", it.headerName, literalName, toStringCall(parameterType))
-                } else {
-                    b.addStatement("_headers.add(%S, this.%N.convert(%N))", it.headerName, getConverterName(methodData, it.parameter), literalName)
-                }
-
-                if (iterable) {
-                    b.endControlFlow().add("\n")
-                }
+                addHeaderValue(b, methodData, it.parameter, parameterType, CodeBlock.of("%S, ", it.headerName))
             }
 
             if (nullable) {
@@ -496,9 +448,8 @@ class ClientClassGenerator(private val resolver: Resolver) {
             }
         }
         methodData.parameters.filterIsInstance<Parameter.CookieParameter>().forEach {
-            var parameterType = it.parameter.type.resolveUnaliased()
-            var literalName = it.parameter.name!!.asString()
-            val iterable = parameterType.isCollection()
+            val parameterType = it.parameter.type.resolveUnaliased()
+            val literalName = it.parameter.name!!.asString()
             val nullable = parameterType.isMarkedNullable
             if (nullable) {
                 b.beginControlFlow("if (%N != null)", it.parameter.name?.asString().toString())
@@ -507,56 +458,9 @@ class ClientClassGenerator(private val resolver: Resolver) {
             if (parameterType.isClass(httpCookie)) {
                 b.addStatement("_headers.add(\"Cookie\", %L.toValue())", literalName)
             } else if (parameterType.isMap()) {
-                val keyType = parameterType.arguments[0].type?.resolveUnaliased()
-                if (!keyType!!.isClass(String::class.asClassName())) {
-                    throw ProcessingErrorException(mapKeyError("@Cookie", keyType.toString()), method)
-                }
-
-                b.beginControlFlow("%L.forEach { _k, _v -> ", literalName)
-                    .beginControlFlow("if(!_k.isNullOrBlank())")
-
-                val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
-                if (argType.isMarkedNullable) {
-                    b.beginControlFlow("if(_v != null)")
-                }
-
-                if (!requiresConverter(argType)) {
-                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + _v%L)", toStringCall(argType))
-                } else {
-                    b.addStatement("_headers.add(\"Cookie\", _k + \"=\" + this.%L.convert(_v))", getConverterName(methodData, it.parameter))
-                }
-
-                if (argType.isMarkedNullable) {
-                    b.endControlFlow()
-                }
-                b.endControlFlow().endControlFlow()
+                addMapHeaders(b, methodData, it.parameter, parameterType, "@Cookie", "\"Cookie\", _k + \"=\" + ")
             } else {
-                if (iterable) {
-                    val argType = parameterType.arguments[0].type?.resolveUnaliased()
-                    val iteratorName = literalName + "_iterator"
-                    val paramName = "_" + literalName + "_element"
-                    b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
-                        .beginControlFlow("while (%N.hasNext())", it.parameter.name!!.asString() + "_iterator")
-                        .addStatement("val %N = %N.next()", paramName, iteratorName)
-                    literalName = paramName
-
-                    if (argType != null) {
-                        parameterType = argType
-                        if (argType.isMarkedNullable) {
-                            b.add("if (%L != null) ", literalName)
-                        }
-                    }
-                }
-
-                if (!requiresConverter(parameterType)) {
-                    b.addStatement("_headers.add(\"Cookie\", \"%L=\" + %N%L)", it.name, literalName, toStringCall(parameterType))
-                } else {
-                    b.addStatement("_headers.add(\"Cookie\", \"%L=\" + this.%N.convert(%N))", it.name, getConverterName(methodData, it.parameter), literalName)
-                }
-
-                if (iterable) {
-                    b.endControlFlow().add("\n")
-                }
+                addHeaderValue(b, methodData, it.parameter, parameterType, CodeBlock.of("\"Cookie\", \"%L=\" + ", it.name))
             }
 
             if (nullable) {
@@ -689,6 +593,64 @@ class ClientClassGenerator(private val resolver: Resolver) {
         b.add("  throw %T(_e)\n", httpClientUnknownException)
         b.add("}\n")
         return m.addCode(b.build()).build()
+    }
+
+    private fun addMapHeaders(b: CodeBlock.Builder, methodData: MethodData, parameter: KSValueParameter, parameterType: KSType, annotation: String, valuePrefix: String) {
+        val keyType = parameterType.arguments[0].type?.resolveUnaliased()
+        if (!keyType!!.isClass(String::class.asClassName())) {
+            throw ProcessingErrorException(mapKeyError(annotation, keyType.toString()), methodData.declaration)
+        }
+
+        b.beginControlFlow("%L.forEach { _k, _v -> ", parameter.name!!.asString())
+            .beginControlFlow("if(!_k.isNullOrBlank())")
+
+        val argType = parameterType.arguments[1].type?.resolveUnaliased()!!
+        if (argType.isMarkedNullable) {
+            b.beginControlFlow("if(_v != null)")
+        }
+
+        if (!requiresConverter(argType)) {
+            b.addStatement("_headers.add(${valuePrefix}_v%L)", toStringCall(argType))
+        } else {
+            b.addStatement("_headers.add(${valuePrefix}this.%L.convert(_v))", getConverterName(methodData, parameter))
+        }
+
+        if (argType.isMarkedNullable) {
+            b.endControlFlow()
+        }
+        b.endControlFlow().endControlFlow()
+    }
+
+    private fun addHeaderValue(b: CodeBlock.Builder, methodData: MethodData, parameter: KSValueParameter, parameterType: KSType, valuePrefix: CodeBlock) {
+        var valueType = parameterType
+        var literalName = parameter.name!!.asString()
+        val iterable = parameterType.isCollection()
+        if (iterable) {
+            val argType = parameterType.arguments[0].type?.resolveUnaliased()
+            val iteratorName = literalName + "_iterator"
+            val paramName = "_" + literalName + "_element"
+            b.addStatement("val %N = %N.iterator()", iteratorName, literalName)
+                .beginControlFlow("while (%N.hasNext())", iteratorName)
+                .addStatement("val %N = %N.next()", paramName, iteratorName)
+            literalName = paramName
+
+            if (argType != null) {
+                valueType = argType
+                if (argType.isMarkedNullable) {
+                    b.add("if (%L != null) ", literalName)
+                }
+            }
+        }
+
+        if (!requiresConverter(valueType)) {
+            b.addStatement("_headers.add(%L%N%L)", valuePrefix, literalName, toStringCall(valueType))
+        } else {
+            b.addStatement("_headers.add(%Lthis.%N.convert(%N))", valuePrefix, getConverterName(methodData, parameter), literalName)
+        }
+
+        if (iterable) {
+            b.endControlFlow().add("\n")
+        }
     }
 
     private fun KSType.isStreamingResponse(): Boolean =
