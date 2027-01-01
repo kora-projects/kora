@@ -53,10 +53,9 @@ public class CompleteMultipartUploadResultSaxHandler extends DefaultHandler {
 
     @Override
     public void characters(char[] ch, int start, int length) throws SAXException {
-        if (level > 1) {
-            return;
+        if (level == 2) {
+            buf.append(ch, start, length);
         }
-        buf.append(ch, start, length);
     }
 
     public CompleteMultipartUploadResult toResult() {
