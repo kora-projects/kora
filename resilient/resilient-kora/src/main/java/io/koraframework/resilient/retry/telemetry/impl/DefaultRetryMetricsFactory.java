@@ -5,9 +5,9 @@ import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.binder.BaseUnits;
 import io.koraframework.resilient.retry.telemetry.RetryObservation;
+import io.koraframework.telemetry.common.MetricTags;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DefaultRetryMetricsFactory {
@@ -66,26 +66,13 @@ public class DefaultRetryMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Counter.Builder createMetricCounter(String meterName, RetryKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var staticTags = new ArrayList<Tag>(1 + this.context.config().metrics().tags().size() + extraTags);
-            staticTags.add(Tag.of("resilient.name", metricKey.name));
-            for (var tag : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(tag.getKey(), tag.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    staticTags.add(extraTag);
-                }
-            }
+            var tags = Tags.of("resilient.name", metricKey.name())
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Counter.builder(meterName)
                 .baseUnit(BaseUnits.OPERATIONS)
-                .tags(Tags.of(staticTags));
+                .tags(tags);
         }
     }
 }

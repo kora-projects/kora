@@ -1,15 +1,13 @@
 package io.koraframework.cache.caffeine.telemetry.impl;
 
 import io.koraframework.cache.caffeine.telemetry.CaffeineCacheTelemetry;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -93,66 +91,34 @@ public class DefaultCaffeineCacheMetricsFactory {
         protected Timer.Builder createMetricOperationDuration(DurationKey metricKey,
                                                               CaffeineCacheTelemetry.Operation operation,
                                                               @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = error == null ? "" : Objects.requireNonNullElseGet(error.getClass().getCanonicalName(), error.getClass()::getName);
-            var tags = new ArrayList<Tag>(6 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_CONFIG_PATH, context.cacheConfigPath()));
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_SIMPLE, context.cacheImplSimpleName()));
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_CANONICAL, context.cacheImplCanonicalName()));
-            tags.add(Tag.of(TAG_ORIGIN, "caffeine"));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(TAG_OPERATION, operation.name()));
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var errorType = error == null ? null : error.getClass();
+            var tags = createMetricTags(operation, MetricTags.errorType(errorType), metricKey.extraTags());
 
             return Timer.builder("cache.operation.duration")
                 .serviceLevelObjectives(context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Counter.Builder createMetricRatioCounter(RatioKey metricKey,
                                                            CaffeineCacheTelemetry.Operation operation,
                                                            RatioType ratioType) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var tags = new ArrayList<Tag>(6 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_CONFIG_PATH, context.cacheConfigPath()));
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_SIMPLE, context.cacheImplSimpleName()));
-            tags.add(Tag.of(DefaultCaffeineCacheTelemetry.SYSTEM_NAME_CANONICAL, context.cacheImplCanonicalName()));
-            tags.add(Tag.of(TAG_ORIGIN, "caffeine"));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(TAG_OPERATION, operation.name()));
-            tags.add(Tag.of("cache.result", ratioType.value));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = createMetricTags(operation, Tag.of("cache.result", ratioType.value), metricKey.extraTags());
 
             return Counter.builder("cache.requests")
-                .tags(Tags.of(tags));
+                .tags(tags);
+        }
+
+        private Tags createMetricTags(CaffeineCacheTelemetry.Operation operation, Tag outcome, @Nullable Tags extraTags) {
+            return Tags.of(
+                    DefaultCaffeineCacheTelemetry.SYSTEM_CONFIG_PATH, context.cacheConfigPath(),
+                    DefaultCaffeineCacheTelemetry.SYSTEM_NAME_SIMPLE, context.cacheImplSimpleName(),
+                    DefaultCaffeineCacheTelemetry.SYSTEM_NAME_CANONICAL, context.cacheImplCanonicalName(),
+                    TAG_ORIGIN, "caffeine")
+                .and(MetricTags.configured(context.config().metrics()))
+                .and(TAG_OPERATION, operation.name())
+                .and(outcome)
+                .and(extraTags);
         }
     }
 }

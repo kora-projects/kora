@@ -1,17 +1,14 @@
 package io.koraframework.kafka.common.producer.telemetry.impl;
 
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.incubating.MessagingIncubatingAttributes;
-import java.util.Objects;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -91,40 +88,9 @@ public class DefaultKafkaPublisherMetricsFactory {
                                                            @Nullable ProducerRecord<byte[], byte[]> record, // when serialization failed
                                                            @Nullable RecordMetadata metadata,
                                                            @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-            var partition = metricKey.partition == null ? "" : String.valueOf(metricKey.partition);
-
-            var tags = new ArrayList<Tag>(10 + context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "send"));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_TYPE.getKey(), MessagingIncubatingAttributes.MessagingOperationTypeIncubatingValues.SEND));
-            tags.add(Tag.of(DefaultKafkaPublisherTelemetry.SYSTEM_CONFIG_PATH, context.publisherConfig()));
-            tags.add(Tag.of(DefaultKafkaPublisherTelemetry.SYSTEM_NAME_SIMPLE, context.publisherSimpleName()));
-            tags.add(Tag.of(DefaultKafkaPublisherTelemetry.SYSTEM_NAME_CANONICAL, context.publisherCanonicalName()));
-            for (var e : context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.topic()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_PARTITION_ID.getKey(), partition));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
-
             return Timer.builder("messaging.client.operation.duration")
                 .serviceLevelObjectives(context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(createTags(metricKey));
         }
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
@@ -135,39 +101,27 @@ public class DefaultKafkaPublisherMetricsFactory {
                                                                 @Nullable ProducerRecord<byte[], byte[]> record, // when serialization failed
                                                                 @Nullable RecordMetadata metadata,
                                                                 @Nullable Throwable error) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-            var partition = metricKey.partition == null ? "" : String.valueOf(metricKey.partition);
-
-            var tags = new ArrayList<Tag>(10 + this.context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "send"));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_OPERATION_TYPE.getKey(), MessagingIncubatingAttributes.MessagingOperationTypeIncubatingValues.SEND));
-            tags.add(Tag.of(DefaultKafkaPublisherTelemetry.SYSTEM_CONFIG_PATH, context.publisherConfig()));
-            tags.add(Tag.of(DefaultKafkaPublisherTelemetry.SYSTEM_NAME_SIMPLE, context.publisherSimpleName()));
-            tags.add(Tag.of(DefaultKafkaPublisherTelemetry.SYSTEM_NAME_CANONICAL, context.publisherCanonicalName()));
-            for (var e : this.context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-
-            // dynamic tags from cache key
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.topic()));
-            tags.add(Tag.of(MessagingIncubatingAttributes.MESSAGING_DESTINATION_PARTITION_ID.getKey(), partition));
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
-
             return Counter.builder("messaging.client.sent.messages")
-                .tags(Tags.of(tags));
+                .tags(createTags(metricKey));
+        }
+
+        private Tags createTags(RecordKey metricKey) {
+            var partition = metricKey.partition() == null ? "" : String.valueOf(metricKey.partition());
+
+            return Tags.of(
+                    MessagingIncubatingAttributes.MESSAGING_SYSTEM.getKey(), MessagingIncubatingAttributes.MessagingSystemIncubatingValues.KAFKA,
+                    MessagingIncubatingAttributes.MESSAGING_CLIENT_ID.getKey(), context.clientId(),
+                    MessagingIncubatingAttributes.MESSAGING_OPERATION_NAME.getKey(), "send",
+                    MessagingIncubatingAttributes.MESSAGING_OPERATION_TYPE.getKey(), MessagingIncubatingAttributes.MessagingOperationTypeIncubatingValues.SEND,
+                    DefaultKafkaPublisherTelemetry.SYSTEM_CONFIG_PATH, context.publisherConfig(),
+                    DefaultKafkaPublisherTelemetry.SYSTEM_NAME_SIMPLE, context.publisherSimpleName(),
+                    DefaultKafkaPublisherTelemetry.SYSTEM_NAME_CANONICAL, context.publisherCanonicalName())
+                .and(MetricTags.configured(context.config().metrics()))
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(
+                    MessagingIncubatingAttributes.MESSAGING_DESTINATION_NAME.getKey(), metricKey.topic(),
+                    MessagingIncubatingAttributes.MESSAGING_DESTINATION_PARTITION_ID.getKey(), partition)
+                .and(metricKey.extraTags());
         }
     }
 }

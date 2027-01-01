@@ -1,14 +1,13 @@
 package io.koraframework.camunda.zeebe.worker.telemetry.impl;
 
 import io.camunda.client.api.response.ActivatedJob;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import io.opentelemetry.semconv.ErrorAttributes;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -59,31 +58,19 @@ public class DefaultZeebeWorkerMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Timer.Builder createDuration(DurationKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null
-                ? (metricKey.failedByUser ? "ErrorStep" : "")
-                : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-            var tags = new ArrayList<Tag>(3 + this.context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of("job.name", metricKey.workerType()));
-            tags.add(Tag.of("job.type", metricKey.jobType()));
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            for (var e : this.context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var errorType = metricKey.errorType() == null && metricKey.failedByUser()
+                ? Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), "ErrorStep")
+                : MetricTags.errorType(metricKey.errorType());
+            var tags = Tags.of(
+                    "job.name", metricKey.workerType(),
+                    "job.type", metricKey.jobType())
+                .and(errorType)
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Timer.builder("zeebe.worker.handler.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
     }
 }

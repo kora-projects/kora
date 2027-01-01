@@ -1,12 +1,11 @@
 package io.koraframework.resilient.timeout.telemetry.impl;
 
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.binder.BaseUnits;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class DefaultTimeoutMetricsFactory {
@@ -46,26 +45,13 @@ public class DefaultTimeoutMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Counter.Builder createMetricTimeout(TimeoutKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var staticTags = new ArrayList<Tag>(1 + this.context.config().metrics().tags().size() + extraTags);
-            staticTags.add(Tag.of("resilient.name", metricKey.name));
-            for (var tag : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(tag.getKey(), tag.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    staticTags.add(extraTag);
-                }
-            }
+            var tags = Tags.of("resilient.name", metricKey.name())
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Counter.builder("resilient.timeout.exhausted")
                 .baseUnit(BaseUnits.OPERATIONS)
-                .tags(Tags.of(staticTags));
+                .tags(tags);
         }
     }
 }

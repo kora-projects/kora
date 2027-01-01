@@ -1,13 +1,10 @@
 package io.koraframework.camunda.engine.bpmn.telemetry.impl;
 
-import io.micrometer.core.instrument.Tag;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -47,31 +44,14 @@ public class DefaultCamundaEngineMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Timer.Builder createDuration(DurationKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-
-            var staticTags = new ArrayList<Tag>(2 + this.context.config().metrics().tags().size() + extraTags);
-            var errorType = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-
-            staticTags.add(Tag.of("camunda.delegate", this.javaDelegateName));
-            staticTags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorType));
-
-            for (var entry : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(entry.getKey(), entry.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    staticTags.add(extraTag);
-                }
-            }
+            var tags = Tags.of("camunda.delegate", this.javaDelegateName)
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Timer.builder("camunda.engine.delegate.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(Tags.of(staticTags));
+                .tags(tags);
         }
     }
 }

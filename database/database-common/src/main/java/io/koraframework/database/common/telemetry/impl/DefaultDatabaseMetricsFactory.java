@@ -1,16 +1,13 @@
 package io.koraframework.database.common.telemetry.impl;
 
 import io.koraframework.database.common.QueryContext;
-import io.micrometer.core.instrument.Tag;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import io.opentelemetry.semconv.DbAttributes;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.incubating.DbIncubatingAttributes;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -60,31 +57,18 @@ public class DefaultDatabaseMetricsFactory {
 
         // DO NOT ADD DYNAMIC TAGS IN BUILDER, use metric key instead of metric collision will happen
         protected Timer.Builder createMetricOperationDuration(DurationKey metricKey) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var errorValue = metricKey.errorType == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType.getCanonicalName(), metricKey.errorType::getName);
-            var tags = new ArrayList<Tag>(5 + this.context.config().metrics().tags().size() + extraTags);
-            tags.add(Tag.of(DbIncubatingAttributes.DB_CLIENT_CONNECTION_POOL_NAME.getKey(), this.context.poolName()));
-            tags.add(Tag.of(DbAttributes.DB_SYSTEM_NAME.getKey(), this.context.dbSystem()));
-            tags.add(Tag.of(DbAttributes.DB_QUERY_TEXT.getKey(), metricKey.queryId()));
-            tags.add(Tag.of(DbAttributes.DB_OPERATION_NAME.getKey(), metricKey.operation()));
-            tags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorValue));
-            for (var e : this.context.config().metrics().tags().entrySet()) {
-                tags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    tags.add(extraTag);
-                }
-            }
+            var tags = Tags.of(
+                    DbIncubatingAttributes.DB_CLIENT_CONNECTION_POOL_NAME.getKey(), this.context.poolName(),
+                    DbAttributes.DB_SYSTEM_NAME.getKey(), this.context.dbSystem(),
+                    DbAttributes.DB_QUERY_TEXT.getKey(), metricKey.queryId(),
+                    DbAttributes.DB_OPERATION_NAME.getKey(), metricKey.operation())
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Timer.builder("db.client.operation.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(Tags.of(tags));
+                .tags(tags);
         }
     }
 }

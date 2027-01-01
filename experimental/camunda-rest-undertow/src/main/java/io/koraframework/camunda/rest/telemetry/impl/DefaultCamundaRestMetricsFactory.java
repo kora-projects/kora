@@ -1,11 +1,11 @@
 package io.koraframework.camunda.rest.telemetry.impl;
 
 import io.koraframework.http.common.HttpResultCode;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.HttpAttributes;
 import io.opentelemetry.semconv.ServerAttributes;
 import io.opentelemetry.semconv.UrlAttributes;
@@ -115,7 +115,7 @@ public class DefaultCamundaRestMetricsFactory {
             staticTags.add(Tag.of(UrlAttributes.URL_SCHEME.getKey(), metricKey.scheme()));
             staticTags.add(Tag.of(ServerAttributes.SERVER_ADDRESS.getKey(), metricKey.host()));
             staticTags.add(Tag.of("http.response.result_code", metricKey.resultCode().string()));
-            staticTags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), metricKey.errorType() == null ? "" : Objects.requireNonNullElseGet(metricKey.errorType().getCanonicalName(), metricKey.errorType()::getName)));
+            staticTags.add(MetricTags.errorType(metricKey.errorType()));
             addConfiguredTags(staticTags);
             addExtraTags(staticTags, metricKey.extraTags());
 
@@ -142,9 +142,7 @@ public class DefaultCamundaRestMetricsFactory {
         }
 
         protected void addConfiguredTags(ArrayList<Tag> staticTags) {
-            for (var e : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(e.getKey(), e.getValue()));
-            }
+            MetricTags.configured(this.context.config().metrics()).forEach(staticTags::add);
         }
 
         protected void addExtraTags(ArrayList<Tag> staticTags, @Nullable Tags extraTags) {

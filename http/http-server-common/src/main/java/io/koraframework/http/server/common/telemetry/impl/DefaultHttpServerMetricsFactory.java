@@ -3,18 +3,16 @@ package io.koraframework.http.server.common.telemetry.impl;
 import io.koraframework.http.common.HttpMethod;
 import io.koraframework.http.server.common.request.HttpServerRequest;
 import io.koraframework.http.server.common.response.HttpServerResponse;
+import io.koraframework.telemetry.common.MetricTags;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
-import io.opentelemetry.semconv.ErrorAttributes;
 import io.opentelemetry.semconv.HttpAttributes;
 import io.opentelemetry.semconv.ServerAttributes;
 import io.opentelemetry.semconv.UrlAttributes;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
@@ -117,36 +115,20 @@ public class DefaultHttpServerMetricsFactory {
                                                            HttpServerRequest request,
                                                            HttpServerResponse response,
                                                            @Nullable Throwable throwable) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var staticTags = new ArrayList<Tag>(7 + this.context.config().metrics().tags().size() + extraTags);
-
-            var errorTypeClass = metricKey.errorType();
-            var errorType = (errorTypeClass == null) ? "" : Objects.requireNonNullElseGet(errorTypeClass.getCanonicalName(), errorTypeClass::getName);
-            staticTags.add(Tag.of("server.name", this.context.name()));
-            staticTags.add(Tag.of(ServerAttributes.SERVER_PORT.getKey(), String.valueOf(this.context.port())));
-            staticTags.add(Tag.of(HttpAttributes.HTTP_REQUEST_METHOD.getKey(), metricKey.method()));
-            staticTags.add(Tag.of(HttpAttributes.HTTP_RESPONSE_STATUS_CODE.getKey(), Integer.toString(metricKey.statusCode())));
-            staticTags.add(Tag.of(HttpAttributes.HTTP_ROUTE.getKey(), metricKey.pathTemplate()));
-            staticTags.add(Tag.of(UrlAttributes.URL_SCHEME.getKey(), request.scheme()));
-            staticTags.add(Tag.of(ErrorAttributes.ERROR_TYPE.getKey(), errorType));
-
-            for (var tag : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(tag.getKey(), tag.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    staticTags.add(extraTag);
-                }
-            }
+            var tags = Tags.of(
+                    "server.name", this.context.name(),
+                    ServerAttributes.SERVER_PORT.getKey(), String.valueOf(this.context.port()),
+                    HttpAttributes.HTTP_REQUEST_METHOD.getKey(), metricKey.method(),
+                    HttpAttributes.HTTP_RESPONSE_STATUS_CODE.getKey(), Integer.toString(metricKey.statusCode()),
+                    HttpAttributes.HTTP_ROUTE.getKey(), metricKey.pathTemplate(),
+                    UrlAttributes.URL_SCHEME.getKey(), request.scheme())
+                .and(MetricTags.errorType(metricKey.errorType()))
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             return Timer.builder("http.server.request.duration")
                 .serviceLevelObjectives(this.context.config().metrics().slo())
-                .tags(Tags.of(staticTags));
+                .tags(tags);
         }
 
         protected ActiveRequestsKey createMetricActiveRequestsGaugeKey(HttpServerRequest request) {
@@ -165,31 +147,16 @@ public class DefaultHttpServerMetricsFactory {
         }
 
         protected AtomicLong createMetricActiveRequests(ActiveRequestsKey metricKey, HttpServerRequest request) {
-            var extraTags = 0;
-            if (metricKey.extraTags != null) {
-                for (Tag _ : metricKey.extraTags) {
-                    extraTags++;
-                }
-            }
-            var staticTags = new ArrayList<Tag>(5 + this.context.config().metrics().tags().size() + extraTags);
-
-            staticTags.add(Tag.of("server.name", this.context.name()));
-            staticTags.add(Tag.of(ServerAttributes.SERVER_PORT.getKey(), String.valueOf(this.context.port())));
-            staticTags.add(Tag.of(HttpAttributes.HTTP_REQUEST_METHOD.getKey(), metricKey.method()));
-            staticTags.add(Tag.of(HttpAttributes.HTTP_ROUTE.getKey(), metricKey.pathTemplate));
-            staticTags.add(Tag.of(UrlAttributes.URL_SCHEME.getKey(), request.scheme()));
-
-            for (var e : this.context.config().metrics().tags().entrySet()) {
-                staticTags.add(Tag.of(e.getKey(), e.getValue()));
-            }
-            if (metricKey.extraTags != null) {
-                for (Tag extraTag : metricKey.extraTags) {
-                    staticTags.add(extraTag);
-                }
-            }
+            var tags = Tags.of(
+                    "server.name", this.context.name(),
+                    ServerAttributes.SERVER_PORT.getKey(), String.valueOf(this.context.port()),
+                    HttpAttributes.HTTP_REQUEST_METHOD.getKey(), metricKey.method(),
+                    HttpAttributes.HTTP_ROUTE.getKey(), metricKey.pathTemplate(),
+                    UrlAttributes.URL_SCHEME.getKey(), request.scheme())
+                .and(MetricTags.configured(this.context.config().metrics()))
+                .and(metricKey.extraTags());
 
             // Shared per registry and tags: a rebuilt metrics instance (config/router refresh) must update the already registered gauge
-            var tags = Tags.of(staticTags);
             var registry = this.context.meterRegistry();
             var counters = ACTIVE_REQUESTS.computeIfAbsent(registry, _ -> new ConcurrentHashMap<>());
             return counters.computeIfAbsent(tags, _ -> {
