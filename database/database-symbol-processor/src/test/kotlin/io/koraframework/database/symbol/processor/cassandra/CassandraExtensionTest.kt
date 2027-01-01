@@ -65,9 +65,9 @@ class CassandraExtensionTest : AbstractCassandraRepositoryTest() {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["out List<TestEntity>", "out MutableList<TestEntity>"])
+    @ValueSource(strings = ["List<TestEntity>", "MutableList<TestEntity>"])
     fun testEntityListResultSetMapperWithProjection(type: String) {
-        compileResultSetMapperRoot(type)
+        compileResultSetMapperRoot("out $type", type, "out $type")
         compileResult.assertSuccess()
     }
 
@@ -79,14 +79,14 @@ class CassandraExtensionTest : AbstractCassandraRepositoryTest() {
             .contains("No component found for dependency")
     }
 
-    private fun compileResultSetMapperRoot(type: String) {
+    private fun compileResultSetMapperRoot(vararg types: String) {
         compile0(
             listOf(KoraAppProcessorProvider(), CassandraEntitySymbolProcessorProvider()),
             """
             @KoraApp
             interface TestApp : CassandraMapperModule {
                 @Root
-                fun root(m: CassandraResultSetMapper<$type>) = ""
+                fun root(${types.withIndex().joinToString { (i, type) -> "m$i: CassandraResultSetMapper<$type>" }}) = ""
             }
             """.trimIndent(),
             """
