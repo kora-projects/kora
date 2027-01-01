@@ -137,6 +137,7 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
 
     @Test
     fun testMutableListMappers() {
+        allWarningsAsErrors = true
         compile0(
             listOf(KoraAppProcessorProvider(), CassandraEntitySymbolProcessorProvider(), CassandraUdtSymbolProcessorProvider()),
             """

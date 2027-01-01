@@ -25,7 +25,7 @@ internal object MutableListMappers {
         return {
             ExtensionResult.CodeBlockResult(
                 mapperDeclaration,
-                { listMapper -> CodeBlock.of("%L.let { _mapper -> %T { $lambda } }", listMapper, mapperType.toTypeName()) },
+                { listMapper -> CodeBlock.of("%L.let { _mapper: %T -> %T { $lambda } }", listMapper, listMapperType.toTypeName(), mapperType.toTypeName()) },
                 mapperType,
                 null,
                 listOf(listMapperType),
