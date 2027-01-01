@@ -298,8 +298,9 @@ public final class ZeebeResourceDeployment implements Lifecycle {
                             ? fileFullName
                             : fileFullName.substring(fileFullName.lastIndexOf('/') + 1);
                         logger.info("File {}, path {}, pattern {}", fileFullName, path, pattern);
-                        if ((pattern == null && fileFullName.startsWith(path))
-                            || (pattern != null && pattern.matcher(fileName).matches())) {
+                        final boolean inDirectory = fileFullName.startsWith(path + "/");
+                        if ((pattern == null && (inDirectory || fileFullName.equals(path)))
+                            || (pattern != null && inDirectory && pattern.matcher(fileName).matches())) {
 
                             logger.info("Match pattern {}, fileName {}", pattern, fileName);
                             closeCounter.incrementAndGet();
