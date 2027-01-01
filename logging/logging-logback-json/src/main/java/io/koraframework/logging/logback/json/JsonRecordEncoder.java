@@ -11,6 +11,7 @@ import io.koraframework.logging.logback.json.writer.DefaultTraceJsonWriterLoggin
 import io.koraframework.logging.logback.json.writer.LoggingEventJsonWriter;
 import tools.jackson.core.JsonEncoding;
 import tools.jackson.core.ObjectWriteContext;
+import tools.jackson.core.io.JsonStringEncoder;
 import tools.jackson.core.util.ByteArrayBuilder;
 
 import java.io.IOException;
@@ -153,13 +154,17 @@ public class JsonRecordEncoder extends EncoderBase<ILoggingEvent> {
         } catch (Exception e) {
             return ("{\"" + JsonFieldConstants.TIMESTAMP.getValue() + "\":" + DefaultLoggingEventJsonWriter.timestampJsonValue(event.getTimeStamp()) + ","
                 + "\"level\":\"" + event.getLevel().levelStr
-                + "\",\"logger\":\"" + event.getLoggerName()
-                + "\",\"threadName\":\"" + event.getThreadName()
-                + "\",\"exception\":\"" + exception.getMessage() + "\"}\n")
+                + "\",\"logger\":\"" + escape(event.getLoggerName())
+                + "\",\"threadName\":\"" + escape(event.getThreadName())
+                + "\",\"exception\":\"" + escape(exception.getMessage()) + "\"}\n")
                 .getBytes(StandardCharsets.UTF_8);
         } finally {
             out.release();
         }
+    }
+
+    private static String escape(String value) {
+        return new String(JsonStringEncoder.getInstance().quoteAsCharArray(String.valueOf(value)));
     }
 
     @Override

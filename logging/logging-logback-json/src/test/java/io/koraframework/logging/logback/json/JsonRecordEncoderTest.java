@@ -1,16 +1,21 @@
 package io.koraframework.logging.logback.json;
 
 import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.LoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxy;
+import io.koraframework.json.common.JsonModule;
 import io.koraframework.logging.common.arg.StructuredArgument;
 import io.koraframework.logging.logback.KoraLoggingEvent;
 import io.koraframework.logging.logback.json.writer.*;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Marker;
 import org.slf4j.event.KeyValuePair;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.ObjectReadContext;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -187,6 +192,44 @@ class JsonRecordEncoderTest {
         var json = new String(encoder.encode(event), StandardCharsets.UTF_8);
 
         assertThat(json).isEqualTo("{\"b\":\"2\",\"a\":\"1\"}\n");
+    }
+
+    @Test
+    void shouldWriteValidSingleLineRecordWhenMessageCannotBeFormatted() {
+        assertThat(encodeUnformattable(new IllegalStateException("bad \"value\"\n\\end")))
+            .containsEntry("level", "INFO")
+            .containsEntry("logger", "test \"logger\"")
+            .containsEntry("threadName", "pool\\1\n")
+            .containsEntry("exception", "bad \"value\"\n\\end");
+        assertThat(encodeUnformattable(new IllegalStateException()))
+            .containsEntry("exception", "null");
+    }
+
+    private static Map<String, String> encodeUnformattable(RuntimeException failure) {
+        var event = new LoggingEvent() {
+            @Override
+            public String getFormattedMessage() {
+                throw failure;
+            }
+        };
+        event.setLevel(Level.INFO);
+        event.setLoggerName("test \"logger\"");
+        event.setThreadName("pool\\1\n");
+        event.setTimeStamp(1000);
+
+        var record = new String(new JsonRecordEncoder().encode(event), StandardCharsets.UTF_8);
+
+        assertThat(record.indexOf('\n')).isEqualTo(record.length() - 1);
+        var fields = new HashMap<String, String>();
+        try (var parser = JsonModule.JSON_FACTORY.createParser(ObjectReadContext.empty(), record)) {
+            parser.nextToken();
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                var name = parser.currentName();
+                parser.nextToken();
+                fields.put(name, parser.getString());
+            }
+        }
+        return fields;
     }
 
     @Test
