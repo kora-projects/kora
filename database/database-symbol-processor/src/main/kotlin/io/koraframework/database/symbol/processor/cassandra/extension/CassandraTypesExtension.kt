@@ -50,9 +50,6 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         if (rowSetParam.isMarkedNullable) {
             return null
         }
-        if (rowSetParam.isMutableList()) {
-            return fromListMapper(resolver, rowSetKSType, "_rs -> _mapper.apply(_rs)?.toMutableList()")
-        }
         if (!rowSetParam.isList()) {
             if (rowSetParam.declaration.isAnnotationPresent(CassandraTypes.entity)) {
                 return generatedByProcessor(resolver, rowSetParam.declaration as KSClassDeclaration, CassandraTypes.resultSetMapper)
@@ -71,6 +68,9 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         val rowType = rowSetParam.arguments[0]
         val rowResolvedType = rowType.type!!.resolve()
         if (rowResolvedType.declaration.isAnnotationPresent(CassandraTypes.entity)) {
+            if (rowSetParam.isMutableList()) {
+                return fromListMapper(resolver, rowSetKSType, "_rs -> _mapper.apply(_rs)?.toMutableList()")
+            }
             return generatedByProcessor(resolver, rowResolvedType.declaration as KSClassDeclaration, "ListCassandraResultSetMapper")
         }
         val resultSetMapperDecl = resolver.getClassDeclarationByName(CassandraTypes.resultSetMapper.canonicalName)!!

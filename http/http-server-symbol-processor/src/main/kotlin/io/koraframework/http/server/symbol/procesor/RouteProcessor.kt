@@ -109,7 +109,7 @@ class RouteProcessor {
                 query -> {
                     val type = it.expandedType()
                     if (type.isList() || type.isSet()) {
-                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0].copy(nullable = false))
+                        funBuilder.addQueryParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addQueryParameterMapper(it)
                     }
@@ -118,7 +118,7 @@ class RouteProcessor {
                 header -> {
                     val type = it.expandedType()
                     if (type.isList() || type.isSet()) {
-                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0].copy(nullable = false))
+                        funBuilder.addHeaderParameterMapper(it, (it.expandedTypeName(type) as ParameterizedTypeName).typeArguments[0])
                     } else {
                         funBuilder.addHeaderParameterMapper(it)
                     }
@@ -546,7 +546,7 @@ class RouteProcessor {
 
     private fun FunSpec.Builder.addStringParameterMapper(knownMappers: Map<TypeName, MemberName>, parameter: KSValueParameter, parameterTypeName: TypeName) {
         val parameterName = parameter.name!!.asString()
-        val extractor = knownMappers[parameterTypeName]
+        val extractor = knownMappers[parameter.expandedTypeName().extractorKey()]
         if (extractor == null) {
             val readerParameterName = "_${parameterName}StringParameterReader"
             addParameter(readerParameterName, stringParameterReader.parameterizedBy(parameterTypeName.copy(false)))

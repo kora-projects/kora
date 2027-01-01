@@ -836,8 +836,8 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
             @HttpController
             class Controller {
                 @HttpRoute(method = GET, path = "/query")
-                fun query(@Query ids: Collection<String>, @Query names: MutableCollection<String>): HttpServerResponse {
-                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names))
+                fun query(@Query ids: Collection<String>, @Query names: MutableCollection<String>, @Query groups: MutableList<List<String>>): HttpServerResponse {
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + names + groups))
                 }
 
                 @HttpRoute(method = GET, path = "/header")
@@ -849,9 +849,9 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
         )
         val reader = HttpServerParameterReader { it.split("-").toMutableList() }
 
-        assertThat(module.getHandler("get_query", reader, reader), "GET", "/query?ids=1-2&names=a-b")
+        assertThat(module.getHandler("get_query", reader, reader, reader), "GET", "/query?ids=1-2&names=a-b&groups=1-2&groups=3")
             .hasStatus(200)
-            .hasBody("[1, 2][a, b]")
+            .hasBody("[1, 2][a, b][[1, 2], [3]]")
         assertThat(module.getHandler("get_header", reader, reader), request("GET", "/header", "", HttpHeaders.of("ids", "1-2", "names", "a-b")))
             .hasStatus(200)
             .hasBody("[1, 2][a, b]")

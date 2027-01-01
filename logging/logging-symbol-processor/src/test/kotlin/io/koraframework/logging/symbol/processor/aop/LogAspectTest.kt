@@ -1,7 +1,6 @@
 package io.koraframework.logging.symbol.processor.aop
 
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockito.ArgumentMatchers
@@ -521,7 +520,7 @@ class LogAspectTest : AbstractLogAspectTest() {
 
         val json = JsonWriter<Any?> { gen, value -> mapper.write(gen, value) }.toByteArray(user)
 
-        Assertions.assertThat(json).asString(Charsets.UTF_8)
+        assertThat(json).asString(Charsets.UTF_8)
             .isEqualTo("{\"list\":[{\"secret\":\"***\"}],\"map\":{\"key\":[{\"secret\":\"***\"}]}}")
     }
 

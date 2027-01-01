@@ -142,16 +142,10 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
             listOf(KoraAppProcessorProvider(), CassandraEntitySymbolProcessorProvider(), CassandraUdtSymbolProcessorProvider()),
             """
             @KoraApp
-            interface Application : CassandraMapperModule {
-                @Root
-                fun mappers(
-                    result: CassandraResultSetMapper<MutableList<TestEntity>>,
-                    asyncResult: CassandraAsyncResultSetMapper<MutableList<TestEntity>>,
-                    column: CassandraRowColumnMapper<MutableList<TestUdt>>,
-                    parameter: CassandraParameterColumnMapper<MutableList<TestUdt>>
-                ) = Mappers(result, asyncResult, column, parameter)
-            }
+            interface Application : CassandraMapperModule
 
+            @Component
+            @Root
             class Mappers(
                 val result: CassandraResultSetMapper<MutableList<TestEntity>>,
                 val asyncResult: CassandraAsyncResultSetMapper<MutableList<TestEntity>>,

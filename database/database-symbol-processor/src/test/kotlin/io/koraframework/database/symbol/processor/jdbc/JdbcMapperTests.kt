@@ -99,11 +99,10 @@ class JdbcMapperTests : AbstractJdbcRepositoryTest() {
             @KoraApp
             interface Application : JdbcMapperModule {
                 fun nameMapper(): JdbcRowMapper<StringBuilder> = JdbcRowMapper { rs -> StringBuilder(rs.getString(1)) }
-
-                @Root
-                fun mappers(views: JdbcResultSetMapper<MutableList<UserOrdersView>>, names: JdbcResultSetMapper<MutableList<StringBuilder>>) = Mappers(views, names)
             }
 
+            @Component
+            @Root
             class Mappers(val views: JdbcResultSetMapper<MutableList<UserOrdersView>>, val names: JdbcResultSetMapper<MutableList<StringBuilder>>)
 
             @EntityJdbc
@@ -141,20 +140,7 @@ class JdbcMapperTests : AbstractJdbcRepositoryTest() {
     @ValueSource(strings = ["MutableList<Order>", "MutableSet<Order>", "Set<Order>", "MutableCollection<Order>", "MutableList<Order?>", "List<Order?>", "MutableList<Order>?", "List<Order>?"])
     fun testOneToManyCollectionTypes(type: String) {
         allWarningsAsErrors = true
-        compile0(
-            listOf(JdbcEntitySymbolProcessorProvider()),
-            """
-            @EntityJdbc
-            data class UserOrdersView(@field:Embedded("u_") val user: User, @field:Embedded("o_") val orders: $type)
-
-            @Table("users")
-            data class User(@field:Id val id: String, val name: String)
-
-            @Table("orders")
-            data class Order(@field:Id val id: Long, @field:Column("user_id") val userId: String, val number: String)
-            """.trimIndent()
-        )
-        compileResult.assertSuccess()
+        compileUserOrdersView(type)
 
         val mapper = newGenerated("\$UserOrdersView_JdbcResultSetMapper").invoke() as JdbcResultSetMapper<*>
         val result = mapper.apply(userOrdersResultSet("u1", "u1"))!!
@@ -162,12 +148,12 @@ class JdbcMapperTests : AbstractJdbcRepositoryTest() {
         assertThat(orders.map { it!!.javaClass.getMethod("getNumber").invoke(it) }).containsExactly("n1", "n2")
     }
 
-    private fun compileUserOrdersView() {
+    private fun compileUserOrdersView(ordersType: String = "List<Order>") {
         compile0(
             listOf(JdbcEntitySymbolProcessorProvider()),
             """
             @EntityJdbc
-            data class UserOrdersView(@field:Embedded("u_") val user: User, @field:Embedded("o_") val orders: List<Order>)
+            data class UserOrdersView(@field:Embedded("u_") val user: User, @field:Embedded("o_") val orders: $ordersType)
 
             @Table("users")
             data class User(@field:Id val id: String, val name: String)

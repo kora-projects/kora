@@ -39,15 +39,15 @@ class JdbcTypesExtension() : KoraExtension {
             if (resultType.isMarkedNullable) {
                 return null
             }
-            if (resultType.isMutableList()) {
-                return fromListMapper(resolver, type, "_rs -> _mapper.apply(_rs)?.toMutableList()")
-            }
             if (resultType.isList()) {
                 val rowType = resultType.arguments[0].type!!.resolve()
                 if (rowType.isMarkedNullable) {
                     return null
                 }
                 if (rowType.declaration.isAnnotationPresent(JdbcTypes.jdbcEntity)) {
+                    if (resultType.isMutableList()) {
+                        return fromListMapper(resolver, type, "_rs -> _mapper.apply(_rs)?.toMutableList()")
+                    }
                     return generatedByProcessor(resolver, rowType.declaration as KSClassDeclaration, "ListJdbcResultSetMapper")
                 }
 
