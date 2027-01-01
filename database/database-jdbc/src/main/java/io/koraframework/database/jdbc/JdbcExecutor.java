@@ -75,18 +75,7 @@ public interface JdbcExecutor {
      * @return результат callback / callback result
      */
     default <T> T query(QueryContext queryContext, SqlFunction<PreparedStatement, T> callback) {
-        var observation = this.telemetry().observe(queryContext);
-        return Observation.scoped(observation, Context.current().with(observation.span()))
-            .call(() -> withConnection(connection -> {
-                try (PreparedStatement ps = connection.prepareStatement(queryContext.sql())) {
-                    return callback.apply(ps);
-                } catch (Exception e) {
-                    observation.observeError(e);
-                    throw e;
-                } finally {
-                    observation.end();
-                }
-            }));
+        return this.execute(queryContext, connection -> connection.prepareStatement(queryContext.sql()), callback);
     }
 
     /**
@@ -100,19 +89,7 @@ public interface JdbcExecutor {
      * @see JdbcQuery#prepare(Connection)
      */
     default <T> T query(JdbcQuery query, SqlFunction<PreparedStatement, T> callback) {
-        var queryContext = new QueryContext(query.sourceSql(), query.sql());
-        var observation = this.telemetry().observe(queryContext);
-        return Observation.scoped(observation, Context.current().with(observation.span()))
-            .call(() -> withConnection(connection -> {
-                try (PreparedStatement ps = query.prepare(connection)) {
-                    return callback.apply(ps);
-                } catch (Exception e) {
-                    observation.observeError(e);
-                    throw e;
-                } finally {
-                    observation.end();
-                }
-            }));
+        return this.execute(new QueryContext(query.sourceSql(), query.sql()), query::prepare, callback);
     }
 
     /**
@@ -214,30 +191,20 @@ public interface JdbcExecutor {
      * @see PreparedStatement#executeBatch()
      */
     default UpdateCount executeUpdateBatch(JdbcQuery.JdbcQueryBatch batch) {
-        var queryContext = new QueryContext(batch.sourceSql(), batch.sql());
-        var observation = this.telemetry().observe(queryContext);
-        return Observation.scoped(observation, Context.current().with(observation.span()))
-            .call(() -> withConnection(connection -> {
-                try (PreparedStatement ps = batch.prepare(connection)) {
-                    int[] batchResult = ps.executeBatch();
-                    long total = 0;
-                    for (var count : batchResult) {
-                        if (count == Statement.SUCCESS_NO_INFO) {
-                            return new UpdateCount(-1);
-                        }
-                        if (count == Statement.EXECUTE_FAILED) {
-                            throw new SQLException("Batch execution failed");
-                        }
-                        total += count;
-                    }
-                    return new UpdateCount(total);
-                } catch (Exception e) {
-                    observation.observeError(e);
-                    throw e;
-                } finally {
-                    observation.end();
+        return this.execute(new QueryContext(batch.sourceSql(), batch.sql()), batch::prepare, ps -> {
+            int[] batchResult = ps.executeBatch();
+            long total = 0;
+            for (var count : batchResult) {
+                if (count == Statement.SUCCESS_NO_INFO) {
+                    return new UpdateCount(-1);
                 }
-            }));
+                if (count == Statement.EXECUTE_FAILED) {
+                    throw new SQLException("Batch execution failed");
+                }
+                total += count;
+            }
+            return new UpdateCount(total);
+        });
     }
 
     /**
@@ -251,15 +218,20 @@ public interface JdbcExecutor {
      * @see PreparedStatement#executeBatch()
      */
     default <T> T executeUpdateBatch(JdbcQuery.JdbcQueryBatch batch, JdbcResultSetMapper<T> generatedKeysMapper) {
-        var queryContext = new QueryContext(batch.sourceSql(), batch.sql());
+        return this.execute(new QueryContext(batch.sourceSql(), batch.sql()), batch::prepare, ps -> {
+            ps.executeBatch();
+            try (var resultSet = ps.getGeneratedKeys()) {
+                return generatedKeysMapper.apply(resultSet);
+            }
+        });
+    }
+
+    private <T> T execute(QueryContext queryContext, SqlFunction<Connection, PreparedStatement> prepare, SqlFunction<PreparedStatement, T> callback) {
         var observation = this.telemetry().observe(queryContext);
         return Observation.scoped(observation, Context.current().with(observation.span()))
             .call(() -> withConnection(connection -> {
-                try (PreparedStatement ps = batch.prepare(connection)) {
-                    ps.executeBatch();
-                    try (var resultSet = ps.getGeneratedKeys()) {
-                        return generatedKeysMapper.apply(resultSet);
-                    }
+                try (PreparedStatement ps = prepare.apply(connection)) {
+                    return callback.apply(ps);
                 } catch (Exception e) {
                     observation.observeError(e);
                     throw e;
