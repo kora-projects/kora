@@ -1,5 +1,6 @@
 package io.koraframework.database.annotation.processor.entity;
 
+import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
@@ -7,6 +8,7 @@ import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.MethodUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.RecordUtils;
+import io.koraframework.annotation.processor.common.TypeUtils;
 import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.EntityUtils;
 import org.jspecify.annotations.Nullable;
@@ -16,9 +18,13 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -215,7 +221,7 @@ public class DbEntity {
                 }
             } else if (entityField instanceof EmbeddedCollectionEntityField embedded) {
                 var collectionName = embedded.parent().element().getSimpleName();
-                b.addStatement("var $N = new $T<$T>()", collectionName, ArrayList.class, TypeName.get(embedded.elementTypeMirror()));
+                b.addStatement("var $N = new $T<$T>()", collectionName, embedded.implementation(), TypeName.get(embedded.elementTypeMirror()));
                 b.add("if (");
                 for (int j = 0; j < embedded.fields().size(); j++) {
                     var field = embedded.fields().get(j);
@@ -383,6 +389,22 @@ public class DbEntity {
             }
             eb.unindent().add("\n)");
             return eb.build();
+        }
+
+        public ClassName implementation() {
+            var collection = ClassName.get((TypeElement) ((DeclaredType) this.typeMirror).asElement());
+            var implementation = switch (collection.canonicalName()) {
+                case "java.util.Collection", "java.util.List" -> ClassName.get(ArrayList.class);
+                case "java.util.Set" -> ClassName.get(LinkedHashSet.class);
+                case "java.util.SortedSet" -> ClassName.get(TreeSet.class);
+                case "java.util.Queue", "java.util.Deque" -> ClassName.get(ArrayDeque.class);
+                default -> collection;
+            };
+            var sorted = implementation.equals(ClassName.get(TreeSet.class)) || implementation.equals(ClassName.get(ConcurrentSkipListSet.class));
+            if (sorted && TypeUtils.findSupertype((DeclaredType) this.elementTypeMirror, ClassName.get(Comparable.class)) == null) {
+                throw new ProcessingErrorException(embeddedSortedCollectionElementTypeError(this.element, this.elementTypeMirror), this.element);
+            }
+            return implementation;
         }
 
         public String recordAccessor() {
@@ -608,6 +630,16 @@ public class DbEntity {
             Embedded collection elements must be records or JavaBeans with readable/writable fields.
 
             Fix: use an entity-like element type, or remove `@Embedded` from this collection field.
+            """.formatted(field.getSimpleName(), elementType);
+    }
+
+    private static String embeddedSortedCollectionElementTypeError(VariableElement field, TypeMirror elementType) {
+        return """
+            Invalid database entity `@Embedded` collection field: `%s`.
+
+            A sorted collection orders its elements with `Comparable`, but element type `%s` does not implement it.
+
+            Fix: implement `Comparable` in the element type, or use a collection without sorting, for example `Set`.
             """.formatted(field.getSimpleName(), elementType);
     }
 
