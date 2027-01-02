@@ -1,6 +1,7 @@
 package io.koraframework.database.symbol.processor.cassandra.extension
 
 import com.google.devtools.ksp.getClassDeclarationByName
+import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.getFunctionDeclarationsByName
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger
@@ -8,10 +9,11 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
+import com.squareup.kotlinpoet.COLLECTION
 import com.squareup.kotlinpoet.ClassName
+import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.cassandra.CassandraEntityGenerator
 import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
-import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
 import io.koraframework.kora.app.ksp.extension.KoraExtension
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
@@ -110,10 +112,25 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
         if (rowType.isMarkedNullable) {
             return null
         }
-        if (rowType.declaration.isAnnotationPresent(CassandraTypes.entity) && DbEntity.parseEntity(rowType)?.hasEmbeddedCollection == true) {
+        if (hasEmbeddedCollection(resolver, rowType.declaration as KSClassDeclaration)) {
             return asyncResultSetMapper(resolver, resultType, "fromResultSetMapper", CassandraTypes.resultSetMapper, resultType)
         }
         return asyncResultSetMapper(resolver, resultType, if (isList) "list" else "one", CassandraTypes.rowMapper, rowType)
+    }
+
+    private fun hasEmbeddedCollection(resolver: Resolver, rowDeclaration: KSClassDeclaration): Boolean {
+        if (!rowDeclaration.isAnnotationPresent(CassandraTypes.entity)) {
+            return false
+        }
+        val collectionType = resolver.getClassDeclarationByName(COLLECTION.canonicalName)!!.asStarProjectedType()
+        val properties = rowDeclaration.getAllProperties()
+            .filter { it.isAnnotationPresent(DbUtils.embeddedAnnotation) }
+            .map { it.type }
+        val constructorParameters = rowDeclaration.getConstructors()
+            .flatMap { it.parameters }
+            .filter { it.isAnnotationPresent(DbUtils.embeddedAnnotation) }
+            .map { it.type }
+        return (properties + constructorParameters).any { collectionType.isAssignableFrom(it.resolve().makeNotNullable()) }
     }
 
     private fun asyncResultSetMapper(resolver: Resolver, resultType: KSType, factoryMethod: String, sourceMapper: ClassName, sourceType: KSType): () -> ExtensionResult {

@@ -7,8 +7,8 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.GenericTypeResolver;
 import io.koraframework.annotation.processor.common.NameUtils;
+import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.cassandra.CassandraTypes;
-import io.koraframework.database.annotation.processor.entity.DbEntity;
 import io.koraframework.kora.app.annotation.processor.extension.ExtensionResult;
 import io.koraframework.kora.app.annotation.processor.extension.KoraExtension;
 import org.jspecify.annotations.Nullable;
@@ -23,9 +23,11 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import java.util.Map;
+import java.util.stream.Stream;
 
 public class CassandraTypesExtension implements KoraExtension {
 
@@ -153,8 +155,10 @@ public class CassandraTypesExtension implements KoraExtension {
         if (rowTypeElement == null || !AnnotationUtils.isAnnotationPresent(rowTypeElement, CassandraTypes.CASSANDRA_ENTITY)) {
             return false;
         }
-        var entity = DbEntity.parseEntity(this.types, rowType);
-        return entity != null && entity.hasEmbeddedCollection();
+        var fields = ElementFilter.fieldsIn(rowTypeElement.getEnclosedElements()).stream();
+        var constructorParameters = ElementFilter.constructorsIn(rowTypeElement.getEnclosedElements()).stream().flatMap(c -> c.getParameters().stream());
+        return Stream.concat(fields, constructorParameters)
+            .anyMatch(e -> AnnotationUtils.isAnnotationPresent(e, DbUtils.EMBEDDED_ANNOTATION) && CommonUtils.isCollection(e.asType()));
     }
 
     private ExtensionResult asyncResultSetMapper(String factoryMethod, TypeMirror typeArgument) {

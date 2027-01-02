@@ -205,6 +205,51 @@ public class CassandraExtensionTest extends AbstractAnnotationProcessorTest {
     }
 
     @Test
+    public void testOneToManyMapperGroupsByIdInsideEmbeddedId() {
+        compile(List.of(new CassandraEntityAnnotationProcessor()), """
+            @EntityCassandra
+            public record UserOrders(@Id @Embedded("u_") User user, @Embedded("o_") List<Order> orders) {}
+            """, """
+            public record User(@Id String id, String name) {}
+            """, """
+            public record Order(String number) {}
+            """);
+        compileResult.assertSuccess();
+
+        var mapper = (CassandraResultSetMapper<?>) newObject("$UserOrders_ListCassandraResultSetMapper");
+        var columns = columns("u_id", "u_name", "o_number");
+
+        assertThat((Object) mapper.apply(resultSet(List.of(row(columns, "u1", "old name", "n1"), row(columns, "u1", "new name", "n2")))))
+            .hasToString("[UserOrders[user=User[id=u1, name=old name], orders=[Order[number=n1], Order[number=n2]]]]");
+    }
+
+    @Test
+    public void testAsyncMapperAggregatesRowsOfKotlinEntity() {
+        compile(List.of(new KoraAppProcessor()), """
+            @KoraApp
+            public interface TestApp extends io.koraframework.database.cassandra.CassandraMapperModule {
+              default CassandraResultSetMapper<UserOrders> single() { return rs -> null; }
+
+              default CassandraResultSetMapper<List<UserOrders>> list() { return rs -> List.of(); }
+
+              @Root
+              default Object root(CassandraAsyncResultSetMapper<List<UserOrders>> asyncList, CassandraAsyncResultSetMapper<UserOrders> asyncSingle) { return new Object(); }
+            }
+            """, """
+            @EntityCassandra
+            public final class UserOrders {
+              private final List<String> orders;
+
+              public UserOrders(@Embedded("o_") List<String> orders) { this.orders = orders; }
+
+              public List<String> getOrders() { return orders; }
+            }
+            """);
+
+        compileResult.assertSuccess();
+    }
+
+    @Test
     public void testOneToManyMapperRequiresRootId() {
         compile(List.of(new CassandraEntityAnnotationProcessor()), """
             @EntityCassandra

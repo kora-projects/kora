@@ -208,6 +208,59 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
     }
 
     @Test
+    fun testOneToManyMapperGroupsByIdInsideEmbeddedId() {
+        compile0(
+            listOf(CassandraEntitySymbolProcessorProvider()),
+            """
+            @EntityCassandra
+            data class UserOrders(@field:Id @field:Embedded("u_") val user: User, @field:Embedded("o_") val orders: List<Order>)
+
+            data class User(@field:Id val id: String, val name: String)
+
+            data class Order(val number: String)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$UserOrders_ListCassandraResultSetMapper").invoke() as CassandraResultSetMapper<*>
+        val columns = columns("u_id", "u_name", "o_number")
+        val rows = listOf(row(columns, "u1", "old name", "n1"), row(columns, "u1", "new name", "n2"))
+
+        assertThat(mapper.apply(resultSet(rows))).isEqualTo(
+            listOf(new("UserOrders", new("User", "u1", "old name"), listOf(new("Order", "n1"), new("Order", "n2"))))
+        )
+    }
+
+    @Test
+    fun testAsyncMapperAggregatesRowsOfJavaEntity() {
+        compile0(
+            listOf(KoraAppProcessorProvider()),
+            listOf(
+                """
+                import io.koraframework.database.cassandra.annotation.EntityCassandra;
+                import io.koraframework.database.common.annotation.*;
+
+                @EntityCassandra
+                public record UserOrders(@Id String id, @Embedded("o_") java.util.List<String> orders) {}
+                """.trimIndent()
+            ),
+            """
+            @KoraApp
+            interface Application : CassandraMapperModule {
+                fun single() = CassandraResultSetMapper<UserOrders> { null }
+
+                fun list() = CassandraResultSetMapper<List<UserOrders>> { listOf() }
+
+                @Root
+                fun root(asyncList: CassandraAsyncResultSetMapper<List<UserOrders>>, asyncSingle: CassandraAsyncResultSetMapper<UserOrders>) = Any()
+            }
+            """.trimIndent()
+        )
+
+        compileResult.assertSuccess()
+    }
+
+    @Test
     fun testOneToManyMapperRequiresRootId() {
         compile0(
             listOf(CassandraEntitySymbolProcessorProvider()),

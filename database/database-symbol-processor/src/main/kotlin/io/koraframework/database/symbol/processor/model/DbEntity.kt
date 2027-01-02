@@ -61,9 +61,13 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
 
     val embeddedCollections = fields.filterIsInstance<EmbeddedCollectionEntityField>()
     val hasEmbeddedCollection = embeddedCollections.isNotEmpty()
-    val rootIdColumns = columns
-        .filter { it.entityField !is EmbeddedCollectionEntityField }
-        .filter { it.property.isAnnotationPresent(DbUtils.idAnnotation) || (it.entityField is EmbeddedEntityField && it.entityField.property.isAnnotationPresent(DbUtils.idAnnotation)) }
+    val rootIdColumns = fields
+        .filter { it !is EmbeddedCollectionEntityField }
+        .flatMap { field ->
+            val fieldColumns = columns.filter { it.entityField === field }
+            val idColumns = fieldColumns.filter { it.property.isAnnotationPresent(DbUtils.idAnnotation) }
+            if (idColumns.isEmpty() && field.property.isAnnotationPresent(DbUtils.idAnnotation)) fieldColumns else idColumns
+        }
     val rootFieldsDescription = fields
         .filter { it !is EmbeddedCollectionEntityField }
         .joinToString(", ") { "${it.property.simpleName.asString()} (${it.type})" }
