@@ -10,6 +10,7 @@ import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
@@ -215,12 +216,17 @@ public class JdbcExtensionTest extends AbstractAnnotationProcessorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"java.util.SortedSet", "java.util.TreeSet", "java.util.concurrent.ConcurrentSkipListSet"})
-    public void testOneToManyMapperRejectsSortedCollectionOfNotComparable(String collectionType) {
+    @CsvSource(textBlock = """
+        java.util.SortedSet | {}
+        java.util.TreeSet | {}
+        java.util.concurrent.ConcurrentSkipListSet | {}
+        java.util.SortedSet | implements Comparable<Long> { public int compareTo(Long other) { return Long.compare(id, other); } }
+        """, delimiter = '|')
+    public void testOneToManyMapperRejectsSortedCollectionOfNotComparable(String collectionType, String childBody) {
         compile(List.of(new JdbcEntityAnnotationProcessor()),
             """
-            record Child(long id) {}
-            """,
+            record Child(long id) %s
+            """.formatted(childBody),
             """
             import io.koraframework.database.common.annotation.*;
             @EntityJdbc
@@ -230,7 +236,7 @@ public class JdbcExtensionTest extends AbstractAnnotationProcessorTest {
 
         assertThat(compileResult.isFailed()).isTrue();
         assertThat(compileResult.errors()).hasSize(1);
-        assertThat(compileResult.errors().get(0).getMessage(java.util.Locale.ENGLISH)).contains("does not implement it");
+        assertThat(compileResult.errors().get(0).getMessage(java.util.Locale.ENGLISH)).contains("does not implement `Comparable` of itself");
     }
 
     private void compileUserOrdersView(String view) {

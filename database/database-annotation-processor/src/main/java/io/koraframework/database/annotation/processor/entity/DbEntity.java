@@ -394,7 +394,7 @@ public class DbEntity {
         public ClassName implementation() {
             var type = (DeclaredType) this.typeMirror;
             var sorted = TypeUtils.findSupertype(type, ClassName.get(SortedSet.class)) != null;
-            if (sorted && TypeUtils.findSupertype((DeclaredType) this.elementTypeMirror, ClassName.get(Comparable.class)) == null) {
+            if (sorted && !isComparableWithItself((DeclaredType) this.elementTypeMirror)) {
                 throw new ProcessingErrorException(embeddedSortedCollectionElementTypeError(this.element, this.elementTypeMirror), this.element);
             }
             var collection = ClassName.get((TypeElement) type.asElement());
@@ -405,6 +405,12 @@ public class DbEntity {
                 case "java.util.Queue", "java.util.Deque" -> ClassName.get(ArrayDeque.class);
                 default -> collection;
             };
+        }
+
+        private static boolean isComparableWithItself(DeclaredType type) {
+            var comparable = TypeUtils.findSupertype(type, ClassName.get(Comparable.class));
+            return comparable != null && comparable.getTypeArguments().stream()
+                .allMatch(a -> !(a instanceof DeclaredType dt) || TypeUtils.findSupertype(type, ClassName.get((TypeElement) dt.asElement())) != null);
         }
 
         public String recordAccessor() {
@@ -637,9 +643,9 @@ public class DbEntity {
         return """
             Invalid database entity `@Embedded` collection field: `%s`.
 
-            A sorted collection orders its elements with `Comparable`, but element type `%s` does not implement it.
+            A sorted collection compares its elements with each other, but element type `%s` does not implement `Comparable` of itself.
 
-            Fix: implement `Comparable` in the element type, or use a collection without sorting, for example `Set`.
+            Fix: implement `Comparable` of the same type in the element type, or use a collection without sorting, for example `Set`.
             """.formatted(field.getSimpleName(), elementType);
     }
 
