@@ -1,5 +1,6 @@
 package io.koraframework.database.annotation.processor.entity;
 
+import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
@@ -7,6 +8,7 @@ import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.MethodUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.annotation.processor.common.RecordUtils;
+import io.koraframework.annotation.processor.common.TypeUtils;
 import io.koraframework.database.annotation.processor.DbUtils;
 import io.koraframework.database.annotation.processor.EntityUtils;
 import org.jspecify.annotations.Nullable;
@@ -16,9 +18,13 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -215,7 +221,7 @@ public class DbEntity {
                 }
             } else if (entityField instanceof EmbeddedCollectionEntityField embedded) {
                 var collectionName = embedded.parent().element().getSimpleName();
-                b.addStatement("var $N = new $T<$T>()", collectionName, ArrayList.class, TypeName.get(embedded.elementTypeMirror()));
+                b.addStatement("var $N = new $T<$T>()", collectionName, embedded.implementation(), TypeName.get(embedded.elementTypeMirror()));
                 b.add("if (");
                 for (int j = 0; j < embedded.fields().size(); j++) {
                     var field = embedded.fields().get(j);
@@ -364,7 +370,7 @@ public class DbEntity {
         }
     }
 
-    public record EmbeddedCollectionEntityField(SimpleEntityField parent, TypeMirror typeMirror, TypeMirror elementTypeMirror, VariableElement element, List<Field> fields) implements EntityField {
+    public record EmbeddedCollectionEntityField(SimpleEntityField parent, TypeMirror typeMirror, TypeMirror elementTypeMirror, boolean comparableElements, VariableElement element, List<Field> fields) implements EntityField {
 
         @Override
         public String accessor() {
@@ -383,6 +389,22 @@ public class DbEntity {
             }
             eb.unindent().add("\n)");
             return eb.build();
+        }
+
+        public ClassName implementation() {
+            var type = (DeclaredType) this.typeMirror;
+            var sorted = TypeUtils.findSupertype(type, ClassName.get(SortedSet.class)) != null;
+            if (sorted && !this.comparableElements) {
+                throw new ProcessingErrorException(embeddedSortedCollectionElementTypeError(this.element, this.elementTypeMirror), this.element);
+            }
+            var collection = ClassName.get((TypeElement) type.asElement());
+            return switch (collection.canonicalName()) {
+                case "java.util.Collection", "java.util.List" -> ClassName.get(ArrayList.class);
+                case "java.util.Set" -> ClassName.get(LinkedHashSet.class);
+                case "java.util.SortedSet" -> ClassName.get(TreeSet.class);
+                case "java.util.Queue", "java.util.Deque" -> ClassName.get(ArrayDeque.class);
+                default -> collection;
+            };
         }
 
         public String recordAccessor() {
@@ -443,7 +465,7 @@ public class DbEntity {
                             field, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
                         ));
                     }
-                    return new EmbeddedCollectionEntityField(field, fieldType, elementType, fieldElement, embeddedFields);
+                    return new EmbeddedCollectionEntityField(field, fieldType, elementType, isComparableWithItself(types, elementType), fieldElement, embeddedFields);
                 }
                 var entity = parseEntity(types, fieldType);
                 if (entity == null) {
@@ -463,6 +485,12 @@ public class DbEntity {
             })
             .toList();
         return new DbEntity(typeElement.asType(), typeElement, DtoType.RECORD, fields);
+    }
+
+    private static boolean isComparableWithItself(Types types, TypeMirror type) {
+        var comparable = TypeUtils.findSupertype((DeclaredType) type, ClassName.get(Comparable.class));
+        return comparable != null
+            && types.isAssignable(type, types.getDeclaredType((TypeElement) comparable.asElement(), types.getWildcardType(null, type)));
     }
 
     private static boolean isNullableRecordField(VariableElement field, TypeElement type) {
@@ -547,7 +575,7 @@ public class DbEntity {
                                 simpleField, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
                             ));
                         }
-                        sink.accept(new EmbeddedCollectionEntityField(simpleField, fieldType, elementType, fieldElement, embeddedFields));
+                        sink.accept(new EmbeddedCollectionEntityField(simpleField, fieldType, elementType, isComparableWithItself(types, elementType), fieldElement, embeddedFields));
                         return;
                     }
                     var entity = parseEntity(types, fieldType);
@@ -608,6 +636,16 @@ public class DbEntity {
             Embedded collection elements must be records or JavaBeans with readable/writable fields.
 
             Fix: use an entity-like element type, or remove `@Embedded` from this collection field.
+            """.formatted(field.getSimpleName(), elementType);
+    }
+
+    private static String embeddedSortedCollectionElementTypeError(VariableElement field, TypeMirror elementType) {
+        return """
+            Invalid database entity `@Embedded` collection field: `%s`.
+
+            A sorted collection compares its elements with each other, but element type `%s` does not implement `Comparable` of itself.
+
+            Fix: implement `Comparable` of the same type in the element type, or use a collection without sorting, for example `Set`.
             """.formatted(field.getSimpleName(), elementType);
     }
 

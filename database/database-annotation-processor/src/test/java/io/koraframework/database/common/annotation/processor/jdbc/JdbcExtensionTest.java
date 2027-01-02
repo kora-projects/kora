@@ -9,9 +9,13 @@ import io.koraframework.database.jdbc.mapper.result.JdbcRowMapper;
 import io.koraframework.kora.app.annotation.processor.KoraAppProcessor;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.sql.ResultSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -193,6 +197,52 @@ public class JdbcExtensionTest extends AbstractAnnotationProcessorTest {
         assertThat(result).hasToString("[UserOrdersView[user=User[tenant=t1, id=null, name=User], orders=[Order[id=1, number=n], Order[id=1, number=n]]]]");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "java.util.Collection", "java.util.List", "java.util.ArrayList", "java.util.LinkedList",
+        "java.util.Set", "java.util.HashSet", "java.util.LinkedHashSet", "java.util.SortedSet", "java.util.TreeSet",
+        "java.util.concurrent.CopyOnWriteArraySet", "java.util.concurrent.ConcurrentSkipListSet",
+        "java.util.Queue", "java.util.Deque"
+    })
+    public void testOneToManyMappersSupportCollectionType(String collectionType) throws Exception {
+        compileUserOrdersView("record UserOrdersView(@Embedded(\"u_\") User user, @Embedded(\"o_\") " + collectionType + "<Order> orders) {}");
+
+        var mapper = (JdbcResultSetMapper<?>) newObject("$UserOrdersView_ListJdbcResultSetMapper");
+        var list = (List<?>) mapper.apply(userOrdersResultSet(List.of("u1", "u1")));
+        assertThat(list).hasSize(1);
+        assertThat(this.<Collection<?>>invokeAndCast(list.get(0), "orders"))
+            .extracting(Object::toString)
+            .containsExactlyInAnyOrder("Order[id=1, userId=u1, number=n1]", "Order[id=2, userId=u1, number=n2]");
+    }
+
+    @ParameterizedTest
+    @CsvSource(textBlock = """
+        java.util.SortedSet | {}
+        java.util.TreeSet | {}
+        java.util.concurrent.ConcurrentSkipListSet | {}
+        java.util.SortedSet | implements Comparable<Long> { public int compareTo(Long other) { return Long.compare(id, other); } }
+        java.util.SortedSet | implements Ordered<Long> { public int compareTo(Long other) { return Long.compare(id, other); } }
+        """, delimiter = '|')
+    public void testOneToManyMapperRejectsSortedCollectionOfNotComparable(String collectionType, String childBody) {
+        compile(List.of(new JdbcEntityAnnotationProcessor()),
+            """
+            interface Ordered<T> extends Comparable<T> {}
+            """,
+            """
+            record Child(long id) %s
+            """.formatted(childBody),
+            """
+            import io.koraframework.database.common.annotation.*;
+            @EntityJdbc
+            record ParentChildren(@Id String id, @Embedded("c_") %s<Child> children) {}
+            """.formatted(collectionType)
+        );
+
+        assertThat(compileResult.isFailed()).isTrue();
+        assertThat(compileResult.errors()).hasSize(1);
+        assertThat(compileResult.errors().get(0).getMessage(java.util.Locale.ENGLISH)).contains("does not implement `Comparable` of itself");
+    }
+
     private void compileUserOrdersView(String view) {
         compile(List.of(new JdbcEntityAnnotationProcessor()),
             """
@@ -203,7 +253,12 @@ public class JdbcExtensionTest extends AbstractAnnotationProcessorTest {
             """
             import io.koraframework.database.common.annotation.*;
             @Table("orders")
-            record Order(@Id long id, @Column("user_id") String userId, String number) {}
+            record Order(@Id long id, @Column("user_id") String userId, String number) implements Comparable<Order> {
+                @Override
+                public int compareTo(Order other) {
+                    return Long.compare(id, other.id);
+                }
+            }
             """,
             """
             import io.koraframework.database.common.annotation.*;

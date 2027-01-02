@@ -170,7 +170,7 @@ public class JdbcEntityGenerator {
             : ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(Object.class));
         // _heads and _children keep the same order: the first row of every root and all its children
         apply.addCode("var _heads = new $T<$T>();\n", ArrayList.class, entity.typeMirror());
-        apply.addCode("var _children = new $T<$T, $T<$T>>();\n", LinkedHashMap.class, keyType, ArrayList.class, collection.elementTypeMirror());
+        apply.addCode("var _children = new $T<$T, $T<$T>>();\n", LinkedHashMap.class, keyType, collection.implementation(), collection.elementTypeMirror());
         apply.addCode("do {$>\n");
         apply.addCode(row.block());
         var key = CodeBlock.builder();
