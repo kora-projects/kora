@@ -4,7 +4,6 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
-import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
@@ -64,7 +63,7 @@ public final class EmbeddedCollectionAggregator {
         if (rootIdColumns.size() == 1) {
             return CodeBlock.of("$N", rootIdColumns.get(0).variableName());
         }
-        var nullableKey = rootIdColumns.stream().anyMatch(c -> c.isNullable() || CommonUtils.isNullable(c.entityField().element()));
+        var nullableKey = rootIdColumns.stream().anyMatch(DbEntity.Column::isNullable);
         var parts = rootIdColumns.stream().map(c -> CodeBlock.of("$N", c.variableName())).collect(CodeBlock.joining(", "));
         return nullableKey
             ? CodeBlock.of("$T.asList($L)", Arrays.class, parts)

@@ -17,6 +17,7 @@ import javax.lang.model.util.Types;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static io.koraframework.database.annotation.processor.cassandra.CassandraTypes.RESULT_SET;
 
@@ -170,9 +171,7 @@ public class CassandraEntityGenerator {
         var readRow = this.readRow("_rowValue", entity, type, constructor).toBuilder();
         for (var id : entity.rootIdColumns()) {
             if (!id.isNullable() && !id.type().getKind().isPrimitive()) {
-                readRow.beginControlFlow("if ($N == null)", id.variableName())
-                    .addStatement("throw new $T($S)", NullPointerException.class, "Result field %s is not nullable but row %s has null".formatted(id.variableName(), id.columnName()))
-                    .endControlFlow();
+                readRow.addStatement("$T.requireNonNull($N, $S)", Objects.class, id.variableName(), "Result field %s is not nullable but row %s has null".formatted(id.variableName(), id.columnName()));
             }
         }
         return this.aggregator.aggregateRows(entity, "for (var _row : _rs) {", readRow.build(), "_rowValue", "}");
