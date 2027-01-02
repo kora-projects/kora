@@ -119,4 +119,31 @@ class CassandraQueryExecutorTest {
             Assertions.assertThat(result).containsExactly(0, 1, 2, 3, 4);
         });
     }
+
+    @Test
+    void testAsyncResultSetMapperSeesColumnsOfEachPage(CassandraParams params) {
+        params.execute("create table test_table_altered(id int, num int, value int, primary key (id, num));\n");
+        for (int i = 0; i < 4; i++) {
+            params.execute("insert into test_table_altered(id, num, value) values (1, " + i + ", " + i + ");\n");
+        }
+
+        CassandraTestUtils.withDb(params, db -> {
+            var mapper = CassandraAsyncResultSetMapper.<List<Integer>>fromResultSetMapper(rs -> {
+                var values = new ArrayList<Integer>();
+                var rows = rs.iterator();
+                while (rows.hasNext()) {
+                    var valueIndex = rs.getColumnDefinitions().firstIndexOf("value");
+                    values.add(rows.next().getInt(valueIndex));
+                }
+                return values;
+            });
+            var statement = SimpleStatement.newInstance("SELECT * FROM test_table_altered WHERE id = 1").setPageSize(2);
+            var firstPage = db.currentSession().executeAsync(statement).toCompletableFuture().join();
+            params.execute("alter table test_table_altered add added int;\n");
+
+            var result = mapper.apply(firstPage).toCompletableFuture().join();
+
+            Assertions.assertThat(result).containsExactly(0, 1, 2, 3);
+        });
+    }
 }

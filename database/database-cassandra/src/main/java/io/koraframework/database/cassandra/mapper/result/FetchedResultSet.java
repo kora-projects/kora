@@ -15,10 +15,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 final class FetchedResultSet implements ResultSet {
-    private final ColumnDefinitions columnDefinitions;
     private final boolean applied;
     private final List<ExecutionInfo> executionInfos = new ArrayList<>();
     private final Queue<Row> rows = new ArrayDeque<>();
+    private ColumnDefinitions columnDefinitions;
 
     private FetchedResultSet(AsyncResultSet firstPage) {
         this.columnDefinitions = firstPage.getColumnDefinitions();
@@ -45,12 +45,19 @@ final class FetchedResultSet implements ResultSet {
         return new Iterator<>() {
             @Override
             public boolean hasNext() {
-                return !rows.isEmpty();
+                var row = rows.peek();
+                if (row == null) {
+                    return false;
+                }
+                columnDefinitions = row.getColumnDefinitions();
+                return true;
             }
 
             @Override
             public Row next() {
-                return rows.remove();
+                var row = rows.remove();
+                columnDefinitions = row.getColumnDefinitions();
+                return row;
             }
         };
     }
