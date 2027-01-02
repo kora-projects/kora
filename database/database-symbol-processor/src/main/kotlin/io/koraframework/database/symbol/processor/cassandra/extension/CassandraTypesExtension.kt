@@ -1,6 +1,7 @@
 package io.koraframework.database.symbol.processor.cassandra.extension
 
 import com.google.devtools.ksp.getClassDeclarationByName
+import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.getFunctionDeclarationsByName
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger
@@ -8,6 +9,9 @@ import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
+import com.squareup.kotlinpoet.COLLECTION
+import com.squareup.kotlinpoet.ClassName
+import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.cassandra.CassandraEntityGenerator
 import io.koraframework.database.symbol.processor.cassandra.CassandraTypes
 import io.koraframework.kora.app.ksp.extension.ExtensionResult
@@ -103,51 +107,42 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
             return null
         }
         val resultClassDecl = resultType.declaration as KSClassDeclaration
-        if (resultClassDecl.qualifiedName?.asString() == "kotlin.collections.List") {
-            val rowType = resultType.arguments[0].type!!.resolve()
-            if (rowType.isMarkedNullable) {
-                return null
-            }
-            val resultSetMapperDecl = resolver.getClassDeclarationByName(CassandraTypes.asyncResultSetMapper.canonicalName)!!
-            val rowMapperDecl = resolver.getClassDeclarationByName(CassandraTypes.rowMapper.canonicalName)!!
-
-            val resultSetMapperType = resultSetMapperDecl.asType(
-                listOf(
-                    resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(resultType), Variance.INVARIANT)
-                )
-            )
-            val rowMapperType = rowMapperDecl.asType(
-                listOf(
-                    resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(rowType), Variance.INVARIANT)
-                )
-            )
-
-            val functionDecl = resolver.getFunctionDeclarationsByName(CassandraTypes.asyncResultSetMapper.canonicalName + ".list").first()
-            val functionType = functionDecl.parametrized(resultSetMapperType, listOf(rowMapperType))
-            return {
-                ExtensionResult.fromExecutable(functionDecl, functionType)
-            }
-        } else {
-            val resultSetMapperDecl = resolver.getClassDeclarationByName(CassandraTypes.asyncResultSetMapper.canonicalName)!!
-            val rowMapperDecl = resolver.getClassDeclarationByName(CassandraTypes.rowMapper.canonicalName)!!
-
-            val resultSetMapperType = resultSetMapperDecl.asType(
-                listOf(
-                    resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(resultType), Variance.INVARIANT)
-                )
-            )
-            val rowMapperType = rowMapperDecl.asType(
-                listOf(
-                    resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(resultType), Variance.INVARIANT)
-                )
-            )
-
-            val functionDecl = resolver.getFunctionDeclarationsByName(CassandraTypes.asyncResultSetMapper.canonicalName + ".one").first()
-            val functionType = functionDecl.parametrized(resultSetMapperType, listOf(rowMapperType))
-            return {
-                ExtensionResult.fromExecutable(functionDecl, functionType)
-            }
+        val isList = resultClassDecl.qualifiedName?.asString() == "kotlin.collections.List"
+        val rowType = if (isList) resultType.arguments[0].type!!.resolve() else resultType
+        if (rowType.isMarkedNullable) {
+            return null
         }
+        if (hasEmbeddedCollection(resolver, rowType.declaration as KSClassDeclaration)) {
+            return asyncResultSetMapper(resolver, resultType, "fromResultSetMapper", CassandraTypes.resultSetMapper, resultType)
+        }
+        return asyncResultSetMapper(resolver, resultType, if (isList) "list" else "one", CassandraTypes.rowMapper, rowType)
+    }
+
+    private fun hasEmbeddedCollection(resolver: Resolver, rowDeclaration: KSClassDeclaration): Boolean {
+        if (!rowDeclaration.isAnnotationPresent(CassandraTypes.entity)) {
+            return false
+        }
+        val collectionType = resolver.getClassDeclarationByName(COLLECTION.canonicalName)!!.asStarProjectedType()
+        val properties = rowDeclaration.getAllProperties().map { it to it.type }
+        val constructorParameters = rowDeclaration.getConstructors().flatMap { it.parameters }.map { it to it.type }
+        return (properties + constructorParameters).any { (element, type) ->
+            element.isAnnotationPresent(DbUtils.embeddedAnnotation) && collectionType.isAssignableFrom(type.resolve().makeNotNullable())
+        }
+    }
+
+    private fun asyncResultSetMapper(resolver: Resolver, resultType: KSType, factoryMethod: String, sourceMapper: ClassName, sourceType: KSType): () -> ExtensionResult {
+        val resultSetMapperType = mapperType(resolver, CassandraTypes.asyncResultSetMapper, resultType)
+        val sourceMapperType = mapperType(resolver, sourceMapper, sourceType)
+        val functionDecl = resolver.getFunctionDeclarationsByName(CassandraTypes.asyncResultSetMapper.canonicalName + "." + factoryMethod).first()
+        val functionType = functionDecl.parametrized(resultSetMapperType, listOf(sourceMapperType))
+        return {
+            ExtensionResult.fromExecutable(functionDecl, functionType)
+        }
+    }
+
+    private fun mapperType(resolver: Resolver, mapper: ClassName, mappedType: KSType): KSType {
+        val mapperDecl = resolver.getClassDeclarationByName(mapper.canonicalName)!!
+        return mapperDecl.asType(listOf(resolver.getTypeArgument(resolver.createKSTypeReferenceFromKSType(mappedType), Variance.INVARIANT)))
     }
 
     private fun generateParameterColumnMapper(resolver: Resolver, type: KSType): (() -> ExtensionResult)? {

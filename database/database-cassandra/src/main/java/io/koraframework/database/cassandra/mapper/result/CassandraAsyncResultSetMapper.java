@@ -30,6 +30,17 @@ public interface CassandraAsyncResultSetMapper<T> extends Mapping.MappingFunctio
         };
     }
 
+    /**
+     * <b>Русский</b>: Загружает все страницы результата и передаёт их синхронному конвертеру как один результат.
+     * Подходит для конвертеров, которым нужны сразу все строки, например для сборки {@code @Embedded} коллекции.
+     * <hr>
+     * <b>English</b>: Fetches all pages of the result and passes them to the synchronous mapper as one result.
+     * Suits mappers that need all rows at once, for example to gather an {@code @Embedded} collection.
+     */
+    static <T> CassandraAsyncResultSetMapper<T> fromResultSetMapper(CassandraResultSetMapper<T> resultSetMapper) {
+        return rs -> FetchedResultSet.fetchAll(rs).thenApply(resultSetMapper::apply);
+    }
+
     private static <T> CompletionStage<List<T>> extractAndMapRows(AsyncResultSet resultSet, List<T> previousResults, CassandraRowMapper<T> rowMapper) {
         for (var row : resultSet.currentPage()) {
             previousResults.add(rowMapper.apply(row));

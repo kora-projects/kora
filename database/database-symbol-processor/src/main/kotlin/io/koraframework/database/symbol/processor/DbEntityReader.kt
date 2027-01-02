@@ -1,10 +1,8 @@
 package io.koraframework.database.symbol.processor
 
-import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.database.symbol.processor.model.DbEntity
 
@@ -23,6 +21,12 @@ class DbEntityReader(
     }
 
     fun readEntity(variableName: String, entity: DbEntity): ReadEntityCodeBlock {
+        val fields = readFields(entity)
+        val block = fields.block.toBuilder().add("val %N = %L\n", variableName, entity.buildInstance()).build()
+        return ReadEntityCodeBlock(block, fields.requiredMappers)
+    }
+
+    fun readFields(entity: DbEntity): ReadEntityCodeBlock {
         val b = CodeBlock.builder()
         val mappers = ArrayList<Mapper>()
         for (entityField in entity.columns) {
@@ -76,14 +80,6 @@ class DbEntityReader(
             b.add(this.nullCheckGenerator(fieldData, nativeExtract || absenceDetected))
         }
         b.add(entity.buildEmbeddedFields())
-        b.add("val %N = %T(", variableName, entity.type.declaration.let { it as KSClassDeclaration }.toClassName())
-        entity.fields.forEachIndexed { i, field ->
-            if (i > 0) {
-                b.add(", ")
-            }
-            b.add(field.property.simpleName.getShortName())
-        }
-        b.add(")\n")
         return ReadEntityCodeBlock(b.build(), mappers)
     }
 }

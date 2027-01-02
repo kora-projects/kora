@@ -5,6 +5,7 @@ import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
 import io.koraframework.annotation.processor.common.NameUtils;
 import io.koraframework.database.annotation.processor.DbEntityReadHelper;
+import io.koraframework.database.annotation.processor.EmbeddedCollectionAggregator;
 import io.koraframework.database.annotation.processor.cassandra.extension.CassandraTypesExtension;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
@@ -16,10 +17,12 @@ import javax.lang.model.util.Types;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static io.koraframework.database.annotation.processor.cassandra.CassandraTypes.RESULT_SET;
 
 public class CassandraEntityGenerator {
+    private final EmbeddedCollectionAggregator aggregator = new EmbeddedCollectionAggregator("Cassandra", CassandraTypes.RESULT_SET_MAPPER);
     private final Elements elements;
     private final Filer filer;
     private final DbEntityReadHelper rowMapperGenerator;
@@ -68,12 +71,7 @@ public class CassandraEntityGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addParameter(CassandraTypes.ROW, "_row")
             .returns(TypeName.get(entity.typeMirror()));
-        var read = this.rowMapperGenerator.readEntity("_result", entity);
-        read.enrich(type, constructor);
-        for (var field : entity.columns()) {
-            apply.addCode("var _idx_$L = _row.firstIndexOf($S);\n", field.variableName(), field.columnName());
-        }
-        apply.addCode(read.block());
+        apply.addCode(this.readRow("_result", entity, type, constructor));
         apply.addCode("return _result;\n");
 
         type.addMethod(constructor.build());
@@ -102,19 +100,24 @@ public class CassandraEntityGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .returns(rowTypeName.annotated(CommonClassNames.nullableAnnotation))
             .addParameter(RESULT_SET, "_rs");
-        apply.addStatement("var _it = _rs.iterator()");
-        apply.beginControlFlow("if (!_it.hasNext())");
-        apply.addStatement("return null");
-        apply.endControlFlow();
-        for (var field : entity.columns()) {
-            apply.addCode("var _idx_$L = _rs.getColumnDefinitions().firstIndexOf($S);\n", field.variableName(), field.columnName());
+        if (entity.hasEmbeddedCollection()) {
+            apply.addCode(this.aggregateRows(entity, type, constructor));
+            apply.addCode("return _result.isEmpty() ? null : _result.get(0);\n");
+        } else {
+            apply.addStatement("var _it = _rs.iterator()");
+            apply.beginControlFlow("if (!_it.hasNext())");
+            apply.addStatement("return null");
+            apply.endControlFlow();
+            for (var field : entity.columns()) {
+                apply.addCode("var _idx_$L = _rs.getColumnDefinitions().firstIndexOf($S);\n", field.variableName(), field.columnName());
+            }
+            apply.addStatement("var _row = _it.next()");
+            var read = this.rowMapperGenerator.readEntity("_result", entity);
+            read.enrich(type, constructor);
+            apply.addCode(read.block());
+            // TODO in 2.0 we should check next and throw exception if result set has more then one result
+            apply.addCode("return _result;\n");
         }
-        apply.addStatement("var _row = _it.next()");
-        var read = this.rowMapperGenerator.readEntity("_result", entity);
-        read.enrich(type, constructor);
-        apply.addCode(read.block());
-        // TODO in 2.0 we should check next and throw exception if result set has more then one result
-        apply.addCode("return _result;\n");
 
         var typeSpec = type.addMethod(apply.build())
             .addMethod(constructor.build())
@@ -142,22 +145,46 @@ public class CassandraEntityGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .returns(listType)
             .addParameter(RESULT_SET, "_rs");
-        var read = this.rowMapperGenerator.readEntity("_rowValue", entity);
-        read.enrich(type, constructor);
-        for (var field : entity.columns()) {
-            apply.addCode("var _idx_$L = _rs.getColumnDefinitions().firstIndexOf($S);\n", field.variableName(), field.columnName());
+        if (entity.hasEmbeddedCollection()) {
+            apply.addCode(this.aggregateRows(entity, type, constructor));
+        } else {
+            var read = this.rowMapperGenerator.readEntity("_rowValue", entity);
+            read.enrich(type, constructor);
+            for (var field : entity.columns()) {
+                apply.addCode("var _idx_$L = _rs.getColumnDefinitions().firstIndexOf($S);\n", field.variableName(), field.columnName());
+            }
+            apply.addCode("var _result = new $T<$T>(_rs.getAvailableWithoutFetching());\n", ArrayList.class, entity.typeMirror());
+            apply.beginControlFlow("for (var _row : _rs)");
+            apply.addCode(read.block());
+            apply.addCode("_result.add(_rowValue);\n");
+            apply.endControlFlow();
         }
-        apply.addCode("var _result = new $T<$T>(_rs.getAvailableWithoutFetching());\n", ArrayList.class, entity.typeMirror());
-        apply.beginControlFlow("for (var _row : _rs)");
-        apply.addCode(read.block());
-        apply.addCode("_result.add(_rowValue);\n");
-        apply.endControlFlow();
         apply.addCode("return _result;\n");
 
         var typeSpec = type.addMethod(apply.build())
             .addMethod(constructor.build())
             .build();
         JavaFile.builder(packageElement.getQualifiedName().toString(), typeSpec).build().writeTo(this.filer);
+    }
+
+    private CodeBlock aggregateRows(DbEntity entity, TypeSpec.Builder type, MethodSpec.Builder constructor) {
+        var readRow = this.readRow("_rowValue", entity, type, constructor).toBuilder();
+        for (var id : entity.rootIdColumns()) {
+            if (!id.isNullable() && !id.type().getKind().isPrimitive()) {
+                readRow.addStatement("$T.requireNonNull($N, $S)", Objects.class, id.variableName(), "Result field %s is not nullable but row %s has null".formatted(id.variableName(), id.columnName()));
+            }
+        }
+        return this.aggregator.aggregateRows(entity, "for (var _row : _rs) {", readRow.build(), "_rowValue", "}");
+    }
+
+    private CodeBlock readRow(String variableName, DbEntity entity, TypeSpec.Builder type, MethodSpec.Builder constructor) {
+        var read = this.rowMapperGenerator.readEntity(variableName, entity);
+        read.enrich(type, constructor);
+        var readRow = CodeBlock.builder();
+        for (var field : entity.columns()) {
+            readRow.add("var _idx_$L = _row.firstIndexOf($S);\n", field.variableName(), field.columnName());
+        }
+        return readRow.add(read.block()).build();
     }
 
     public ClassName rowMapperName(Element rowTypeElement) {

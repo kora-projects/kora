@@ -3,10 +3,9 @@ package io.koraframework.database.annotation.processor.jdbc;
 import com.palantir.javapoet.*;
 import io.koraframework.annotation.processor.common.AnnotationUtils;
 import io.koraframework.annotation.processor.common.CommonClassNames;
-import io.koraframework.annotation.processor.common.CommonUtils;
 import io.koraframework.annotation.processor.common.NameUtils;
-import io.koraframework.annotation.processor.common.ProcessingErrorException;
 import io.koraframework.database.annotation.processor.DbEntityReadHelper;
+import io.koraframework.database.annotation.processor.EmbeddedCollectionAggregator;
 import io.koraframework.database.annotation.processor.entity.DbEntity;
 
 import javax.annotation.processing.Filer;
@@ -18,11 +17,10 @@ import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 
 public class JdbcEntityGenerator {
+    private final EmbeddedCollectionAggregator aggregator = new EmbeddedCollectionAggregator("JDBC", JdbcTypes.RESULT_SET_MAPPER);
     private final DbEntityReadHelper rowMapperGenerator;
     private final Elements elements;
     private final Filer filer;
@@ -134,20 +132,6 @@ public class JdbcEntityGenerator {
     }
 
     private void generateAggregatingResultSetMapper(DbEntity entity, ClassName mapperClassName, TypeName resultType, TypeName returnType, CodeBlock emptyResult, CodeBlock returnResult) throws IOException {
-        var collections = entity.embeddedCollections();
-        if (collections.size() != 1) {
-            var errorElement = collections.isEmpty()
-                ? entity.rootErrorElement()
-                : collections.get(1).element();
-            throw new ProcessingErrorException(embeddedCollectionCountError(entity, collections.size()), errorElement);
-        }
-        var rootIdColumns = entity.rootIdColumns();
-        if (rootIdColumns.isEmpty()) {
-            throw new ProcessingErrorException(missingRootIdError(entity), entity.rootErrorElement());
-        }
-        var collection = collections.get(0);
-        var collectionName = collection.parent().element().getSimpleName();
-
         var type = TypeSpec.classBuilder(mapperClassName)
             .addOriginatingElement(entity.typeElement())
             .addAnnotation(AnnotationUtils.generated(JdbcEntityGenerator.class))
@@ -164,45 +148,7 @@ public class JdbcEntityGenerator {
         apply.addCode(this.readColumnIds(entity));
         var row = this.rowMapperGenerator.readEntity("_row", entity);
         row.enrich(type, constructor);
-        // a single root id is the key itself, several ids are wrapped into a list
-        var keyType = rootIdColumns.size() == 1
-            ? TypeName.get(rootIdColumns.get(0).type()).box()
-            : ParameterizedTypeName.get(ClassName.get(List.class), TypeName.get(Object.class));
-        // _heads and _children keep the same order: the first row of every root and all its children
-        apply.addCode("var _heads = new $T<$T>();\n", ArrayList.class, entity.typeMirror());
-        apply.addCode("var _children = new $T<$T, $T<$T>>();\n", LinkedHashMap.class, keyType, ArrayList.class, collection.elementTypeMirror());
-        apply.addCode("do {$>\n");
-        apply.addCode(row.block());
-        var key = CodeBlock.builder();
-        if (rootIdColumns.size() == 1) {
-            key.add("$T _key = $N;\n", keyType, rootIdColumns.get(0).variableName());
-        } else {
-            // List.of rejects null, so a key with a nullable part is built with Arrays.asList
-            var nullableKey = rootIdColumns.stream().anyMatch(c -> c.isNullable() || CommonUtils.isNullable(c.entityField().element()));
-            key.add("$T _key = $T.$L(", keyType, nullableKey ? Arrays.class : List.class, nullableKey ? "asList" : "of");
-            for (int i = 0; i < rootIdColumns.size(); i++) {
-                if (i > 0) {
-                    key.add(", ");
-                }
-                key.add("$N", rootIdColumns.get(i).variableName());
-            }
-            key.add(");\n");
-        }
-        apply.addCode(key.build());
-        apply.addCode("var _existing = _children.get(_key);\n");
-        apply.addCode("if (_existing == null) {$>\n");
-        apply.addCode("_heads.add(_row);\n");
-        apply.addCode("_children.put(_key, $N);\n", collectionName);
-        apply.addCode("$<\n} else {$>\n");
-        apply.addCode("_existing.addAll($N);\n", collectionName);
-        apply.addCode("$<\n}\n");
-        apply.addCode("$<\n} while (_rs.next());\n");
-        apply.addCode("var _result = new $T<$T>(_heads.size());\n", ArrayList.class, entity.typeMirror());
-        apply.addCode("var _headChildren = _children.values().iterator();\n");
-        apply.addCode("for (var _head : _heads) {$>\n");
-        apply.addCode(entity.buildAggregatedInstance("_aggregated", "_head", CodeBlock.of("_headChildren.next()")));
-        apply.addCode("_result.add(_aggregated);\n");
-        apply.addCode("$<\n}\n");
+        apply.addCode(this.aggregator.aggregateRows(entity, "do {", row.block(), "_row", "} while (_rs.next());"));
         apply.addCode(returnResult);
 
         type.addMethod(constructor.build());
@@ -283,28 +229,5 @@ public class JdbcEntityGenerator {
         type.addMethod(constructor.build());
         type.addMethod(apply.build());
         JavaFile.builder(mapperName.packageName(), type.build()).build().writeTo(this.filer);
-    }
-
-    private static String embeddedCollectionCountError(DbEntity entity, int collectionCount) {
-        return """
-            Invalid JDBC one-to-many entity mapper for `%s`.
-
-            `JdbcResultSetMapper<List<%s>>` supports exactly one `@Embedded` collection field, but found %d.
-            Multiple collection joins cannot be safely aggregated into a single result shape.
-
-            Fix: keep one `@Embedded` collection in this entity, split the query into separate repository methods, or map the result manually with a custom mapper.
-            """.formatted(entity.typeElement(), entity.typeElement().getSimpleName(), collectionCount);
-    }
-
-    private static String missingRootIdError(DbEntity entity) {
-        return """
-            Invalid JDBC one-to-many entity mapper for `%s`.
-
-            The root entity must have an `@Id` column outside the embedded collection.
-            Root fields: %s
-
-            Fix: add `@Id` to one of the root fields, or to a field inside an embedded root object.
-            Do not put the only `@Id` on the `@Embedded` collection element.
-            """.formatted(entity.typeElement(), entity.rootFieldsDescription());
     }
 }

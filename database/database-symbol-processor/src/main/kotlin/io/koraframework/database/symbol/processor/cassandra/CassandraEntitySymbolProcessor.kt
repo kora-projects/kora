@@ -7,6 +7,7 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Modifier
 import io.koraframework.database.symbol.processor.model.DbEntity
 import io.koraframework.ksp.common.BaseSymbolProcessor
+import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 class CassandraEntitySymbolProcessor(environment: SymbolProcessorEnvironment) : BaseSymbolProcessor(environment) {
     private val generator = CassandraEntityGenerator(environment.codeGenerator)
@@ -17,14 +18,18 @@ class CassandraEntitySymbolProcessor(environment: SymbolProcessorEnvironment) : 
                 kspLogger.error("@EntityCassandra only works on records and java bean like classes", annotated)
                 continue
             }
-            val entity = DbEntity.parseEntity(annotated.asStarProjectedType())
-            if (entity == null) {
-                kspLogger.error("Can't parse entity from type: $annotated", annotated)
-                continue
+            try {
+                val entity = DbEntity.parseEntity(annotated.asStarProjectedType())
+                if (entity == null) {
+                    kspLogger.error("Can't parse entity from type: $annotated", annotated)
+                    continue
+                }
+                generator.generateRowMapper(entity, false)
+                generator.generateResultSetMapper(entity, false)
+                generator.generateListResultSetMapper(entity, false)
+            } catch (e: ProcessingErrorException) {
+                e.printError(kspLogger)
             }
-            generator.generateRowMapper(entity, false)
-            generator.generateResultSetMapper(entity, false)
-            generator.generateListResultSetMapper(entity, false)
         }
         return emptyList()
     }
