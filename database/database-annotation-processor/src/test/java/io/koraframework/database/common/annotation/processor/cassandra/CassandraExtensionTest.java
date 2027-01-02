@@ -22,6 +22,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 public class CassandraExtensionTest extends AbstractAnnotationProcessorTest {
@@ -221,6 +222,31 @@ public class CassandraExtensionTest extends AbstractAnnotationProcessorTest {
 
         assertThat((Object) mapper.apply(resultSet(List.of(row(columns, "u1", "old name", "n1"), row(columns, "u1", "new name", "n2")))))
             .hasToString("[UserOrders[user=User[id=u1, name=old name], orders=[Order[number=n1], Order[number=n2]]]]");
+    }
+
+    @Test
+    public void testOneToManyMapperRejectsNullIdFromColumnMapper() {
+        compile(List.of(new CassandraEntityAnnotationProcessor()), """
+            @EntityCassandra
+            public record RegionOrders(@Id @Mapping(RegionMapper.class) Region region, @Embedded("o_") List<Order> orders) {}
+            """, """
+            public enum Region { EU }
+            """, """
+            public final class RegionMapper implements CassandraRowColumnMapper<Region> {
+              @Override
+              public Region apply(com.datastax.oss.driver.api.core.data.GettableByName row, int index) { return null; }
+            }
+            """, """
+            public record Order(String number) {}
+            """);
+        compileResult.assertSuccess();
+
+        var mapper = (CassandraResultSetMapper<?>) newObject("$RegionOrders_ListCassandraResultSetMapper");
+        var columns = columns("region", "o_number");
+
+        assertThatThrownBy(() -> mapper.apply(resultSet(List.of(row(columns, "xx", "n1"), row(columns, "yy", "n2")))))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("region");
     }
 
     @Test

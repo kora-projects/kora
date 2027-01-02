@@ -167,8 +167,15 @@ public class CassandraEntityGenerator {
     }
 
     private CodeBlock aggregateRows(DbEntity entity, TypeSpec.Builder type, MethodSpec.Builder constructor) {
-        var readRow = this.readRow("_rowValue", entity, type, constructor);
-        return this.aggregator.aggregateRows(entity, "for (var _row : _rs) {", readRow, "_rowValue", "}");
+        var readRow = this.readRow("_rowValue", entity, type, constructor).toBuilder();
+        for (var id : entity.rootIdColumns()) {
+            if (!id.isNullable() && !id.type().getKind().isPrimitive()) {
+                readRow.beginControlFlow("if ($N == null)", id.variableName())
+                    .addStatement("throw new $T($S)", NullPointerException.class, "Result field %s is not nullable but row %s has null".formatted(id.variableName(), id.columnName()))
+                    .endControlFlow();
+            }
+        }
+        return this.aggregator.aggregateRows(entity, "for (var _row : _rs) {", readRow.build(), "_rowValue", "}");
     }
 
     private CodeBlock readRow(String variableName, DbEntity entity, TypeSpec.Builder type, MethodSpec.Builder constructor) {

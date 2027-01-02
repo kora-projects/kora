@@ -127,10 +127,10 @@ class JdbcEntityGenerator(val codeGenerator: CodeGenerator) {
         apply.controlFlow("if (!_rs.next())") {
             addCode(emptyResult)
         }
-        val read = this.entityReader.readEntity("_row", entity)
+        val read = this.entityReader.readFields(entity)
         read.enrich(type, constructor)
         apply.addCode(parseIndexes(entity, "_rs"))
-        apply.addCode(aggregator.aggregateRows(entity, "do {", read.block, "_row", "} while(_rs.next())"))
+        apply.addCode(aggregator.aggregateRows(entity, "do {", read.block, "} while(_rs.next())"))
         apply.addCode(returnResult)
 
         type.primaryConstructor(constructor.build())

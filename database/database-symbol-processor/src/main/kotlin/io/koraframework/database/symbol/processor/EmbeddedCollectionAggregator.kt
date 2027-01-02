@@ -3,6 +3,7 @@ package io.koraframework.database.symbol.processor
 import com.squareup.kotlinpoet.ANY
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.LambdaTypeName
 import com.squareup.kotlinpoet.MUTABLE_COLLECTION
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.asClassName
@@ -13,7 +14,7 @@ import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 class EmbeddedCollectionAggregator(private val databaseName: String, private val resultSetMapper: ClassName) {
 
-    fun aggregateRows(entity: DbEntity, loopStart: String, readRow: CodeBlock, rowName: String, loopEnd: String): CodeBlock {
+    fun aggregateRows(entity: DbEntity, loopStart: String, readFields: CodeBlock, loopEnd: String): CodeBlock {
         val collections = entity.embeddedCollections
         if (collections.size > 1) {
             throw ProcessingErrorException(embeddedCollectionCountError(entity, collections.size), collections[1].property)
@@ -28,10 +29,10 @@ class EmbeddedCollectionAggregator(private val databaseName: String, private val
         val singleId = rootIdColumns.singleOrNull()
         val keyTypeName = singleId?.type?.toTypeName()?.copy(true) ?: List::class.asClassName().parameterizedBy(ANY.copy(true))
         return CodeBlock.builder()
-            .addStatement("val _result = ArrayList<%T>()", entityTypeName)
+            .addStatement("val _roots = ArrayList<%T>()", LambdaTypeName.get(returnType = entityTypeName))
             .addStatement("val _children = HashMap<%T, %T<%T>>()", keyTypeName, MUTABLE_COLLECTION, collection.elementType.toTypeName().copy(false))
             .add(loopStart).indent().add("\n")
-            .add(readRow)
+            .add(readFields)
             .add(
                 if (singleId != null) CodeBlock.of("val _key = %N\n", singleId.variableName)
                 else CodeBlock.of("val _key = listOf<Any?>(%L)\n", rootIdColumns.map { CodeBlock.of("%N", it.variableName) }.joinToCode(", "))
@@ -39,12 +40,12 @@ class EmbeddedCollectionAggregator(private val databaseName: String, private val
             .add("val _existing = _children[_key]\n")
             .add("if (_existing == null) {").indent().add("\n")
             .add("_children[_key] = %N\n", collectionName)
-            .add("_result.add(%N)\n", rowName)
+            .add("_roots.add { %L }\n", entity.buildInstance())
             .unindent().add("} else {").indent().add("\n")
             .add("_existing.addAll(%N)\n", collectionName)
             .unindent().add("}\n")
             .unindent().add(loopEnd).add("\n")
-            .addStatement("_result.replaceAll { it.copy() }")
+            .addStatement("val _result = _roots.map { it() }")
             .build()
     }
 

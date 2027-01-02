@@ -110,6 +110,11 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
         }
     }
 
+    fun buildInstance(): CodeBlock {
+        val arguments = fields.map { CodeBlock.of(it.property.simpleName.getShortName()) }.joinToCode(", ")
+        return CodeBlock.of("%T(%L)", classDeclaration.toClassName(), arguments)
+    }
+
     fun buildEmbeddedFields(): CodeBlock {
         val b = CodeBlock.builder()
         for (field in fields) {

@@ -136,10 +136,10 @@ class CassandraEntityGenerator(val codeGenerator: CodeGenerator) {
     }
 
     private fun aggregateRows(entity: DbEntity, type: TypeSpec.Builder, constructor: FunSpec.Builder): CodeBlock {
-        val read = this.entityReader.readEntity("_mappedRow", entity)
+        val read = this.entityReader.readFields(entity)
         read.enrich(type, constructor)
-        val readRow = CodeBlock.builder().add(parseIndexes(entity, "_row")).add(read.block).build()
-        return aggregator.aggregateRows(entity, "for (_row in _rs) {", readRow, "_mappedRow", "}")
+        val readFields = CodeBlock.builder().add(parseIndexes(entity, "_row")).add(read.block).build()
+        return aggregator.aggregateRows(entity, "for (_row in _rs) {", readFields, "}")
     }
 
     private fun parseIndexes(entity: DbEntity, rsName: String): CodeBlock {

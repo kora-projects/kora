@@ -237,8 +237,12 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
             listOf(CassandraEntitySymbolProcessorProvider()),
             """
             @EntityCassandra
-            data class UserOrders(@field:Id val id: String, @field:Embedded("o_") val orders: List<Order>) {
+            data class UserOrders(@field:Id val id: String, @field:Embedded("o_") var orders: List<Order>) {
                 val orderCount = orders.size
+
+                init {
+                    orders = orders.reversed()
+                }
             }
 
             data class Order(val number: String)
@@ -251,6 +255,7 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
         val user = mapper.apply(resultSet(listOf(row(columns, "u1", "n1"), row(columns, "u1", "n2"))))!!
 
         assertThat(user.javaClass.getMethod("getOrderCount").invoke(user)).isEqualTo(2)
+        assertThat(user.javaClass.getMethod("getOrders").invoke(user)).isEqualTo(listOf(new("Order", "n2"), new("Order", "n1")))
     }
 
     @Test
