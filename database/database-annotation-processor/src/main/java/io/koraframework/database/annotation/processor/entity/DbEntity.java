@@ -370,7 +370,7 @@ public class DbEntity {
         }
     }
 
-    public record EmbeddedCollectionEntityField(SimpleEntityField parent, TypeMirror typeMirror, TypeMirror elementTypeMirror, VariableElement element, List<Field> fields) implements EntityField {
+    public record EmbeddedCollectionEntityField(SimpleEntityField parent, TypeMirror typeMirror, TypeMirror elementTypeMirror, boolean comparableElements, VariableElement element, List<Field> fields) implements EntityField {
 
         @Override
         public String accessor() {
@@ -394,7 +394,7 @@ public class DbEntity {
         public ClassName implementation() {
             var type = (DeclaredType) this.typeMirror;
             var sorted = TypeUtils.findSupertype(type, ClassName.get(SortedSet.class)) != null;
-            if (sorted && !isComparableWithItself((DeclaredType) this.elementTypeMirror)) {
+            if (sorted && !this.comparableElements) {
                 throw new ProcessingErrorException(embeddedSortedCollectionElementTypeError(this.element, this.elementTypeMirror), this.element);
             }
             var collection = ClassName.get((TypeElement) type.asElement());
@@ -405,12 +405,6 @@ public class DbEntity {
                 case "java.util.Queue", "java.util.Deque" -> ClassName.get(ArrayDeque.class);
                 default -> collection;
             };
-        }
-
-        private static boolean isComparableWithItself(DeclaredType type) {
-            var comparable = TypeUtils.findSupertype(type, ClassName.get(Comparable.class));
-            return comparable != null && comparable.getTypeArguments().stream()
-                .noneMatch(a -> a instanceof DeclaredType dt && TypeUtils.findSupertype(type, ClassName.get((TypeElement) dt.asElement())) == null);
         }
 
         public String recordAccessor() {
@@ -471,7 +465,7 @@ public class DbEntity {
                             field, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
                         ));
                     }
-                    return new EmbeddedCollectionEntityField(field, fieldType, elementType, fieldElement, embeddedFields);
+                    return new EmbeddedCollectionEntityField(field, fieldType, elementType, isComparableWithItself(types, elementType), fieldElement, embeddedFields);
                 }
                 var entity = parseEntity(types, fieldType);
                 if (entity == null) {
@@ -491,6 +485,12 @@ public class DbEntity {
             })
             .toList();
         return new DbEntity(typeElement.asType(), typeElement, DtoType.RECORD, fields);
+    }
+
+    private static boolean isComparableWithItself(Types types, TypeMirror type) {
+        var comparable = TypeUtils.findSupertype((DeclaredType) type, ClassName.get(Comparable.class));
+        return comparable != null
+            && types.isAssignable(type, types.getDeclaredType((TypeElement) comparable.asElement(), types.getWildcardType(null, type)));
     }
 
     private static boolean isNullableRecordField(VariableElement field, TypeElement type) {
@@ -575,7 +575,7 @@ public class DbEntity {
                                 simpleField, entityField.element(), entityField.typeMirror(), prefixEmbedded, DtoType.RECORD, isNullableEmbedded
                             ));
                         }
-                        sink.accept(new EmbeddedCollectionEntityField(simpleField, fieldType, elementType, fieldElement, embeddedFields));
+                        sink.accept(new EmbeddedCollectionEntityField(simpleField, fieldType, elementType, isComparableWithItself(types, elementType), fieldElement, embeddedFields));
                         return;
                     }
                     var entity = parseEntity(types, fieldType);

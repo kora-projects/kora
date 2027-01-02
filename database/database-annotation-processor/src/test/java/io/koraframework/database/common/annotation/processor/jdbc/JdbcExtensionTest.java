@@ -221,9 +221,13 @@ public class JdbcExtensionTest extends AbstractAnnotationProcessorTest {
         java.util.TreeSet | {}
         java.util.concurrent.ConcurrentSkipListSet | {}
         java.util.SortedSet | implements Comparable<Long> { public int compareTo(Long other) { return Long.compare(id, other); } }
+        java.util.SortedSet | implements Ordered<Long> { public int compareTo(Long other) { return Long.compare(id, other); } }
         """, delimiter = '|')
     public void testOneToManyMapperRejectsSortedCollectionOfNotComparable(String collectionType, String childBody) {
         compile(List.of(new JdbcEntityAnnotationProcessor()),
+            """
+            interface Ordered<T> extends Comparable<T> {}
+            """,
             """
             record Child(long id) %s
             """.formatted(childBody),
