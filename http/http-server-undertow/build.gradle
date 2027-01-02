@@ -9,5 +9,8 @@ dependencies {
     api libs.jboss.threads
     api libs.jboss.logging
 
+    testAnnotationProcessor project(":core:kora-app-annotation-processor")
+    testAnnotationProcessor project(":config:config-annotation-processor")
+
     testImplementation testFixtures(project(":http:http-server-common"))
 }

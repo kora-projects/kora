@@ -27,19 +27,15 @@ public class UndertowHttpServerFactoryModule extends HttpServerFactoryModule {
         this.name = name;
     }
 
-    @DefaultComponent
-    @Tag(Tag.Factory.class)
-    public XnioWorker xnioWorker(XnioWorker worker) {
-        return worker;
-    }
-
     @Root
     @Tag(Tag.Factory.class)
-    public UndertowHttpServer server(@Tag(Tag.Factory.class) XnioWorker worker,
+    public UndertowHttpServer server(@Tag(Tag.Factory.class) @Nullable XnioWorker ownWorker,
+                                     XnioWorker sharedWorker,
                                      ValueOf<UndertowConfig> undertowConfig,
                                      @Tag(Tag.Factory.class) ValueOf<HttpHandler> httpHandler,
                                      @Tag(Tag.Factory.class) ValueOf<HttpServerConfig> httpServerConfig,
                                      @Tag(Tag.Factory.class) @Nullable Configurer<Undertow.Builder> configurer) {
+        var worker = ownWorker != null ? ownWorker : sharedWorker;
         return new UndertowHttpServer(this.name, undertowConfig, httpHandler, worker, httpServerConfig, configurer);
     }
 
