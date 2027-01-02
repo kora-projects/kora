@@ -44,6 +44,7 @@ class EmbeddedCollectionAggregator(private val databaseName: String, private val
             .add("_existing.addAll(%N)\n", collectionName)
             .unindent().add("}\n")
             .unindent().add(loopEnd).add("\n")
+            .addStatement("_result.replaceAll { it.copy() }")
             .build()
     }
 

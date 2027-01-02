@@ -232,6 +232,28 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
     }
 
     @Test
+    fun testOneToManyMapperInitializesEntityWithAllChildren() {
+        compile0(
+            listOf(CassandraEntitySymbolProcessorProvider()),
+            """
+            @EntityCassandra
+            data class UserOrders(@field:Id val id: String, @field:Embedded("o_") val orders: List<Order>) {
+                val orderCount = orders.size
+            }
+
+            data class Order(val number: String)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$UserOrders_CassandraResultSetMapper").invoke() as CassandraResultSetMapper<*>
+        val columns = columns("id", "o_number")
+        val user = mapper.apply(resultSet(listOf(row(columns, "u1", "n1"), row(columns, "u1", "n2"))))!!
+
+        assertThat(user.javaClass.getMethod("getOrderCount").invoke(user)).isEqualTo(2)
+    }
+
+    @Test
     fun testAsyncMapperAggregatesRowsOfJavaEntity() {
         compile0(
             listOf(KoraAppProcessorProvider()),
