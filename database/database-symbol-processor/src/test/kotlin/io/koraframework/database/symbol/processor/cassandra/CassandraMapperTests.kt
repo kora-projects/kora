@@ -123,4 +123,31 @@ class CassandraMapperTests : AbstractCassandraRepositoryTest() {
         verifyNoMoreInteractions(rs)
         verifyNoMoreInteractions(it)
     }
+
+    @Test
+    fun testTypealiasColumns() {
+        compile0(
+            listOf(CassandraEntitySymbolProcessorProvider()),
+            """
+            typealias Name = String
+            typealias MaybeName = Name?
+
+            @EntityCassandra
+            data class TestRow(val f1: Name, val f2: MaybeName)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$TestRow_CassandraRowMapper").invoke() as CassandraRowMapper<*>
+        val row = mock<Row>()
+        val cd = mock<ColumnDefinitions>()
+        whenever(row.columnDefinitions).thenReturn(cd)
+        whenever(cd.firstIndexOf("f1")).thenReturn(1)
+        whenever(cd.firstIndexOf("f2")).thenReturn(2)
+        whenever(row.getString(1)).thenReturn("test1")
+        whenever(row.getString(2)).thenReturn(null)
+        whenever(row.isNull(2)).thenReturn(true)
+
+        assertThat(mapper.apply(row)).isEqualTo(newObject("TestRow", "test1", null).objectInstance)
+    }
 }

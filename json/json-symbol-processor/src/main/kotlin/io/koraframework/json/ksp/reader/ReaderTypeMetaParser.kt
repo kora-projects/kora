@@ -3,6 +3,7 @@ package io.koraframework.json.ksp.reader
 import com.google.devtools.ksp.isConstructor
 import com.google.devtools.ksp.isPublic
 import com.google.devtools.ksp.processing.KSPLogger
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
@@ -13,13 +14,14 @@ import io.koraframework.json.ksp.KnownType
 import io.koraframework.json.ksp.findJsonField
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.KspCommonUtils
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
-import io.koraframework.ksp.common.KspCommonUtils.isNullableThroughAliases
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.parseAnnotationValue
 import io.koraframework.ksp.common.parseMappingData
 
 class ReaderTypeMetaParser(
+    private val resolver: Resolver,
     private val knownType: KnownType,
     private val logger: KSPLogger
 ) {
@@ -148,15 +150,15 @@ class ReaderTypeMetaParser(
     private fun parseField(jsonClass: KSClassDeclaration, parameter: KSValueParameter, jsonField: KSAnnotation?, nameConverter: KspCommonUtils.NameConverter?): JsonClassReaderMeta.FieldMeta {
         val jsonName = parseJsonName(parameter, jsonField, nameConverter)
         val reader = parameter.parseMappingData().getMapping(JsonTypes.jsonReader)
-        val typeMeta = this.parseReaderFieldType(jsonClass, parameter)
-        val fieldTypeName = parameter.type.toTypeName(jsonClass.typeParameters.toTypeParameterResolver())
-            .let { if (parameter.type.resolve().isNullableThroughAliases()) it.copy(nullable = true) else it }
+        val fieldType = parameter.type.resolve().expandAlias(resolver)
+        val typeMeta = this.parseReaderFieldType(jsonClass, fieldType)
+        val fieldTypeName = fieldType.toTypeName(jsonClass.typeParameters.toTypeParameterResolver())
         return JsonClassReaderMeta.FieldMeta(parameter, jsonName, fieldTypeName, typeMeta, reader)
     }
 
-    private fun parseReaderFieldType(jsonClass: KSClassDeclaration, parameter: KSValueParameter): ReaderFieldType {
+    private fun parseReaderFieldType(jsonClass: KSClassDeclaration, fieldType: KSType): ReaderFieldType {
         var isJsonNullable = false
-        var realType = parameter.type.resolve()
+        var realType = fieldType
         val resolvedFieldTypeName: TypeName
 
         if (isJsonNullable(realType)) {

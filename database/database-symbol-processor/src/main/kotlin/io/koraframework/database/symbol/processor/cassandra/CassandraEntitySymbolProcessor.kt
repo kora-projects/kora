@@ -17,7 +17,7 @@ class CassandraEntitySymbolProcessor(environment: SymbolProcessorEnvironment) : 
                 kspLogger.error("@EntityCassandra only works on records and java bean like classes", annotated)
                 continue
             }
-            val entity = DbEntity.parseEntity(annotated.asStarProjectedType())
+            val entity = DbEntity.parseEntity(annotated.asStarProjectedType(), resolver)
             if (entity == null) {
                 kspLogger.error("Can't parse entity from type: $annotated", annotated)
                 continue

@@ -22,15 +22,15 @@ class HttpControllerProcessor(
     environment: SymbolProcessorEnvironment
 ) : BaseSymbolProcessor(environment) {
     private val codeGenerator: CodeGenerator = environment.codeGenerator
-    private val routeProcessor = RouteProcessor()
 
     override fun processRound(resolver: Resolver): List<KSAnnotated> {
+        val routeProcessor = RouteProcessor(resolver)
         val symbols = resolver.getSymbolsWithAnnotation(HttpServerClassNames.httpController.canonicalName)
         val unableToProcess = symbols.filterNot { it.validateAll() }.toList()
         for (symbol in symbols.filter { it.validateAll() }) {
             symbol.visitClass { declaration ->
                 try {
-                    processController(declaration)
+                    processController(declaration, routeProcessor)
                 } catch (e: ProcessingErrorException) {
                     e.printError(kspLogger)
                 } catch (e: Exception) {
@@ -41,7 +41,7 @@ class HttpControllerProcessor(
         return unableToProcess
     }
 
-    private fun processController(declaration: KSClassDeclaration) {
+    private fun processController(declaration: KSClassDeclaration, routeProcessor: RouteProcessor) {
         val packageName = declaration.packageName.asString()
         val moduleName = declaration.toClassName().simpleNames.joinToString("_") + "Module"
         val moduleBuilder = TypeSpec.interfaceBuilder(moduleName)

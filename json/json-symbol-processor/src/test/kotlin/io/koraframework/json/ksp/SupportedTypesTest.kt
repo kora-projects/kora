@@ -1,5 +1,6 @@
 package io.koraframework.json.ksp
 
+import io.koraframework.json.common.JsonNullable
 import io.koraframework.json.common.JsonReader
 import io.koraframework.json.common.reader.ListJsonReader
 import io.koraframework.json.common.reader.MapJsonReader
@@ -332,6 +333,19 @@ class SupportedTypesTest : AbstractJsonSymbolProcessorTest() {
         Assertions.assertThatThrownBy { reader.read("""{"strict":[null],"optional":[]}""") }
             .isInstanceOf(StreamReadException::class.java)
             .hasMessageContaining("TestRecord.strict")
+    }
+
+    @Test
+    fun testTypealiasOfJsonNullable() {
+        compile("""
+            typealias MaybeAbsent<T> = JsonNullable<T>
+            @Json
+            data class TestRecord(val value: MaybeAbsent<String>)
+            """.trimIndent())
+        val mapper = mapper("TestRecord")
+        mapper.assert(new("TestRecord", JsonNullable.of("x")), "{\"value\":\"x\"}")
+        mapper.assert(new("TestRecord", JsonNullable.nullValue<String>()), "{\"value\":null}")
+        mapper.assert(new("TestRecord", JsonNullable.undefined<String>()), "{}")
     }
 
     @Test

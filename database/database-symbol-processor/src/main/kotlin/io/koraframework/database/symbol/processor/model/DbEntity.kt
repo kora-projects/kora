@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor.model
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.joinToCode
@@ -11,6 +12,7 @@ import io.koraframework.ksp.common.AnnotationUtils.findValue
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames.isCollection
 import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
 import io.koraframework.ksp.common.MappersData
 import io.koraframework.ksp.common.exception.ProcessingErrorException
@@ -209,7 +211,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
     }
 
     companion object {
-        fun parseEntity(type: KSType): DbEntity? {
+        fun parseEntity(type: KSType, resolver: Resolver): DbEntity? {
             if (type.declaration !is KSClassDeclaration) {
                 return null
             }
@@ -230,7 +232,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
             val fields = typeDeclaration.primaryConstructor!!.parameters
                 .map {
                     val property = propertyFinder(it)
-                    val propertyType = it.type.resolve()
+                    val propertyType = it.type.resolve().expandAlias(resolver)
                     val columnName = parseColumnName(it, property, nameConverter)
                     var mapping = property.parseMappingData()
                     if (mapping.tag == null && mapping.mapperClasses.isEmpty()) {
@@ -248,7 +250,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
                     if (propertyType.isCollection()) {
                         val elementType = propertyType.arguments.firstOrNull()?.type?.resolve()
                             ?: throw ProcessingErrorException(embeddedCollectionElementTypeError(property), property)
-                        val entity = parseEntity(elementType)
+                        val entity = parseEntity(elementType, resolver)
                         if (entity == null) {
                             throw ProcessingErrorException(embeddedCollectionEntityTypeError(property, elementType), property)
                         }
@@ -257,7 +259,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
                         }
                         return@map EmbeddedCollectionEntityField(field, property, propertyType, elementType, embeddedFields)
                     }
-                    val entity = parseEntity(propertyType)
+                    val entity = parseEntity(propertyType, resolver)
                     if (entity == null) {
                         throw ProcessingErrorException(embeddedEntityTypeError(property, propertyType), property)
                     }
@@ -266,7 +268,7 @@ data class DbEntity(val type: KSType, val classDeclaration: KSClassDeclaration, 
                 }
                 .toList()
             return DbEntity(
-                typeDeclaration.asStarProjectedType(),
+                type,
                 typeDeclaration,
                 fields
             )

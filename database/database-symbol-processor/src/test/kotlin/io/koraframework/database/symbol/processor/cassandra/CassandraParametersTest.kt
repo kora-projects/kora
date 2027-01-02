@@ -269,6 +269,32 @@ class CassandraParametersTest : AbstractCassandraRepositoryTest() {
     }
 
     @Test
+    fun testNullableFullEntityParameterSetsNull() {
+        val mapper = Mockito.mock(CassandraParameterColumnMapper::class.java) as CassandraParameterColumnMapper<TestEntity>
+        val repository = compile(
+            listOf(mapper),
+            """
+            typealias Rec = io.koraframework.database.symbol.processor.entity.TestEntity
+
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("UPDATE test SET value = :rec WHERE id = :id")
+                fun test(id: Long, rec: io.koraframework.database.symbol.processor.entity.TestEntity?)
+
+                @Query("UPDATE test SET value = :rec WHERE id = :id")
+                fun testAlias(id: Long, rec: Rec?)
+            }
+            """.trimIndent()
+        )
+
+        whenever(executor.boundStatementBuilder.setToNull(0)).thenReturn(executor.boundStatementBuilder)
+        repository.invoke<Any>("test", 1L, null)
+        repository.invoke<Any>("testAlias", 1L, null)
+
+        verify(executor.boundStatementBuilder, Mockito.times(2)).setToNull(0)
+    }
+
+    @Test
     fun testNativeParameterNonFinalMapper() {
         val repository = compile(
             listOf(newGenerated("TestMapper")), """

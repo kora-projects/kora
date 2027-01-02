@@ -91,6 +91,25 @@ class CassandraResultsTest : AbstractCassandraRepositoryTest() {
     }
 
     @Test
+    fun testReturnTypealiasOfNullableType() {
+        val mapper = Mockito.mock(CassandraResultSetMapper::class.java)
+        val repository = compile(
+            listOf(mapper), """
+            typealias MaybeCount = Int?
+
+            @Repository
+            interface TestRepository : CassandraRepository {
+                @Query("SELECT count(*) FROM test")
+                fun test(): MaybeCount
+            }
+            """.trimIndent()
+        )
+
+        whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(null)
+        assertThat(repository.invoke<Any>("test")).isNull()
+    }
+
+    @Test
     fun testMultipleMethodsWithSameReturnType() {
         val mapper = Mockito.mock(CassandraResultSetMapper::class.java)
         val repository = compile(

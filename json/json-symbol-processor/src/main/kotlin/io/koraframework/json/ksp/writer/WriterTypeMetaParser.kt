@@ -15,13 +15,14 @@ import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.JavaUtils.recordComponents
 import io.koraframework.ksp.common.KspCommonUtils
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.isJavaRecord
 import io.koraframework.ksp.common.parseAnnotationValue
 import io.koraframework.ksp.common.parseMappingData
 
-class WriterTypeMetaParser(resolver: Resolver) {
+class WriterTypeMetaParser(private val resolver: Resolver) {
 
     private val knownTypes: KnownType = KnownType(resolver)
 
@@ -96,7 +97,7 @@ class WriterTypeMetaParser(resolver: Resolver) {
         } else {
             (field as KSPropertyDeclaration).type
         }
-        val resolvedType = type!!.resolve()
+        val resolvedType = type!!.resolve().expandAlias(resolver)
         val fieldNameConverter = jsonClassDeclaration.getNameConverter()
         if (resolvedType.isError) {
             throw ProcessingErrorException(
@@ -127,7 +128,7 @@ class WriterTypeMetaParser(resolver: Resolver) {
             ?.let { JsonClassWriterMeta.IncludeType.tryParse(it.simpleName.asString()) }
             ?: JsonClassWriterMeta.IncludeType.NON_NULL
 
-        return JsonClassWriterMeta.FieldMeta(field.simpleName, jsonName, type.resolve(), typeMeta, writer, accessor, includeType)
+        return JsonClassWriterMeta.FieldMeta(field.simpleName, jsonName, resolvedType, typeMeta, writer, accessor, includeType)
     }
 
     private fun getAccessorMethod(jsonClassDeclaration: KSClassDeclaration, field: KSDeclaration, fieldType: KSType): String {
@@ -147,7 +148,7 @@ class WriterTypeMetaParser(resolver: Resolver) {
                 val methodName = e.simpleName.asString()
                 methodName == paramName || methodName == "get$capitalizedParamName"
             }
-            .filter { m -> m.returnType!!.toTypeName() == fieldType.toTypeName() }
+            .filter { m -> m.returnType!!.resolve().expandAlias(resolver).toTypeName() == fieldType.toTypeName() }
             .map { m -> paramName }
             .firstOrNull()
             ?: throw ProcessingErrorException(

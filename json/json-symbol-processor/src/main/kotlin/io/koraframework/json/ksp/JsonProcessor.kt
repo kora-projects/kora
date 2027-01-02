@@ -25,12 +25,12 @@ class JsonProcessor(
     private val codeGenerator: CodeGenerator,
     private val knownType: KnownType,
 ) {
-    private val readerTypeMetaParser = ReaderTypeMetaParser(knownType, logger)
+    private val readerTypeMetaParser = ReaderTypeMetaParser(resolver, knownType, logger)
     private val writerTypeMetaParser = WriterTypeMetaParser(resolver)
     private val writerGenerator = JsonWriterGenerator(resolver)
     private val readerGenerator = JsonReaderGenerator(resolver)
-    private val sealedReaderGenerator = SealedInterfaceReaderGenerator()
-    private val sealedWriterGenerator = SealedInterfaceWriterGenerator()
+    private val sealedReaderGenerator = SealedInterfaceReaderGenerator(resolver)
+    private val sealedWriterGenerator = SealedInterfaceWriterGenerator(resolver)
     private val enumJsonReaderGenerator = EnumJsonReaderGenerator()
     private val enumJsonWriterGenerator = EnumJsonWriterGenerator()
     private val delegatingReaderGenerator = DelegatingJsonReaderGenerator()

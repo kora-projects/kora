@@ -1,5 +1,6 @@
 package io.koraframework.kora.app.ksp
 
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.isEffectivelyInternal
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getClassDeclarationByName
@@ -11,7 +12,6 @@ import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.*
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.writeTo
-import io.koraframework.kora.app.ksp.KoraAppUtils.expandAlias
 import io.koraframework.kora.app.ksp.KoraAppUtils.validateComponent
 import io.koraframework.kora.app.ksp.component.ResolvedComponent
 import io.koraframework.kora.app.ksp.declaration.ComponentDeclaration

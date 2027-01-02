@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor.cassandra.udt
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.squareup.kotlinpoet.*
@@ -13,7 +14,7 @@ import io.koraframework.ksp.common.KotlinPoetUtils.controlFlow
 import io.koraframework.ksp.common.KspCommonUtils.addOriginatingKSFile
 import io.koraframework.ksp.common.generatedClassName
 
-class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolProcessorEnvironment) {
+class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolProcessorEnvironment, private val resolver: Resolver) {
     private val primitiveTypes = setOf(BOOLEAN, SHORT, INT, LONG, DOUBLE)
 
     fun generate(classDeclaration: KSClassDeclaration) {
@@ -29,7 +30,7 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
             .addSuperinterface(CassandraTypes.rowColumnMapper.parameterizedBy(typeName))
             .addOriginatingKSFile(classDeclaration)
         val constructor = FunSpec.constructorBuilder()
-        val entity = DbEntity.parseEntity(type)!!
+        val entity = DbEntity.parseEntity(type, resolver)!!
         this.addMappers(typeSpec, constructor, entity)
 
         val apply = FunSpec.builder("apply")
@@ -61,7 +62,7 @@ class UserDefinedTypeResultExtractorGenerator(private val environment: SymbolPro
             .addSuperinterface(CassandraTypes.rowColumnMapper.parameterizedBy(listTypeName))
             .addOriginatingKSFile(classDeclaration)
         val constructor = FunSpec.constructorBuilder()
-        val entity = DbEntity.parseEntity(type)!!
+        val entity = DbEntity.parseEntity(type, resolver)!!
         this.addMappers(typeSpec, constructor, entity)
 
         val apply = FunSpec.builder("apply")

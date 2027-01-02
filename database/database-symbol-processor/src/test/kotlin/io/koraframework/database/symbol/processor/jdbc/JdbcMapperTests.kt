@@ -354,4 +354,29 @@ class JdbcMapperTests : AbstractJdbcRepositoryTest() {
         verify(rs).next()
         verifyNoMoreInteractions(rs)
     }
+
+    @Test
+    fun testTypealiasColumns() {
+        compile0(
+            listOf(JdbcEntitySymbolProcessorProvider()),
+            """
+            typealias Key = Long
+            typealias MaybeName = String?
+
+            @EntityJdbc
+            data class TestRow(val id: Key, val name: MaybeName)
+            """.trimIndent()
+        )
+        compileResult.assertSuccess()
+
+        val mapper = newGenerated("\$TestRow_JdbcRowMapper").invoke() as JdbcRowMapper<*>
+        val rs = mock<ResultSet>()
+        whenever(rs.findColumn("id")).thenReturn(1)
+        whenever(rs.findColumn("name")).thenReturn(2)
+        whenever(rs.getLong(1)).thenReturn(1L)
+        whenever(rs.getString(2)).thenReturn(null)
+        whenever(rs.wasNull()).thenReturn(false, true)
+
+        assertThat(mapper.apply(rs)).isEqualTo(newObject("TestRow", 1L, null).objectInstance)
+    }
 }

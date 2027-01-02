@@ -1,11 +1,13 @@
 package io.koraframework.s3.client.kora.symbol.processor
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSValueParameter
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 
 
@@ -61,10 +63,10 @@ object S3ClientUtils {
         return foundParam
     }
 
-    fun credentialsParameter(method: KSFunctionDeclaration): KSValueParameter? {
+    fun credentialsParameter(resolver: Resolver, method: KSFunctionDeclaration): KSValueParameter? {
         var foundParam: KSValueParameter? = null
         for (param in method.parameters) {
-            val typeName = param.type.resolve().toTypeName()
+            val typeName = param.type.resolve().expandAlias(resolver).toTypeName()
             if (S3ClassNames.s3Credentials == typeName) {
                 if (foundParam != null) {
                     throw ProcessingErrorException(

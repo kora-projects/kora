@@ -1,5 +1,6 @@
 package io.koraframework.s3.client.kora.symbol.processor.gen
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
@@ -21,7 +22,7 @@ import io.koraframework.s3.client.kora.symbol.processor.S3ClassNames
 
 
 object ModuleGenerator {
-    fun generate(s3client: KSClassDeclaration): TypeSpec {
+    fun generate(resolver: Resolver, s3client: KSClassDeclaration): TypeSpec {
         val packageName = s3client.packageName.asString()
         val bucketsType = ClassName(packageName, s3client.generatedClassName("BucketsConfig"))
         val clientType = ClassName(packageName, s3client.generatedClassName("S3ClientImpl"))
@@ -41,7 +42,7 @@ object ModuleGenerator {
         }
         val credsRequired = s3client.getAllFunctions()
             .filter { it.isAbstract }
-            .any { S3ClientUtils.credentialsParameter(it) == null }
+            .any { S3ClientUtils.credentialsParameter(resolver, it) == null }
 
         val configType = if (credsRequired)
             S3ClassNames.configWithCreds

@@ -178,8 +178,10 @@ object CommonClassNames {
         }
     }
 
-    fun KSTypeReference.isVoid(): Boolean {
-        val typeAsStr = resolve().declaration.let{ if (it is KSClassDeclaration) it.toClassName() else null}?.canonicalName
+    fun KSTypeReference.isVoid() = resolve().isVoid()
+
+    fun KSType.isVoid(): Boolean {
+        val typeAsStr = declaration.let{ if (it is KSClassDeclaration) it.toClassName() else null}?.canonicalName
         return Void::class.qualifiedName == typeAsStr || "void" == typeAsStr || Unit::class.qualifiedName == typeAsStr
     }
 

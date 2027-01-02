@@ -53,4 +53,24 @@ class S3ClientSymbolProcessorTest : AbstractS3ClientTest() {
                 .contains("Remove suspend from the method")
         }
     }
+
+    @Test
+    fun testCollectionTypealiasKeyIsRejected() {
+        assertThatThrownBy {
+            compile0(
+                listOf(S3ClientSymbolProvider()),
+                """
+                typealias Keys = kotlin.collections.List<String>
+
+                @S3.Client
+                interface Client {
+                    @S3.Delete
+                    fun delete(@Bucket bucket: String, keys: Keys)
+                }
+                """.trimIndent()
+            )
+        }.isInstanceOfSatisfying(ProcessingErrorException::class.java) {
+            assertThat(it.message).contains("parameter 'keys' is a collection")
+        }
+    }
 }

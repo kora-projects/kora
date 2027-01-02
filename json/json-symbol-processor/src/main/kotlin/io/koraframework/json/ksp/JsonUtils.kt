@@ -2,6 +2,7 @@ package io.koraframework.json.ksp
 
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.isConstructor
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.*
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.STAR
@@ -9,6 +10,7 @@ import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValue
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.generatedClassName
@@ -161,7 +163,7 @@ fun KSClassDeclaration.discriminatorValues(): List<String> {
 }
 
 
-fun detectSealedHierarchyTypeVariables(jsonClassDeclaration: KSClassDeclaration, subclasses: List<KSClassDeclaration>): IdentityHashMap<KSTypeParameter, TypeName> {
+fun detectSealedHierarchyTypeVariables(resolver: Resolver, jsonClassDeclaration: KSClassDeclaration, subclasses: List<KSClassDeclaration>): IdentityHashMap<KSTypeParameter, TypeName> {
     val subclassesSupertypes = subclasses.map { it.getAllSuperTypes().filter { it.declaration == jsonClassDeclaration }.first() }
     val map = IdentityHashMap<KSTypeParameter, TypeName>()
     val jsonClassTypeName = jsonClassDeclaration.toTypeName()
@@ -169,10 +171,10 @@ fun detectSealedHierarchyTypeVariables(jsonClassDeclaration: KSClassDeclaration,
     for ((index, ksTypeParameter) in jsonClassDeclaration.typeParameters.withIndex()) {
         var typeName = (jsonClassTypeName as ParameterizedTypeName).typeArguments[index]
         val subtypeArgs = ArrayList<KSTypeParameter>()
-        val rootTypeBounds = ksTypeParameter.bounds.map { it.toTypeName() }.toSet()
+        val rootTypeBounds = ksTypeParameter.bounds.map { it.resolve().expandAlias(resolver).toTypeName() }.toSet()
         for ((subclassIndex, subclass) in subclasses.withIndex()) {
             val supertype = subclassesSupertypes[subclassIndex]
-            val supertypeArgument = supertype.arguments[index].type!!.resolve()
+            val supertypeArgument = supertype.arguments[index].type!!.resolve().expandAlias(resolver)
             val argDeclaration = supertypeArgument.declaration
             if (argDeclaration.qualifiedName?.asString() == "kotlin.Nothing") {
                 continue
@@ -188,7 +190,7 @@ fun detectSealedHierarchyTypeVariables(jsonClassDeclaration: KSClassDeclaration,
             }
             if (typeName != STAR) {
                 subtypeArgs.add(subtypeArgument)
-                val subtypeBounds = subtypeArgument.bounds.map { it.toTypeName() }.toSet()
+                val subtypeBounds = subtypeArgument.bounds.map { it.resolve().expandAlias(resolver).toTypeName() }.toSet()
                 if (subtypeBounds != rootTypeBounds) {
                     typeName = STAR
                 }

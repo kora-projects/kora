@@ -110,11 +110,7 @@ object StatementSetterGenerator {
                     continue
                 }
 
-                add("%N", parameterName)
-                if (parameterNullable) {
-                    add("?")
-                }
-                controlFlow(".let {") {
+                controlFlow("%N.let {", parameterName) {
                     if (parameterNullable) {
                         beginControlFlow("if (it == null)")
                         for (idx in sqlParameter.sqlIndexes) {

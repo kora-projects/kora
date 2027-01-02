@@ -36,7 +36,7 @@ class S3ClientSymbolProcessor(val env: SymbolProcessorEnvironment) : BaseSymbolP
                 val configFile = FileSpec.get(packageName, bucketsConfig)
                 configFile.writeTo(env.codeGenerator, false)
             }
-            val module = ModuleGenerator.generate(s3client)
+            val module = ModuleGenerator.generate(resolver, s3client)
             val moduleFile = FileSpec.get(packageName, module)
             moduleFile.writeTo(codeGenerator = env.codeGenerator, aggregating = false)
 

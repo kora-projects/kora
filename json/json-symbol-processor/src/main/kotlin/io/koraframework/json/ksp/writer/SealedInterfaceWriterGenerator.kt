@@ -1,5 +1,6 @@
 package io.koraframework.json.ksp.writer
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.squareup.kotlinpoet.*
@@ -19,12 +20,12 @@ import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import java.util.*
 import kotlin.text.get
 
-class SealedInterfaceWriterGenerator {
+class SealedInterfaceWriterGenerator(private val resolver: Resolver) {
 
     fun generateSealedWriter(jsonClassDeclaration: KSClassDeclaration): TypeSpec {
         val typeParameterResolver = jsonClassDeclaration.typeParameters.toTypeParameterResolver()
         val subclasses = jsonClassDeclaration.collectFinalSealedSubtypes().toList()
-        val typeArgMap = detectSealedHierarchyTypeVariables(jsonClassDeclaration, subclasses)
+        val typeArgMap = detectSealedHierarchyTypeVariables(resolver, jsonClassDeclaration, subclasses)
         val typeName = jsonClassDeclaration.toTypeName()
         val writerInterface = JsonTypes.jsonWriter.parameterizedBy(typeName)
         val typeBuilder = TypeSpec.classBuilder(jsonClassDeclaration.jsonWriterName())

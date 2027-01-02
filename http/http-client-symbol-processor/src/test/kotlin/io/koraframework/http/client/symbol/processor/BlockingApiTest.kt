@@ -640,6 +640,24 @@ class BlockingApiTest : AbstractHttpClientTest() {
     }
 
     @Test
+    fun testNullableTypealiasReturnsNull() {
+        val client = compile(
+            listOf(HttpClientResponseMapper<String> { null }), """
+            typealias Body = String
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "GET", path = "/test")
+              fun request(): Body?
+            }
+            """.trimIndent()
+        )
+
+        onRequest("GET", "http://test-url:8080/test") { rs -> rs }
+        Assertions.assertThat(client.invoke<String>("request")).isNull()
+    }
+
+    @Test
     fun testHttpBodyInputTransfersResponse() {
         val mappers = object : HttpClientResponseMapperModule {}
         val bodyMapper = mappers.httpClientResponseBodyInputMapper()

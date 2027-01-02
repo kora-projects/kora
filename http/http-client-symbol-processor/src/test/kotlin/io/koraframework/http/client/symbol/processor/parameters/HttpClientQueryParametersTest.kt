@@ -332,4 +332,30 @@ class HttpClientQueryParametersTest : AbstractHttpClientTest() {
         client.invoke<Unit>("request", listOf("test1", null))
         Mockito.verify(httpClient).execute(Mockito.argThat { it.uri().toString() == "http://test-url:8080/test?q=test1&q" })
     }
+
+    @Test
+    fun testTypealiasQueryParams() {
+        val client = compile(
+            listOf<Any>(), """
+            typealias Ids = List<Int>
+            typealias Names<T> = Set<T>
+            typealias MaybeTags = Names<String>?
+            typealias Filters<V, K> = Map<K, V>
+            typealias MaybeInt = Int?
+
+            @HttpClient
+            interface TestClient {
+              @HttpRoute(method = "POST", path = "/test")
+              fun request(@Query id: Ids, @Query name: Names<String>, @Query tag: MaybeTags, @Query filter: Filters<List<MaybeInt>, String>, @Query page: MaybeInt)
+            }
+            """.trimIndent()
+        )
+
+        onRequest("POST", "http://test-url:8080/test?id=1&id=2&name=n&tag=t&f=3&page=4") { rs -> rs }
+        client.invoke<Unit>("request", listOf(1, 2), setOf("n"), setOf("t"), mapOf("f" to listOf(3)), 4)
+
+        Mockito.reset(httpClient)
+        onRequest("POST", "http://test-url:8080/test?id=1&name=n&f") { rs -> rs }
+        client.invoke<Unit>("request", listOf(1), setOf("n"), null, mapOf("f" to listOf(null)), null)
+    }
 }

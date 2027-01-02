@@ -1,5 +1,6 @@
 package io.koraframework.database.symbol.processor
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSFunction
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
@@ -14,15 +15,16 @@ import io.koraframework.ksp.common.AnnotationUtils.findAnnotation
 import io.koraframework.ksp.common.AnnotationUtils.findValueNoDefault
 import io.koraframework.ksp.common.AnnotationUtils.isAnnotationPresent
 import io.koraframework.ksp.common.CommonClassNames.isCollection
+import io.koraframework.ksp.common.CommonClassNames.isVoid
 import io.koraframework.ksp.common.FunctionUtils.isCompletionStage
 import io.koraframework.ksp.common.FunctionUtils.isFlux
 import io.koraframework.ksp.common.FunctionUtils.isMono
-import io.koraframework.ksp.common.FunctionUtils.isVoid
+import io.koraframework.ksp.common.KspCommonUtils.expandAlias
 import io.koraframework.ksp.common.KspCommonUtils.getNameConverter
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import io.koraframework.ksp.common.isJavaRecord
 
-class QueryMacrosParser {
+class QueryMacrosParser(private val resolver: Resolver) {
     companion object {
         private const val MACROS_START = "%{"
         private const val MACROS_END = "}"
@@ -126,8 +128,8 @@ class QueryMacrosParser {
                 .firstOrNull()
 
             if (isEmbedded != null) {
-                val declaration = field.type.resolve().declaration
-                val fieldType = field.type.resolve()
+                val fieldType = field.type.resolve().expandAlias(resolver)
+                val declaration = fieldType.declaration
                 val embeddedDeclaration = if (fieldType.isCollection()) {
                     fieldType.arguments[0].type!!.resolve().declaration
                 } else {
@@ -187,7 +189,7 @@ class QueryMacrosParser {
                 }
 
                 if (field.isAnnotationPresent(DbUtils.embeddedAnnotation)) {
-                    val resolved = field.type.resolve().declaration
+                    val resolved = field.type.resolve().expandAlias(resolver).declaration
                     if (resolved is KSClassDeclaration) {
                         return@flatMap getFields(resolved)
                             .map { embeddedField -> rootPath + "." + field.simpleName.asString() + "." + embeddedField.simpleName.asString() }
@@ -303,13 +305,13 @@ class QueryMacrosParser {
         val rootTargetName = path[0]
 
         if (TARGET_RETURN == rootTargetName) {
-            if (method.isVoid()) {
+            if (methodType.returnType!!.isVoid()) {
                 throw ProcessingErrorException(invalidReturnTargetError("Void"), method)
-            } else if (method.returnType?.toTypeName() == DbUtils.updateCount) {
+            } else if (methodType.returnType?.toTypeName() == DbUtils.updateCount) {
                 throw ProcessingErrorException(invalidReturnTargetError("UpdateCount"), method)
             }
 
-            val resolved = method.returnType!!.resolve()
+            val resolved = method.returnType!!.resolve().expandAlias(resolver)
             if (method.isCompletionStage() || method.isMono() || method.isFlux() || resolved.isCollection()) {
                 reference = resolved.arguments[0].type
                 type = methodType.returnType!!.arguments[0].type!!.resolve()
@@ -321,7 +323,7 @@ class QueryMacrosParser {
             for (i in method.parameters.indices) {
                 val parameter = method.parameters[i]
                 if (parameter.name!!.asString().contentEquals(rootTargetName)) {
-                    val resolved = parameter.type.resolve()
+                    val resolved = parameter.type.resolve().expandAlias(resolver)
                     if (resolved.isCollection()) {
                         reference = resolved.arguments[0].type
                         type = methodType.parameterTypes[i]!!.arguments[0].type!!.resolve()
@@ -359,8 +361,8 @@ class QueryMacrosParser {
             if (!field.simpleName.asString().contentEquals(childName)) {
                 continue
             }
-            val declaration = field.type.resolve().declaration
-            val fieldType = field.type.resolve()
+            val fieldType = field.type.resolve().expandAlias(resolver)
+            val declaration = fieldType.declaration
             val targetDeclaration = if (fieldType.isCollection()) {
                 fieldType.arguments[0].type!!.resolve().declaration
             } else {
@@ -390,9 +392,9 @@ class QueryMacrosParser {
             }
         }
 
-        findGenericArgument(repositoryType, targetName)?.let {
+        findGenericArgument(repositoryType, targetName)?.expandAlias(resolver)?.let {
             val parameter = method.parameters.firstOrNull { parameter ->
-                parameter.type.resolve().declaration == it.declaration
+                parameter.type.resolve().expandAlias(resolver).declaration == it.declaration
             }
             return targetFromType(parameter?.name?.asString() ?: targetName, it)
         }
@@ -406,7 +408,7 @@ class QueryMacrosParser {
 
         val superType = findSuperType(repositoryType, parent) ?: return null
         val index = parent.typeParameters.indexOfFirst { it.name.asString() == targetName }
-        val type = superType.arguments.getOrNull(index)?.type?.resolve() ?: return null
+        val type = superType.arguments.getOrNull(index)?.type?.resolve()?.expandAlias(resolver) ?: return null
         return targetFromType(targetName, type)
     }
 

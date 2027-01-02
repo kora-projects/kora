@@ -358,6 +358,25 @@ class JdbcResultsTest : AbstractJdbcRepositoryTest() {
     }
 
     @Test
+    fun testReturnTypealiasOfNullableType() {
+        val mapper = Mockito.mock(JdbcResultSetMapper::class.java)
+        val repository = compile(
+            listOf(mapper), """
+            typealias MaybeCount = Int?
+
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("SELECT count(*) FROM test")
+                fun test(): MaybeCount
+            }
+            """.trimIndent()
+        )
+
+        whenever(mapper.apply(ArgumentMatchers.any())).thenReturn(null)
+        Assertions.assertThat(repository.invoke<Any>("test")).isNull()
+    }
+
+    @Test
     fun testMultipleMethodsWithSameReturnType() {
         val mapper = Mockito.mock(JdbcResultSetMapper::class.java)
         val repository = compile(

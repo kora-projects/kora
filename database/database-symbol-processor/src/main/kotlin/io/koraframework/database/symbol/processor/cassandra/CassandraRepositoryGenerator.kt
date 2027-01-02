@@ -9,6 +9,7 @@ import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.ksp.toTypeName
 import io.koraframework.database.symbol.processor.DbUtils
 import io.koraframework.database.symbol.processor.DbUtils.addMapper
+import io.koraframework.database.symbol.processor.DbUtils.expandedMemberOf
 import io.koraframework.database.symbol.processor.DbUtils.findQueryMethods
 import io.koraframework.database.symbol.processor.DbUtils.operationName
 import io.koraframework.database.symbol.processor.DbUtils.parseExecutorTag
@@ -42,11 +43,11 @@ class CassandraRepositoryGenerator(private val resolver: Resolver) : RepositoryG
 
         var methodCounter = 1
         for (method in repositoryType.findQueryMethods()) {
-            val methodType = method.asMemberOf(repositoryResolvedType)
-            val parameters = QueryParameterParser.parse(CassandraTypes.connection, CassandraTypes.parameterColumnMapper, method, methodType, repositoryResolvedType)
+            val methodType = method.expandedMemberOf(repositoryResolvedType, resolver)
+            val parameters = QueryParameterParser.parse(CassandraTypes.connection, CassandraTypes.parameterColumnMapper, method, methodType, repositoryResolvedType, resolver)
             val queryAnnotation = method.findAnnotation(DbUtils.queryAnnotation)!!
             val queryString = queryAnnotation.findValue<String>("value")!!
-            val query = QueryWithParameters.parse(queryString, parameters, method, methodType, repositoryResolvedType)
+            val query = QueryWithParameters.parse(queryString, parameters, method, methodType, repositoryResolvedType, resolver)
             val resultMapper = this.parseResultMapper(method, parameters, methodType)?.let { resultMappers.addMapper(it) }
             DbUtils.parseParameterMappers(method, parameters, query, CassandraTypes.parameterColumnMapper) { CassandraNativeTypes.findNativeType(it.toTypeName()) != null }
                 .forEach { parameterMappers.addMapper(it) }

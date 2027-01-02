@@ -765,6 +765,36 @@ class ControllerParamsTest : AbstractHttpControllerTest() {
     }
 
     @Test
+    fun testTypealiasTypeArgumentsAndResult() {
+        val module = compile(
+            """
+            typealias Id = Long
+            typealias Ids = List<Id>
+            typealias MaybeBody = String?
+            typealias Response = HttpServerResponse
+
+            @HttpController
+            class Controller {
+                @HttpRoute(method = POST, path = "/a")
+                fun a(@Query ids: Ids, @Header("x-n") n: List<Id>?, @io.koraframework.json.common.annotation.Json body: MaybeBody): Response {
+                    return HttpServerResponse.of(200, HttpBody.plaintext("" + ids + n + body))
+                }
+            }
+            """.trimIndent()
+        )
+
+        val handler = module.getHandler("post_a", stringRequestMapper())
+        assertThat(handler, request("POST", "/a?ids=1&ids=2", "b", HttpHeaders.of("x-n", "3")))
+            .hasStatus(200)
+            .hasBody("[1, 2][3]b")
+
+        val nullBodyHandler = module.getHandler("post_a", HttpServerRequestMapper<String> { null })
+        assertThat(nullBodyHandler, request("POST", "/a?ids=1", "b"))
+            .hasStatus(200)
+            .hasBody("[1]nullnull")
+    }
+
+    @Test
     fun testControllerTag() {
         compile(
             """

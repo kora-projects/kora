@@ -94,6 +94,31 @@ class JdbcParametersTest : AbstractJdbcRepositoryTest() {
     }
 
     @Test
+    fun testTypealiasParameters() {
+        val repository = compile(
+            listOf<Any>(), """
+            typealias Key = Int
+            typealias Keys = List<Key>
+
+            @Repository
+            interface TestRepository : JdbcRepository {
+                @Query("INSERT INTO test(test) VALUES (:value)")
+                fun test(value: Key)
+
+                @Query("INSERT INTO test(test) VALUES (:value)")
+                fun testBatch(@Batch value: Keys)
+            }
+            """.trimIndent()
+        )
+
+        repository.invoke<Any>("test", 42)
+        verify(executor.preparedStatement).setInt(1, 42)
+
+        repository.invoke<Any>("testBatch", listOf(43))
+        verify(executor.preparedStatement).setInt(1, 43)
+    }
+
+    @Test
     fun testParametersWithSimilarNames() {
         val repository = compile(
             listOf<Any>(), """

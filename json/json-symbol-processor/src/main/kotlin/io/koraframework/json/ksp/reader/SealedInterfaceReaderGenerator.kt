@@ -1,5 +1,6 @@
 package io.koraframework.json.ksp.reader
 
+import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSTypeParameter
@@ -18,11 +19,11 @@ import io.koraframework.ksp.common.KspCommonUtils.toTypeName
 import io.koraframework.ksp.common.exception.ProcessingErrorException
 import java.util.*
 
-class SealedInterfaceReaderGenerator {
+class SealedInterfaceReaderGenerator(private val resolver: Resolver) {
     fun generateSealedReader(jsonClassDeclaration: KSClassDeclaration): TypeSpec {
         val typeParameterResolver = jsonClassDeclaration.typeParameters.toTypeParameterResolver()
         val subclasses = jsonClassDeclaration.collectFinalSealedSubtypes().toList()
-        val typeArgMap = detectSealedHierarchyTypeVariables(jsonClassDeclaration, subclasses)
+        val typeArgMap = detectSealedHierarchyTypeVariables(resolver, jsonClassDeclaration, subclasses)
 
         val typeName = jsonClassDeclaration.toTypeName()
         val readerInterface = JsonTypes.jsonReader.parameterizedBy(typeName)
