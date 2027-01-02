@@ -123,14 +123,11 @@ class CassandraTypesExtension(val resolver: Resolver, val kspLogger: KSPLogger, 
             return false
         }
         val collectionType = resolver.getClassDeclarationByName(COLLECTION.canonicalName)!!.asStarProjectedType()
-        val properties = rowDeclaration.getAllProperties()
-            .filter { it.isAnnotationPresent(DbUtils.embeddedAnnotation) }
-            .map { it.type }
-        val constructorParameters = rowDeclaration.getConstructors()
-            .flatMap { it.parameters }
-            .filter { it.isAnnotationPresent(DbUtils.embeddedAnnotation) }
-            .map { it.type }
-        return (properties + constructorParameters).any { collectionType.isAssignableFrom(it.resolve().makeNotNullable()) }
+        val properties = rowDeclaration.getAllProperties().map { it to it.type }
+        val constructorParameters = rowDeclaration.getConstructors().flatMap { it.parameters }.map { it to it.type }
+        return (properties + constructorParameters).any { (element, type) ->
+            element.isAnnotationPresent(DbUtils.embeddedAnnotation) && collectionType.isAssignableFrom(type.resolve().makeNotNullable())
+        }
     }
 
     private fun asyncResultSetMapper(resolver: Resolver, resultType: KSType, factoryMethod: String, sourceMapper: ClassName, sourceType: KSType): () -> ExtensionResult {

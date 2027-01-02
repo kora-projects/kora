@@ -3,6 +3,7 @@ package io.koraframework.database.symbol.processor
 import com.squareup.kotlinpoet.ANY
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.MUTABLE_COLLECTION
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.asClassName
 import com.squareup.kotlinpoet.joinToCode
@@ -28,7 +29,7 @@ class EmbeddedCollectionAggregator(private val databaseName: String, private val
         val keyTypeName = singleId?.type?.toTypeName()?.copy(true) ?: List::class.asClassName().parameterizedBy(ANY.copy(true))
         return CodeBlock.builder()
             .addStatement("val _result = ArrayList<%T>()", entityTypeName)
-            .addStatement("val _children = HashMap<%T, ArrayList<%T>>()", keyTypeName, collection.elementType.toTypeName().copy(false))
+            .addStatement("val _children = HashMap<%T, %T<%T>>()", keyTypeName, MUTABLE_COLLECTION, collection.elementType.toTypeName().copy(false))
             .add(loopStart).indent().add("\n")
             .add(readRow)
             .add(

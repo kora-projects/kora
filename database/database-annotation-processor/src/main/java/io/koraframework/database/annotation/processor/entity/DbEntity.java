@@ -79,14 +79,14 @@ public class DbEntity {
     public List<Column> rootIdColumns() {
         return this.entityFields.stream()
             .filter(f -> !(f instanceof EmbeddedCollectionEntityField))
-            .flatMap(f -> {
-                var fieldColumns = this.columns.stream().filter(c -> c.entityField().element().equals(f.element())).toList();
-                var idColumns = fieldColumns.stream().filter(c -> AnnotationUtils.isAnnotationPresent(c.element(), DbUtils.ID_ANNOTATION)).toList();
-                return idColumns.isEmpty() && AnnotationUtils.isAnnotationPresent(f.element(), DbUtils.ID_ANNOTATION)
-                    ? fieldColumns.stream()
-                    : idColumns.stream();
-            })
+            .flatMap(f -> this.idColumns(f).stream())
             .toList();
+    }
+
+    private List<Column> idColumns(EntityField field) {
+        var fieldColumns = this.columns.stream().filter(c -> c.entityField().element().equals(field.element())).toList();
+        var idColumns = fieldColumns.stream().filter(c -> AnnotationUtils.isAnnotationPresent(c.element(), DbUtils.ID_ANNOTATION)).toList();
+        return idColumns.isEmpty() && AnnotationUtils.isAnnotationPresent(field.element(), DbUtils.ID_ANNOTATION) ? fieldColumns : idColumns;
     }
 
     public String rootFieldsDescription() {
