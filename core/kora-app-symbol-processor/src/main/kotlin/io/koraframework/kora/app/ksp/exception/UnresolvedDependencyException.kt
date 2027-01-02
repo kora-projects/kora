@@ -19,8 +19,9 @@ class UnresolvedDependencyException(
     val dependencyClaim: DependencyClaim,
     hints: List<DependencyModuleHintProvider.Hint>,
     sameTypeDifferentTag: List<ComponentDeclaration>,
-    sameTypeDifferentNullability: List<ComponentDeclaration> = listOf(),
-) : ProcessingErrorException(listOf(ProcessingError(getMessage(resolver, stack, declaration, dependencyClaim, hints, sameTypeDifferentTag, sameTypeDifferentNullability), dependencyClaim.source ?: declaration.source, Diagnostic.Kind.ERROR))) {
+    sameTypeDifferentNullability: List<ComponentDeclaration>,
+    unsuitableExtensionComponent: ComponentDeclaration?,
+) : ProcessingErrorException(listOf(ProcessingError(getMessage(resolver, stack, declaration, dependencyClaim, hints, sameTypeDifferentTag, sameTypeDifferentNullability, unsuitableExtensionComponent), dependencyClaim.source ?: declaration.source, Diagnostic.Kind.ERROR))) {
 
 
     companion object {
@@ -34,6 +35,7 @@ class UnresolvedDependencyException(
             hints: List<DependencyModuleHintProvider.Hint>,
             sameTypeDifferentTag: List<ComponentDeclaration>,
             sameTypeDifferentNullability: List<ComponentDeclaration>,
+            unsuitableExtensionComponent: ComponentDeclaration?,
         ): String {
             val msg = StringBuilder()
             msg.append("No component found for dependency:\n  ")
@@ -44,6 +46,11 @@ class UnresolvedDependencyException(
 
             val treeMsg = getDependencyTreeSimpleMessage(resolver, stack, declaration, dependencyClaim)
             msg.append("\n\n").append(treeMsg)
+            if (unsuitableExtensionComponent != null && unsuitableExtensionComponent !in sameTypeDifferentTag && unsuitableExtensionComponent !in sameTypeDifferentNullability) {
+                msg.append("\n\nNote:")
+                msg.append("\n  Extension generated a component that does not match this dependency:")
+                appendCandidates(resolver, msg, listOf(unsuitableExtensionComponent))
+            }
             if (sameTypeDifferentNullability.isNotEmpty()) {
                 msg.append("\n\nNote:")
                 msg.append("\n  Found component(s) with the same type but different nullability. Kotlin nullable and non-nullable types are different dependency keys:")

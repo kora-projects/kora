@@ -290,37 +290,19 @@ class GraphBuilder {
                     continue@frame
                 }
                 val extension = ctx.extensions.findExtension(ctx.resolver, dependencyClaim.type, dependencyClaim.tag)
-                if (extension != null) {
-                    val extensionResult = extension()
-                    when (extensionResult) {
-                        is ExtensionResult.CodeBlockResult -> {
-                            val extensionComponent = ComponentDeclaration.fromExtension(extensionResult)
-                            if (extensionComponent.isTemplate()) {
-                                templateDeclarations.add(extensionComponent)
-                            } else {
-                                this.componentDeclarations.add(extensionComponent)
-                            }
-                            stack.addLast(frame.copy(currentDependency = currentDependency))
-                            continue@frame
-                        }
-
-                        else -> {
-                            extensionResult as ExtensionResult.GeneratedResult
-                            val extensionComponent = ComponentDeclaration.fromExtension(ctx, extensionResult)
-                            if (extensionComponent.isTemplate()) {
-                                templateDeclarations.add(extensionComponent)
-                            } else {
-                                this.componentDeclarations.add(extensionComponent)
-                            }
-                            stack.addLast(frame.copy(currentDependency = currentDependency))
-                            continue@frame
-                        }
-                    }
+                val extensionComponent = when (val extensionResult = extension?.invoke()) {
+                    is ExtensionResult.CodeBlockResult -> ComponentDeclaration.fromExtension(ctx, extensionResult)
+                    is ExtensionResult.GeneratedResult -> ComponentDeclaration.fromExtension(ctx, extensionResult)
+                    null -> null
+                }
+                if (extensionComponent != null && addExtensionComponent(extensionComponent, declaration, dependencyClaim)) {
+                    stack.addLast(frame.copy(currentDependency = currentDependency))
+                    continue@frame
                 }
                 val hints = ctx.dependencyHintProvider.findHints(ctx.resolver, dependencyClaim.type, dependencyClaim.tag)
                 val sameTypeDifferentTag = GraphResolutionHelper.findSameTypeDeclarationsWithDifferentTags(ctx, componentDeclarations, dependencyClaim)
                 val sameTypeDifferentNullability = GraphResolutionHelper.findSameTypeDeclarationsWithDifferentNullability(componentDeclarations, dependencyClaim)
-                throw UnresolvedDependencyException(ctx.resolver, stack, declaration, dependencyClaim, hints, sameTypeDifferentTag, sameTypeDifferentNullability)
+                throw UnresolvedDependencyException(ctx.resolver, stack, declaration, dependencyClaim, hints, sameTypeDifferentTag, sameTypeDifferentNullability, extensionComponent)
             }
             resolvedComponents.add(frame.declIdx, declaration, resolvedDependencies)
         }
@@ -366,6 +348,18 @@ class GraphBuilder {
         }
 
         return ResolvedGraph(root, allModules, resolvedComponents.components().toList(), conditionByTag)
+    }
+
+    /**
+     * @return true if the component can be found for the claim it was requested for
+     */
+    private fun addExtensionComponent(extensionComponent: ComponentDeclaration, forDeclaration: ComponentDeclaration, dependencyClaim: DependencyClaim): Boolean {
+        if (extensionComponent.isTemplate()) {
+            templateDeclarations.add(extensionComponent)
+            return findDependencyDeclarationsFromTemplate(ctx, forDeclaration, listOf(extensionComponent), dependencyClaim).isNotEmpty()
+        }
+        componentDeclarations.add(extensionComponent)
+        return GraphResolutionHelper.findDependencyDeclarations(ctx, componentDeclarations, dependencyClaim).isNotEmpty()
     }
 
     private fun findOptionalDependency(dependencyClaim: DependencyClaim): ComponentDependency? {

@@ -1,5 +1,6 @@
 package io.koraframework.kora.app.annotation.processor.exception;
 
+import com.palantir.javapoet.TypeName;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
 import org.jspecify.annotations.Nullable;
 
@@ -120,6 +121,14 @@ public final class DependencySourceFormatter {
      */
     public static String tagSuffix(Elements elements, @Nullable String tag) {
         return tag == null ? " (no tags)" : " with " + tag(elements, tag);
+    }
+
+    /**
+     * Component as an item of a candidates list: its type, tag and source.
+     * Starts with line break so it can be appended right after the previous line.
+     */
+    static String candidate(Elements elements, ComponentDeclaration candidate) {
+        return "\n  - " + TypeName.get(candidate.type()) + tagSuffix(elements, candidate.tag()) + " from " + candidate.declarationString();
     }
 
     /**

@@ -106,4 +106,40 @@ public class ComponentTemplatesTest extends AbstractKoraAppTest {
                 .hasMessageContaining("No component found for dependency:");
         }
     }
+
+    @Test
+    public void testTemplateWithAnotherTypeArgumentIsSkipped() {
+        var draw = compile("""
+            @KoraApp
+            public interface ExampleApplication {
+                class Mapper<A, B> {}
+
+                default <T> Mapper<T, String> stringMapper() { throw new IllegalStateException(); }
+
+                default <T> Mapper<T, Object> objectMapper() { return new Mapper<>(); }
+
+                @Root
+                default Object root(Mapper<Integer, Object> mapper) { return mapper; }
+            }
+            """);
+        assertThat(draw.getNodes()).hasSize(2);
+        draw.init();
+    }
+
+    @Test
+    public void testTemplateWithUnboundTypeParameterReportsNoComponent() {
+        var message = errorMessage("""
+            @KoraApp
+            public interface ExampleApplication {
+                @Root
+                default Object root(Mapper<String> mapper) { return mapper; }
+            }
+            """, """
+            public interface Mapper<T> {}
+            """, """
+            @Component
+            public class MapperImpl<A, B> implements Mapper<A> {}
+            """);
+        assertThat(message).startsWith("No component found for dependency:");
+    }
 }

@@ -8,6 +8,7 @@ import io.koraframework.kora.app.annotation.processor.DependencyModuleHintProvid
 import io.koraframework.kora.app.annotation.processor.GraphBuilder;
 import io.koraframework.kora.app.annotation.processor.component.DependencyClaim;
 import io.koraframework.kora.app.annotation.processor.declaration.ComponentDeclaration;
+import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
@@ -29,14 +30,15 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
                                          DependencyClaim dependencyClaim,
                                          Deque<GraphBuilder.ResolutionFrame> stack,
                                          List<DependencyModuleHintProvider.Hint> hints,
-                                         List<ComponentDeclaration> sameTypeDifferentTag) {
+                                         List<ComponentDeclaration> sameTypeDifferentTag,
+                                         @Nullable ComponentDeclaration unsuitableExtensionComponent) {
 
-        this(component, dependencyClaim, List.of(getError(elements, koraApp, component, dependencyClaim, stack, hints, sameTypeDifferentTag)), stack);
+        this(component, dependencyClaim, List.of(getError(elements, koraApp, component, dependencyClaim, stack, hints, sameTypeDifferentTag, unsuitableExtensionComponent)), stack);
     }
 
-    private static ProcessingError getError(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<GraphBuilder.ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag) {
+    private static ProcessingError getError(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<GraphBuilder.ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag, @Nullable ComponentDeclaration unsuitableExtensionComponent) {
         var errorSource = dependencyClaim.source() == null ? component.source() : dependencyClaim.source();
-        return new ProcessingError(constructErrorMessage(elements, koraApp, component, dependencyClaim, stack, hints, sameTypeDifferentTag), errorSource);
+        return new ProcessingError(constructErrorMessage(elements, koraApp, component, dependencyClaim, stack, hints, sameTypeDifferentTag, unsuitableExtensionComponent), errorSource);
     }
 
 
@@ -62,7 +64,7 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
         return stack;
     }
 
-    private static String constructErrorMessage(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<GraphBuilder.ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag) {
+    private static String constructErrorMessage(Elements elements, TypeElement koraApp, ComponentDeclaration component, DependencyClaim dependencyClaim, Deque<GraphBuilder.ResolutionFrame> stack, List<DependencyModuleHintProvider.Hint> hints, List<ComponentDeclaration> sameTypeDifferentTag, @Nullable ComponentDeclaration unsuitableExtensionComponent) {
         var msg = new StringBuilder();
         msg.append("No component found for dependency:\n  ");
         msg.append(TypeName.get(dependencyClaim.type()));
@@ -72,14 +74,16 @@ public class UnresolvedDependencyException extends ProcessingErrorException {
 
         var treeMsg = getDependencyTreeSimpleMessage(elements, koraApp, stack, component, dependencyClaim);
         msg.append("\n\n").append(treeMsg);
+        if (unsuitableExtensionComponent != null && !sameTypeDifferentTag.contains(unsuitableExtensionComponent)) {
+            msg.append("\n\nNote:");
+            msg.append("\n  Extension generated a component that does not match this dependency:");
+            msg.append(DependencySourceFormatter.candidate(elements, unsuitableExtensionComponent));
+        }
         if (!sameTypeDifferentTag.isEmpty()) {
             msg.append("\n\nNote:");
             msg.append("\n  Found component(s) of the same type with other tags. Maybe the tag was forgotten or mixed up:");
             for (int i = 0; i < Math.min(sameTypeDifferentTag.size(), MAX_CANDIDATES); i++) {
-                var candidate = sameTypeDifferentTag.get(i);
-                msg.append("\n  - ").append(TypeName.get(candidate.type()))
-                    .append(DependencySourceFormatter.tagSuffix(elements, candidate.tag()))
-                    .append(" from ").append(candidate.declarationString());
+                msg.append(DependencySourceFormatter.candidate(elements, sameTypeDifferentTag.get(i)));
             }
             if (sameTypeDifferentTag.size() > MAX_CANDIDATES) {
                 msg.append("\n  - ... and ").append(sameTypeDifferentTag.size() - MAX_CANDIDATES).append(" more");

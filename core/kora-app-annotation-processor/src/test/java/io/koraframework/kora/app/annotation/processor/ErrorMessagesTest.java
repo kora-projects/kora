@@ -2,10 +2,7 @@ package io.koraframework.kora.app.annotation.processor;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.Locale;
-
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 public class ErrorMessagesTest extends AbstractKoraAppTest {
 
@@ -193,12 +190,5 @@ public class ErrorMessagesTest extends AbstractKoraAppTest {
                 Fix:
                   - Remove @Tag(%1$s.OtherTag.class) from the dependency to use the component without tags.
                   - Or add @Tag(%1$s.OtherTag.class) to the component declaration so it matches this dependency.""".formatted(testPackage()));
-    }
-
-    private String errorMessage(String... sources) {
-        assertThat(catchThrowable(() -> compile(sources))).isNotNull();
-        var message = compileResult.errors().getFirst().getMessage(Locale.US);
-        // javac indents all lines of multiline diagnostic except the first one
-        return message.replace("\n  ", "\n");
     }
 }

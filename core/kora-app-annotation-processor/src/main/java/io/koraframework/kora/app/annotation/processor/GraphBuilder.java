@@ -290,6 +290,7 @@ public class GraphBuilder {
                     ));
                     continue frame;
                 }
+                ComponentDeclaration extensionComponent = null;
                 var extension = ctx.extensions.findExtension(roundEnv, dependencyClaim.type(), dependencyClaim.tag());
                 if (extension != null) {
                     ExtensionResult extensionResult;
@@ -310,17 +311,14 @@ public class GraphBuilder {
                                 DependencySourceFormatter.requiredAtSection(declaration, dependencyClaim.source())
                             ).stripTrailing(), dependencyClaim.source() == null ? declaration.source() : dependencyClaim.source());
                     }
-                    var extensionComponent = switch (extensionResult) {
+                    extensionComponent = switch (extensionResult) {
                         case ExtensionResult.CodeBlockResult codeBlockResult -> ComponentDeclaration.fromExtension(codeBlockResult);
                         case ExtensionResult.GeneratedResult generated -> ComponentDeclaration.fromExtension(ctx, generated);
                     };
-                    if (extensionComponent.isTemplate()) {
-                        templates.add(extensionComponent);
-                    } else {
-                        this.declarations.add(extensionComponent);
+                    if (addExtensionComponent(extensionComponent, declaration, dependencyClaim)) {
+                        stack.addLast(componentFrame.withCurrentDependency(currentDependency));
+                        continue frame;
                     }
-                    stack.addLast(componentFrame.withCurrentDependency(currentDependency));
-                    continue frame;
                 }
                 var hints = ctx.dependencyModuleHintProvider.findHints(dependencyClaim.type(), dependencyClaim.tag());
                 var sameTypeDifferentTag = GraphResolutionHelper.findSameTypeDeclarationsWithDifferentTags(ctx, this.declarations, dependencyClaim);
@@ -332,7 +330,8 @@ public class GraphBuilder {
                     dependencyClaim,
                     new ArrayDeque<>(stack),
                     hints,
-                    sameTypeDifferentTag
+                    sameTypeDifferentTag,
+                    extensionComponent
                 );
             }
 
@@ -380,6 +379,18 @@ public class GraphBuilder {
         }
 
         return new ResolvedGraph(root, allModules, this.resolvedComponents.components(), conditionByTag);
+    }
+
+    /**
+     * @return true if the component can be found for the claim it was requested for
+     */
+    private boolean addExtensionComponent(ComponentDeclaration extensionComponent, ComponentDeclaration forDeclaration, DependencyClaim dependencyClaim) {
+        if (extensionComponent.isTemplate()) {
+            templates.add(extensionComponent);
+            return !GraphResolutionHelper.findDependencyDeclarationsFromTemplate(ctx, forDeclaration, List.of(extensionComponent), dependencyClaim).isEmpty();
+        }
+        this.declarations.add(extensionComponent);
+        return !GraphResolutionHelper.findDependencyDeclarations(ctx, this.declarations, dependencyClaim).isEmpty();
     }
 
     private void addResolveComponentFrame(ResolutionFrame.Component currentFrame, DeclarationWithIndex declaration) {
