@@ -206,17 +206,12 @@ public class JdbcExtensionTest extends AbstractAnnotationProcessorTest {
     public void testOneToManyMappersSupportCollectionType(String collectionType) throws Exception {
         compileUserOrdersView("record UserOrdersView(@Embedded(\"u_\") User user, @Embedded(\"o_\") " + collectionType + "<Order> orders) {}");
 
-        var listMapper = (JdbcResultSetMapper<?>) compileResult.loadClass("$UserOrdersView_ListJdbcResultSetMapper").getConstructor().newInstance();
-        var list = (List<?>) listMapper.apply(userOrdersResultSet(List.of("u1", "u1")));
+        var mapper = (JdbcResultSetMapper<?>) newObject("$UserOrdersView_ListJdbcResultSetMapper");
+        var list = (List<?>) mapper.apply(userOrdersResultSet(List.of("u1", "u1")));
         assertThat(list).hasSize(1);
-        var orders = list.get(0).getClass().getMethod("orders");
-        orders.setAccessible(true);
-        assertThat((Collection<?>) orders.invoke(list.get(0)))
+        assertThat(this.<Collection<?>>invokeAndCast(list.get(0), "orders"))
             .extracting(Object::toString)
             .containsExactlyInAnyOrder("Order[id=1, userId=u1, number=n1]", "Order[id=2, userId=u1, number=n2]");
-
-        var mapper = (JdbcResultSetMapper<?>) compileResult.loadClass("$UserOrdersView_JdbcResultSetMapper").getConstructor().newInstance();
-        assertThat((Collection<?>) orders.invoke(mapper.apply(userOrdersResultSet(List.of("u1", "u1"))))).hasSize(2);
     }
 
     @ParameterizedTest

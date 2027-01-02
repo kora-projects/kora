@@ -23,8 +23,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.SortedSet;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -392,19 +392,19 @@ public class DbEntity {
         }
 
         public ClassName implementation() {
-            var collection = ClassName.get((TypeElement) ((DeclaredType) this.typeMirror).asElement());
-            var implementation = switch (collection.canonicalName()) {
+            var type = (DeclaredType) this.typeMirror;
+            var sorted = TypeUtils.findSupertype(type, ClassName.get(SortedSet.class)) != null;
+            if (sorted && TypeUtils.findSupertype((DeclaredType) this.elementTypeMirror, ClassName.get(Comparable.class)) == null) {
+                throw new ProcessingErrorException(embeddedSortedCollectionElementTypeError(this.element, this.elementTypeMirror), this.element);
+            }
+            var collection = ClassName.get((TypeElement) type.asElement());
+            return switch (collection.canonicalName()) {
                 case "java.util.Collection", "java.util.List" -> ClassName.get(ArrayList.class);
                 case "java.util.Set" -> ClassName.get(LinkedHashSet.class);
                 case "java.util.SortedSet" -> ClassName.get(TreeSet.class);
                 case "java.util.Queue", "java.util.Deque" -> ClassName.get(ArrayDeque.class);
                 default -> collection;
             };
-            var sorted = implementation.equals(ClassName.get(TreeSet.class)) || implementation.equals(ClassName.get(ConcurrentSkipListSet.class));
-            if (sorted && TypeUtils.findSupertype((DeclaredType) this.elementTypeMirror, ClassName.get(Comparable.class)) == null) {
-                throw new ProcessingErrorException(embeddedSortedCollectionElementTypeError(this.element, this.elementTypeMirror), this.element);
-            }
-            return implementation;
         }
 
         public String recordAccessor() {
