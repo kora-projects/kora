@@ -410,7 +410,7 @@ public class DbEntity {
         private static boolean isComparableWithItself(DeclaredType type) {
             var comparable = TypeUtils.findSupertype(type, ClassName.get(Comparable.class));
             return comparable != null && comparable.getTypeArguments().stream()
-                .allMatch(a -> !(a instanceof DeclaredType dt) || TypeUtils.findSupertype(type, ClassName.get((TypeElement) dt.asElement())) != null);
+                .noneMatch(a -> a instanceof DeclaredType dt && TypeUtils.findSupertype(type, ClassName.get((TypeElement) dt.asElement())) == null);
         }
 
         public String recordAccessor() {
