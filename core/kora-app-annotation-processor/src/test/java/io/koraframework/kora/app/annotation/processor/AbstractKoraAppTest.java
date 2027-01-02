@@ -7,7 +7,11 @@ import org.intellij.lang.annotations.Language;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 public abstract class AbstractKoraAppTest extends AbstractAnnotationProcessorTest {
 
@@ -33,6 +37,14 @@ public abstract class AbstractKoraAppTest extends AbstractAnnotationProcessorTes
         } catch (NoSuchMethodException | InstantiationException | IllegalAccessException | InvocationTargetException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * @return the first error of the failed compilation, without the indentation javac adds to all its lines except the first one
+     */
+    protected String errorMessage(@Language("java") String... sources) {
+        assertThat(catchThrowable(() -> compile(sources))).isNotNull();
+        return compileResult.errors().getFirst().getMessage(Locale.US).replace("\n  ", "\n");
     }
 
     protected ApplicationGraphDraw compileWithAop(@Language("java") String... sources) {

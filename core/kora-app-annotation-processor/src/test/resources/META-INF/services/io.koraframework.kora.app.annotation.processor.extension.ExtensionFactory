@@ -1,1 +1,2 @@
 io.koraframework.kora.app.annotation.processor.app.AppWithProcessorExtension$TestExtensionExtensionFactory
+io.koraframework.kora.app.annotation.processor.ExtensionTest$FactoryMethodExtensionFactory

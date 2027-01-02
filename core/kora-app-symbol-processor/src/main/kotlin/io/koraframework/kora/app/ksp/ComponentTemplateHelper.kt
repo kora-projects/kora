@@ -117,8 +117,12 @@ object ComponentTemplateHelper {
 
 
     fun replace(resolver: Resolver, t: KSType, map: Map<TypeParameterWrapper, KSType>): KSType? {
-        if (t.declaration is KSTypeParameter) {
-            return replace(resolver, t.declaration as KSTypeParameter, map)?.type?.resolve()
+        val declaration = t.declaration
+        if (declaration is KSTypeParameter) {
+            if (!map.containsKey(TypeParameterWrapper(declaration))) {
+                return t
+            }
+            return replace(resolver, declaration, map)?.type?.resolve()
         }
         if (t.arguments.isEmpty()) {
             return t

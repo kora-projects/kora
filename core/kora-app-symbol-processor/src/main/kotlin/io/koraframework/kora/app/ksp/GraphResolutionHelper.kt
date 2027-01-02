@@ -215,8 +215,7 @@ object GraphResolutionHelper {
                         continue
                     }
 
-                    val classDeclaration = sourceMethod.returnType!!.resolve().declaration
-                    val match = ComponentTemplateHelper.match(ctx, classDeclaration.typeParameters, template.type, dependencyClaim.type)
+                    val match = ComponentTemplateHelper.match(ctx, template.type.declaration.typeParameters, template.type, dependencyClaim.type)
                     if (match !is ComponentTemplateHelper.TemplateMatch.Some) {
                         continue
                     }
@@ -245,6 +244,7 @@ object GraphResolutionHelper {
                 is ComponentDeclaration.OptionalComponent -> throw IllegalStateException("Kora internal error: optional synthetic component cannot be used as a component template: $template")
             }
         }
+        result.removeAll { it.isTemplate() }
         if (result.isEmpty()) {
             return result
         }

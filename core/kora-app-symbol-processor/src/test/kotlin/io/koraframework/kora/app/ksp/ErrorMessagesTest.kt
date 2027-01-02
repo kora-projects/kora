@@ -1,7 +1,6 @@
 package io.koraframework.kora.app.ksp
 
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 
 class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
@@ -244,10 +243,5 @@ class ErrorMessagesTest : AbstractKoraAppProcessorTest() {
         )
         assertThat(result.assertFailure().messages)
             .anyMatch { it.contains("Component factory method cannot be suspend") }
-    }
-
-    private fun errorMessage(vararg sources: String): String {
-        assertThat(catchThrowable { compile(*sources) }).isNotNull()
-        return compileResult.assertFailure().messages.first()
     }
 }

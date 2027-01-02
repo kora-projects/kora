@@ -77,4 +77,45 @@ class ComponentTemplatesTest : AbstractKoraAppProcessorTest() {
         )
         draw.init()
     }
+
+    @Test
+    fun testTemplateWithAnotherTypeArgumentIsSkipped() {
+        val draw = compile(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                class Mapper<A, B>
+
+                fun <T> stringMapper(): Mapper<T, String> = throw IllegalStateException()
+
+                fun <T> objectMapper(): Mapper<T, Any> = Mapper()
+
+                @Root
+                fun root(mapper: Mapper<Int, Any>): Any = mapper
+            }
+            """
+        )
+        Assertions.assertThat(draw.nodes).hasSize(2)
+        draw.init()
+    }
+
+    @Test
+    fun testTemplateWithUnboundTypeParameterReportsNoComponent() {
+        val message = errorMessage(
+            """
+            @KoraApp
+            interface ExampleApplication {
+                @Root
+                fun root(mapper: Mapper<String>): Any = mapper
+            }
+            """.trimIndent(),
+            """
+            interface Mapper<T>
+
+            @Component
+            class MapperImpl<A, B> : Mapper<A>
+            """.trimIndent()
+        )
+        Assertions.assertThat(message).startsWith("No component found for dependency:")
+    }
 }

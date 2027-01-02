@@ -173,6 +173,9 @@ public final class GraphResolutionHelper {
             if (TypeParameterUtils.hasTypeParameter(realReturnType)) {
                 continue sources;
             }
+            if (!types.isAssignable(realReturnType, dependencyClaim.type()) && !ctx.serviceTypeHelper.isAssignableToUnwrapped(realReturnType, dependencyClaim.type())) {
+                continue sources;
+            }
 
             switch (sourceDeclaration) {
                 case ComponentDeclaration.FromModuleComponent declaredComponent -> {

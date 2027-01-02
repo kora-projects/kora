@@ -28,9 +28,7 @@ public class DuplicateDependencyException extends ProcessingErrorException {
         msg.append(DependencySourceFormatter.requiredAtSection(declaration, claim.source()));
         msg.append("\n\nCandidates:");
         for (var candidate : foundDeclarations) {
-            msg.append("\n  - ").append(TypeName.get(candidate.type()))
-                .append(DependencySourceFormatter.tagSuffix(elements, candidate.tag()))
-                .append(" from ").append(candidate.declarationString());
+            msg.append(DependencySourceFormatter.candidate(elements, candidate));
         }
         msg.append("\n\nFix:");
         msg.append("\n  - Add different @Tag(...) annotations to candidates and request the needed tag.");

@@ -115,7 +115,7 @@ sealed interface ComponentDeclaration {
             get() = null
 
         override fun declarationString(): String {
-            return "extension  " + source.parentDeclaration?.qualifiedName?.asString().toString() + "." + source.simpleName.asString()
+            return "extension  " + (source.parentDeclaration?.qualifiedName ?: source.packageName).asString() + "." + source.simpleName.asString()
         }
     }
 
@@ -247,7 +247,7 @@ sealed interface ComponentDeclaration {
             val sourceType = extensionResult.type
             val parameterTypes = sourceType.parameterTypes.map { it!!.expandAlias(ctx.resolver).fixPlatformType(ctx.resolver) }
             val parameterTags = sourceMethod.parameters.map { it.parseTag() }
-            val type = sourceType.returnType!!
+            val type = sourceType.returnType!!.expandAlias(ctx.resolver)
             if (type.isError) {
                 throw ProcessingErrorException(
                     """
@@ -282,9 +282,9 @@ sealed interface ComponentDeclaration {
             }
         }
 
-        fun fromExtension(extensionResult: ExtensionResult.CodeBlockResult): FromExtensionComponent {
+        fun fromExtension(ctx: ProcessingContext, extensionResult: ExtensionResult.CodeBlockResult): FromExtensionComponent {
             return FromExtensionComponent(
-                extensionResult.componentType,
+                extensionResult.componentType.expandAlias(ctx.resolver),
                 extensionResult.source,
                 extensionResult.dependencyTypes,
                 extensionResult.dependencyTags,

@@ -1,1 +1,2 @@
 io.koraframework.kora.app.ksp.app.AppWithProcessorExtension$TestExtensionExtensionFactory
+io.koraframework.kora.app.ksp.ExtensionTest$FactoryMethodExtensionFactory
